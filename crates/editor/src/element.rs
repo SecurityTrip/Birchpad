@@ -4,8 +4,8 @@
 use birchpad_core::LineChange;
 use gpui_kit::{
     App, Bounds, ContentMask, CursorStyle, Element, ElementId, ElementInputHandler, Entity,
-    GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, IntoElement, LayoutId, Pixels,
-    Point, Style, TextAlign, Window, fill, outline, point, px, relative, size,
+    GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, LayoutId, Pixels, Point, Style,
+    TextAlign, Window, fill, outline, point, px, relative, size,
 };
 
 use super::EditorView;
@@ -18,14 +18,6 @@ pub struct EditorElement {
 impl EditorElement {
     pub fn new(view: Entity<EditorView>) -> Self {
         Self { view }
-    }
-}
-
-impl IntoElement for EditorElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
     }
 }
 

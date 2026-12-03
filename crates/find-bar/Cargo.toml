@@ -15,7 +15,7 @@ birchpad-editor.workspace = true
 birchpad-i18n.workspace = true
 birchpad-ui.workspace = true
 birchpad-widgets.workspace = true
-gpui-kit = "0.10"
+gpui-kit = "0.11"
 
 [features]
 # What the tests set and read of the panel.
