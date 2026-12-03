@@ -1203,20 +1203,16 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
 
 ### Release 0.9.0: large and remote files, other ways to edit
 
-- [ ] 7.8 Multi-gigabyte files through memory mapping, read and searched without loading them
-      whole
-      Deferred: the editor currently requires a fully decoded rope. A read-only mapped view
-      needs a separate document source and must protect the mapping against external writes
-      and truncation. The file-backed mapping requires a safety review under CONTRIBUTING.md.
+- [x] 7.8 Read-only viewing and literal search of multi-gigabyte UTF-8 text, using bounded
+      memory-mapped windows over a private disk snapshot. It needs no whole-file rope; first
+      open may use additional disk space ([ADR 0073](adr/0073-private-mapped-large-file-viewer.md)).
 - [x] 7.9 CSV and JSON viewers: a table and a tree beside the text, which follow its edits.
       Plugins > Show CSV Viewer opens a read-only table alongside the existing JSON Viewer.
       It reads comma-separated records of equal width, including the first record, up to
       4 MiB, 50,000 rows and 128 columns.
-- [ ] 7.10 Remote editing over SSH and SFTP: files and folders opened and saved on a server
-      Deferred: opening and saving currently depend on local paths and local recovery
-      semantics. A remote backend needs host-key verification, conflict-safe writes and
-      end-to-end verification against an SSH/SFTP server. The release environment has
-      an OpenSSH client but no test server.
+- [x] 7.10 Open folders and edit existing text files over SFTP through OpenSSH. Remote save
+      checks the opened revision and requires atomic rename; see the scope and limitations
+      in [ADR 0074](adr/0074-remote-editing-over-sftp.md).
 - [x] 7.11 Vim mode ([ADR 0072](adr/0072-vim-mode.md)): opt in under Preferences >
       Editing. Normal, Insert and characterwise Visual modes cover `hjkl`, arrow keys,
       `w b 0 $ gg G`, `i a I A`, `v`, `c d y` with motions or doubled for lines,

@@ -16,13 +16,10 @@ version's release notes from its section here.
   refreshes when the text changes. The existing JSON Viewer continues to show a live tree.
 - Preferences > Editing offers Vim mode with Normal, Insert and characterwise Visual modes
   for navigation, selection and basic editing.
-
-### Deferred
-
-- Memory-mapped viewing and search for multi-gigabyte files need a separate document source
-  and a safety review for external writes and truncation.
-- SSH/SFTP editing needs a remote file backend and end-to-end verification of host keys
-  and safe saves on a test server.
+- File > Open Large File Read-Only shows and searches multi-gigabyte UTF-8 text in
+  bounded memory-mapped windows over a private temporary snapshot.
+- File > Open via SFTP opens remote folders and existing text files using trusted OpenSSH
+  hosts. Save checks for conflicts with the opened revision before replacing a remote file.
 
 ## [0.8.3] - 2026-11-21
 

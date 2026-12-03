@@ -33,3 +33,6 @@ mod folder;
 
 #[path = "search_files/tests.rs"]
 mod search_files;
+
+#[path = "large_file/tests.rs"]
+mod large_file;

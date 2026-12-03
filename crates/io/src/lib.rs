@@ -18,7 +18,9 @@ mod encoding;
 mod entries;
 mod file;
 mod folder;
+pub mod large_file;
 pub mod search_files;
+pub mod sftp;
 
 pub use changes::{ByteChange, ByteChanges, LISTED, byte_changes};
 pub use decode::{DecodeProblem, Decoded, bom_bytes, decode, sniff_bom};

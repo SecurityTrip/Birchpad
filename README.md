@@ -70,6 +70,16 @@ folder of a portable copy.
 Nightly builds of the next version's branch (such as `v0.9.0`) are published as
 pre-releases; set `updates.channel = "nightly"` to get them as updates.
 
+## Large and remote files (0.9.0)
+
+- **File > Open Large File Read-Only…** shows a multi-gigabyte file in pages and searches
+  it for exact UTF-8 text. It makes a temporary snapshot so external writes cannot affect
+  the mapping; opening can take time and temporary disk space. Reopen to see recent changes.
+- **File > Open via SFTP…** opens an existing file or folder from
+  `sftp://[user@]host/absolute/path`. Install OpenSSH and configure keys and a trusted host
+  first. Save writes to the remote file; Save As makes a local copy. Remote text files are
+  limited to 32 MiB. See [save and recovery limits](docs/adr/0074-remote-editing-over-sftp.md).
+
 ## Code signing policy
 
 Windows releases are not signed yet. The release workflow is ready to sign the Windows
@@ -81,7 +91,7 @@ built from this repository's source on GitHub-hosted runners.
 
 Privacy policy: Birchpad collects no personal data, and connects to the network only to check
 for and download updates, which can be turned off, and, when you ask, to install PlantUML,
-plugins and dictionaries. Update checks send install statistics (a random id of the copy, its
+plugins and dictionaries, or to open and save files over SFTP on a server you choose. Update checks send install statistics (a random id of the copy, its
 version, channel, platform and PlantUML) unless `updates.statistics = false`; see
 [PRIVACY.md](PRIVACY.md).
 
