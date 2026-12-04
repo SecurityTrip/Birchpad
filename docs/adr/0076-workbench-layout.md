@@ -14,6 +14,12 @@ palettes over the existing light and dark themes; Default and Dark remain unchan
 Appearance > Workbench layout returns to the classic edge-to-edge geometry without changing
 the theme. Post-It and Distraction Free do not draw the Workbench frame.
 
+Application-owned dialogs share one Workbench frame without changing their button semantics.
+The floating Find window keeps its native title bar and groups the fields and actions;
+actions move below the fields when the window is narrow. Operating-system file, print and
+confirmation dialogs remain native. On Linux, GPUI's in-window confirmation fallback uses
+Workbench colors when that layout is on. Classic keeps GPUI's original fallback.
+
 ## Why
 
 Grouping related surfaces gives the workspace a clearer structure without adding translucent

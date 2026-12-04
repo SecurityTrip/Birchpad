@@ -6,7 +6,6 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow, bail};
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputState};
@@ -575,19 +574,23 @@ pub fn ask_name(
     let error = cx.new(|_| None::<String>);
     let focus = input.clone();
     let accept = std::rc::Rc::new(accept);
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, cx| {
         let (input, error, accept) = (input.clone(), error.clone(), accept.clone());
         let shown = error.clone();
         dialog
             .title(title.clone())
             .w(px(420.))
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(Input::new(&input).id("rename-name"))
-                    .child(ErrorLine(shown)),
+                (if crate::workbench::enabled(cx) {
+                    crate::workbench::group().p_2()
+                } else {
+                    div()
+                })
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(Input::new(&input).id("rename-name"))
+                .child(ErrorLine(shown)),
             )
             .footer(
                 DialogFooter::new()

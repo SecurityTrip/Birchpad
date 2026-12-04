@@ -71,14 +71,23 @@ impl Focusable for FindWindow {
 
 impl Render for FindWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+        let frame = div()
             .id("find-window")
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::forward))
             .size_full()
             .bg(crate::theme::paint(crate::theme::ui().surface))
-            .text_color(crate::theme::paint(crate::theme::ui().text))
-            .child(self.bar.clone())
+            .text_color(crate::theme::paint(crate::theme::ui().text));
+        if crate::workbench::enabled(cx) {
+            frame.p(px(crate::workbench::INSET)).child(
+                crate::workbench::surface()
+                    .id("workbench-floating-find")
+                    .debug_selector(|| "workbench-floating-find".into())
+                    .child(self.bar.clone()),
+            )
+        } else {
+            frame.child(self.bar.clone())
+        }
     }
 }
 

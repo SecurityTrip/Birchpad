@@ -6,10 +6,10 @@
 
 use anyhow::{Context as _, Result, anyhow};
 use birchpad_commands::{Invocation, Keymap, Keystroke, MenuItem, Platform, Scope};
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Disableable as _, WindowExt as _};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Subscription, WeakEntity, Window, div, prelude::*, px,
     uniform_list,
@@ -305,7 +305,7 @@ pub fn open(workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut App)
     #[cfg(feature = "test-support")]
     OPENED.with(|opened| *opened.borrow_mut() = Some(mapper.downgrade()));
     let focus = mapper.read(cx).filter.clone();
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         dialog
             .title(t!("shortcut-mapper.shortcut-mapper"))
             .w(px(760.))
@@ -526,6 +526,7 @@ impl ShortcutMapper {
 impl Render for ShortcutMapper {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = ui();
+        let workbench = crate::workbench::enabled(cx);
         let keymap = self.keymap(cx).clone();
         let this = cx.entity().downgrade();
         let rows = self.rows.clone();
@@ -627,62 +628,67 @@ impl Render for ShortcutMapper {
             };
             let deletable = matches!(self.tab, MapperTab::Macros | MapperTab::Run);
             let only_here = self.only_here;
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(div().child(format!("{} ({})", row.name, row.invocation.command)))
-                .children(removes)
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap_2()
-                        .child(capture)
-                        .child(
-                            Button::new("shortcut-reset")
-                                .debug_selector(|| "shortcut-reset".into())
-                                .label(t!("shortcut-mapper.reset"))
-                                .on_click(cx.listener(|this, _, _, cx| this.reset(cx))),
+            (if workbench {
+                crate::workbench::group().p_2()
+            } else {
+                div()
+            })
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(div().child(format!("{} ({})", row.name, row.invocation.command)))
+            .children(removes)
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap_2()
+                    .child(capture)
+                    .child(
+                        Button::new("shortcut-reset")
+                            .debug_selector(|| "shortcut-reset".into())
+                            .label(t!("shortcut-mapper.reset"))
+                            .on_click(cx.listener(|this, _, _, cx| this.reset(cx))),
+                    )
+                    .when(deletable, |row| {
+                        row.child(
+                            Button::new("shortcut-delete")
+                                .debug_selector(|| "shortcut-delete".into())
+                                .label(t!("shortcut-mapper.delete"))
+                                .on_click(cx.listener(|this, _, _, cx| this.delete_selected(cx))),
                         )
-                        .when(deletable, |row| {
-                            row.child(
-                                Button::new("shortcut-delete")
-                                    .debug_selector(|| "shortcut-delete".into())
-                                    .label(t!("shortcut-mapper.delete"))
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.delete_selected(cx)),
-                                    ),
-                            )
-                        }),
-                )
-                .child(
-                    gpui_kit::component::checkbox::Checkbox::new("shortcut-only-here")
-                        .debug_selector(|| "shortcut-only-here".into())
-                        .label(t!(
-                            "shortcut-mapper.only-on",
-                            platform = Platform::current().name()
-                        ))
-                        .checked(only_here)
-                        .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                            this.only_here = *checked;
-                            cx.notify();
-                        })),
-                )
-                .children(conflict.map(|other| {
-                    let title = birchpad_commands::find(&other.command)
-                        .map_or(other.command.clone(), |spec| {
-                            crate::menus::command_title(spec.id)
-                        });
-                    div()
-                        .debug_selector(|| "shortcut-conflict".into())
-                        .text_color(paint(colors.error))
-                        .child(t!("shortcut-mapper.conflict", title = title))
-                }))
+                    }),
+            )
+            .child(
+                gpui_kit::component::checkbox::Checkbox::new("shortcut-only-here")
+                    .debug_selector(|| "shortcut-only-here".into())
+                    .label(t!(
+                        "shortcut-mapper.only-on",
+                        platform = Platform::current().name()
+                    ))
+                    .checked(only_here)
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.only_here = *checked;
+                        cx.notify();
+                    })),
+            )
+            .children(conflict.map(|other| {
+                let title = birchpad_commands::find(&other.command)
+                    .map_or(other.command.clone(), |spec| {
+                        crate::menus::command_title(spec.id)
+                    });
+                div()
+                    .debug_selector(|| "shortcut-conflict".into())
+                    .text_color(paint(colors.error))
+                    .child(t!("shortcut-mapper.conflict", title = title))
+            }))
         });
         let current_tab = self.tab;
         let tabs = gpui_kit::component::tab::TabBar::new("shortcut-tabs")
             .underline()
+            .when(workbench, |tabs| {
+                gpui_kit::component::Sizable::small(tabs.segmented())
+            })
             .selected_index(
                 MapperTab::ALL
                     .iter()
@@ -723,6 +729,11 @@ impl Render for ShortcutMapper {
                     .border_1()
                     .border_color(paint(colors.border))
                     .text_sm()
+                    .when(workbench, |list| {
+                        list.rounded(px(7.))
+                            .overflow_hidden()
+                            .bg(paint(colors.surface))
+                    })
                     .child(list),
             )
             .children(detail)

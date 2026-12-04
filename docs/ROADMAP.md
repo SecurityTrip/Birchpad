@@ -1227,7 +1227,9 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
       and Preferences without changing existing theme palettes or editor behavior.
       Preferences > Appearance can restore the classic layout. Add Birch and Forest palettes
       separately ([ADR 0076](adr/0076-workbench-layout.md)).
-- [ ] Apply the same grouping and spacing to the remaining application dialogs.
+- [x] Apply Workbench chrome to application dialogs, group controls in the Find window,
+      settings, tools and print preview, and keep native file pickers and print dialogs.
+      The preview switch has its own rail and does not cover the document.
 - [ ] Release 0.9.5: update the changelog and check the draft's artifacts before publishing.
 
 ### Release 1.0.0

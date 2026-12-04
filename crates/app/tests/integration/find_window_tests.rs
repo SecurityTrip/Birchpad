@@ -81,6 +81,42 @@ fn open_find(
 }
 
 #[gpui_kit::test]
+fn the_workbench_frame_follows_the_layout_setting_in_the_open_find_window(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    let _settings = floating(cx);
+    let (handle, mut find) = open_find(&workspace, cx);
+
+    let frame = find
+        .debug_bounds("workbench-floating-find")
+        .expect("the floating Workbench frame");
+    let tabs = find.debug_bounds("tab-find-in-files").unwrap();
+    let action = find.debug_bounds("find-next").unwrap();
+    assert!(tabs.top() >= frame.top() && tabs.bottom() < frame.bottom());
+    assert!(action.top() >= tabs.bottom() && action.right() <= frame.right());
+
+    click_on("tab-find-in-files", MouseButton::Left, &mut find);
+    let browse = find.debug_bounds("browse-folder").unwrap();
+    let action = find.debug_bounds("find-in-files").unwrap();
+    assert!(
+        browse.right() <= action.left(),
+        "fields stay left of the actions"
+    );
+
+    cx.update(|_, cx| {
+        birchpad::preferences::set(
+            "appearance.workbench",
+            Some(toml::Value::Boolean(false)),
+            cx,
+        )
+        .unwrap();
+    });
+    find.run_until_parked();
+    assert!(find.debug_bounds("workbench-floating-find").is_none());
+    assert!(find.debug_bounds("find-in-files").is_some());
+    assert_eq!(find_window(&workspace, cx), Some(handle));
+}
+
+#[gpui_kit::test]
 fn the_panel_opens_in_a_window_of_its_own_and_searches_from_there(cx: &mut TestAppContext) {
     let (workspace, cx) = open_workspace(cx);
     let _settings = floating(cx);

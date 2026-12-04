@@ -4,12 +4,12 @@
 
 use anyhow::{Result, anyhow, bail};
 use birchpad_core::ops::{Base, parse_number};
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::radio::{Radio, RadioGroup};
-use gpui_kit::component::{Disableable as _, WindowExt as _};
 use gpui_kit::{App, AppContext as _, Context, Entity, Window, div, prelude::*, px};
 
 use super::EditorView;
@@ -47,7 +47,7 @@ pub fn open(view: Entity<EditorView>, window: &mut Window, cx: &mut App) {
     #[cfg(feature = "test-support")]
     OPENED.with(|opened| *opened.borrow_mut() = Some(editor.downgrade()));
     let focus = editor.read(cx).text.clone();
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         let confirm = editor.clone();
         dialog
             .title(t!("editor.column-editor.column-multi-selection-editor"))

@@ -75,6 +75,9 @@ pub use birchpad_quick_pick as quick_pick;
 pub use birchpad_search_results as search_results;
 pub use birchpad_tray as tray;
 pub use birchpad_ui::path_dialog;
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+#[doc(hidden)]
+pub use workbench::init_prompt as init_workbench_prompt_for_test;
 
 use std::fmt::Write as _;
 
@@ -174,6 +177,8 @@ pub fn run() {
             app_state.full_read_only = command_line.full_read_only;
             app_state.saving_forbidden = command_line.saving_forbidden;
             cx.set_global(app_state);
+            #[cfg(target_os = "linux")]
+            workbench::init_prompt(cx);
             themes::init(cx);
             i18n::apply(cx);
             // `-L<code>`: the interface's language this time.

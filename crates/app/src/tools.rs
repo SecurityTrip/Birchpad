@@ -154,7 +154,7 @@ pub fn open_hashes(
     #[cfg(feature = "test-support")]
     OPENED.with(|opened| *opened.borrow_mut() = Some(dialog.downgrade()));
     let title = t!("tools.hashes-of-files", hash = kind.name());
-    window.open_dialog(cx, move |modal, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |modal, _, _| {
         modal
             .title(title.clone())
             .w(px(720.))
@@ -201,6 +201,9 @@ impl Render for HashesDialog {
                     .p_2()
                     .border_1()
                     .border_color(paint(ui().border))
+                    .when(crate::workbench::enabled(cx), |panel| {
+                        panel.rounded(px(7.)).bg(paint(ui().surface))
+                    })
                     .font_family(crate::MONOSPACE)
                     .text_sm()
                     .children(lines.into_iter().map(|line| {
@@ -334,7 +337,7 @@ fn open_hash_text(kind: HashKind, window: &mut Window, cx: &mut App) {
     HASH_TEXT.with(|opened| *opened.borrow_mut() = Some(dialog.downgrade()));
     let input = dialog.read(cx).input.clone();
     let title = t!("tools.generate-hash", hash = kind.name());
-    window.open_dialog(cx, move |modal, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |modal, _, _| {
         modal
             .title(title.clone())
             .w(px(640.))
@@ -382,6 +385,9 @@ impl Render for HashTextDialog {
                     .p_2()
                     .border_1()
                     .border_color(paint(ui().border))
+                    .when(crate::workbench::enabled(cx), |panel| {
+                        panel.rounded(px(7.)).bg(paint(ui().surface))
+                    })
                     .font_family(crate::MONOSPACE)
                     .children(hashes.lines().map(|line| div().child(line.to_owned()))),
             )

@@ -235,3 +235,7 @@ mod workspace;
 
 #[path = "large_file/tests.rs"]
 mod large_file;
+
+#[cfg(target_os = "linux")]
+#[path = "workbench_prompt_tests.rs"]
+mod workbench_prompt;

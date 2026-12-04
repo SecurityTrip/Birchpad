@@ -121,10 +121,10 @@ impl Render for Workspace {
             })
             // Floating, the panel is in a window of its own.
             .when(find_shown && !find_floats, |this| {
-                this.child(self.find_bar.clone())
+                this.child(self.tool_strip(self.find_bar.clone().into_any_element(), workbench))
             })
             .when(self.incremental.read(cx).visible, |this| {
-                this.child(self.incremental.clone())
+                this.child(self.tool_strip(self.incremental.clone().into_any_element(), workbench))
             })
             .when(!self.modes.text_only() && show_status_bar, |this| {
                 this.child(crate::status_bar::render(status, ansi, cx))
@@ -133,6 +133,27 @@ impl Render for Workspace {
 }
 
 impl Workspace {
+    /// Match the docks without stretching a one-row find bar to the workspace's height.
+    fn tool_strip(&self, tool: AnyElement, workbench: bool) -> AnyElement {
+        if !workbench {
+            return tool;
+        }
+        let colors = crate::theme::ui();
+        div()
+            .flex_none()
+            .px(px(crate::workbench::INSET))
+            .pb(px(crate::workbench::GAP))
+            .child(
+                div()
+                    .rounded(px(9.))
+                    .border_1()
+                    .border_color(crate::theme::paint(colors.border))
+                    .overflow_hidden()
+                    .child(tool),
+            )
+            .into_any_element()
+    }
+
     /// The way out of Post-It and Distraction Free, whose menus are hidden: a faint button in
     /// the top right corner.
     fn render_leave_button(&self, cx: &mut Context<Self>) -> impl IntoElement {

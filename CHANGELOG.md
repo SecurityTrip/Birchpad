@@ -10,6 +10,9 @@ version's release notes from its section here.
 
 - Workbench groups the editor, docks and bottom panels into framed surfaces, with optional
   Birch and Forest palettes. Preferences > Appearance can restore the classic layout.
+- Workbench extends to application dialogs, floating and docked Find, and print preview.
+  Native operating-system dialogs are unchanged. The editor/preview switch has its own row,
+  so it no longer covers the document title.
 
 ## [0.9.0] - 2026-12-04
 

@@ -20,11 +20,11 @@ pub use values::{available_here, set};
 use std::collections::HashMap;
 
 use anyhow::Result;
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::radio::RadioGroup;
-use gpui_kit::component::{Disableable as _, WindowExt as _};
 use gpui_kit::{App, AppContext as _, Context, Entity, WeakEntity, Window, div, prelude::*, px};
 use toml::Value;
 
@@ -83,7 +83,7 @@ pub fn open_at(
     });
     #[cfg(feature = "test-support")]
     OPENED.with(|opened| *opened.borrow_mut() = Some(preferences.downgrade()));
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         dialog
             .title(t!("preferences.preferences"))
             .w(px(720.))
