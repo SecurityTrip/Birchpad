@@ -80,6 +80,13 @@ pre-releases; set `updates.channel = "nightly"` to get them as updates.
   first. Save writes to the remote file; Save As makes a local copy. Remote text files are
   limited to 32 MiB. See [save and recovery limits](docs/adr/0074-remote-editing-over-sftp.md).
 
+## Workbench layout
+
+Workbench keeps the editor and its preview in one frame, with separate spaces for panels and
+bottom tools. Turn off **Workbench layout** in **Preferences > Appearance** to use the classic
+layout. Choose **Birch** or **Forest** in **Settings > Theme** for the website palettes; they are
+optional, and the layout works with existing themes.
+
 ## Code signing policy
 
 Windows releases are not signed yet. The release workflow is ready to sign the Windows

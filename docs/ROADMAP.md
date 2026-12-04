@@ -1221,6 +1221,15 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
       The maintainer checks the draft's artifacts against the
       [release checklist](release-checklist.md) before publishing.
 
+### Release 0.9.5: Workbench
+
+- [x] Group the editor, docks and bottom tools into framed surfaces; update the tab rail
+      and Preferences without changing existing theme palettes or editor behavior.
+      Preferences > Appearance can restore the classic layout. Add Birch and Forest palettes
+      separately ([ADR 0076](adr/0076-workbench-layout.md)).
+- [ ] Apply the same grouping and spacing to the remaining application dialogs.
+- [ ] Release 0.9.5: update the changelog and check the draft's artifacts before publishing.
+
 ### Release 1.0.0
 
 - [ ] 7.12 Collaborative editing of a document by several users

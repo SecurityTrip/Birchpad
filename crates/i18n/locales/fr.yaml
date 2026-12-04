@@ -1137,6 +1137,7 @@ preferences:
   always-in-multi-instance-mode: "Toujours en mode multi-instance"
   always-open-a-new-document-at-startup: "Toujours ouvrir un nouveau document au démarrage"
   ansi-encoding: "Encodage ANSI"
+  workbench-layout: "Disposition de l’atelier"
   appearance: "Apparence"
   apply-to-opened-ascii-files: "Appliquer aux fichiers ASCII ouverts"
   arrow: "Flèche"

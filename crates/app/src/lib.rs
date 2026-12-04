@@ -66,6 +66,7 @@ pub mod user_languages;
 pub mod view_extras;
 pub mod window_menu;
 pub mod window_modes;
+mod workbench;
 pub mod workspace;
 
 pub use birchpad_editor::{self as editor, buffer, theme};

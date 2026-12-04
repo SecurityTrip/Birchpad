@@ -244,6 +244,7 @@ impl Render for Preferences {
         let sections = sections();
         let state = AppState::global(cx);
         let settings = state.settings.clone();
+        let workbench = settings.appearance.workbench;
         let locked_keys: Vec<&str> = ENTRIES
             .iter()
             .map(|entry| entry.key)
@@ -388,6 +389,9 @@ impl Render for Preferences {
                     .overflow_y_scroll()
                     .border_1()
                     .border_color(paint(colors.border))
+                    .when(workbench, |rail| {
+                        rail.rounded(px(8.)).p_1().bg(paint(colors.surface))
+                    })
                     .children(list),
             )
             .child(
@@ -398,6 +402,12 @@ impl Render for Preferences {
                     .flex_1()
                     .gap_3()
                     .overflow_y_scroll()
+                    .when(workbench, |rows| {
+                        rows.rounded(px(8.))
+                            .border_1()
+                            .border_color(paint(colors.border))
+                            .p_3()
+                    })
                     .children(rows),
             )
     }

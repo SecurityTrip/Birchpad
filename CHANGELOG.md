@@ -6,6 +6,11 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
+### Added
+
+- Workbench groups the editor, docks and bottom panels into framed surfaces, with optional
+  Birch and Forest palettes. Preferences > Appearance can restore the classic layout.
+
 ## [0.9.0] - 2026-12-04
 
 ### Fixed

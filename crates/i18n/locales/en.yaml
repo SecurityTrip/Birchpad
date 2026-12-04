@@ -1137,6 +1137,7 @@ preferences:
   always-in-multi-instance-mode: "Always in multi-instance mode"
   always-open-a-new-document-at-startup: "Always open a new document at startup"
   ansi-encoding: "ANSI encoding"
+  workbench-layout: "Workbench layout"
   appearance: "Appearance"
   apply-to-opened-ascii-files: "Apply to opened ASCII files"
   arrow: "Arrow"

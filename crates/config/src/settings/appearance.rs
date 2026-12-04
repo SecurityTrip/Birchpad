@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct AppearanceSettings {
+    /// Group the editor, docks and settings into framed surfaces. Turning it off restores
+    /// the classic edge-to-edge workspace independently of the chosen color theme.
+    pub workbench: bool,
     /// The color theme as Birchpad starts: a built-in one (`Default`, `Dark`) or the name of a
     /// file in the `themes` folder next to the settings, without its extension. Settings > Theme
     /// chooses another (remembered in `state.toml`).
@@ -148,6 +151,7 @@ pub enum InterfaceMode {
 impl Default for AppearanceSettings {
     fn default() -> Self {
         Self {
+            workbench: true,
             theme: "Default".to_owned(),
             language: "auto".to_owned(),
             native_lang: String::new(),

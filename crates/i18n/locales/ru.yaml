@@ -1149,6 +1149,7 @@ preferences:
   always-in-multi-instance-mode: "Всегда несколько экземпляров"
   always-open-a-new-document-at-startup: "Всегда открывать новый документ при запуске"
   ansi-encoding: "Кодировка ANSI"
+  workbench-layout: "Компоновка Workbench"
   appearance: "Внешний вид"
   apply-to-opened-ascii-files: "Применять к открытым файлам ASCII"
   arrow: "Стрелка"

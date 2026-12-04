@@ -187,3 +187,47 @@ fn always_on_top_refuses_what_is_not_a_window_of_the_platform() {
         assert!(error.is_err(), "no window has that handle");
     }
 }
+
+#[gpui_kit::test]
+fn workbench_frames_docks_and_editor_without_changing_document_state(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    cx.simulate_input("unsaved work");
+    let folder = tempfile::tempdir().unwrap();
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace.add_workspace_folder(folder.path(), window, cx);
+    });
+    assert!(drawn("workbench-documents", cx));
+    assert!(drawn("workbench-dock-0", cx));
+    let frame = cx.debug_bounds("workbench-documents").unwrap();
+    let dock = cx.debug_bounds("workbench-dock-0").unwrap();
+    assert!(
+        dock.right() < frame.left(),
+        "a gap separates the two groups"
+    );
+
+    cx.update(|window, cx| {
+        cx.global_mut::<birchpad::app_state::AppState>()
+            .settings
+            .appearance
+            .workbench = false;
+        window.refresh();
+    });
+    assert!(!drawn("workbench-documents", cx));
+    assert!(!drawn("workbench-dock-0", cx));
+    assert!(drawn("pane-content-0", cx));
+    assert_eq!(
+        crate::workspace::active_text(&workspace, cx),
+        "unsaved work"
+    );
+}
+
+#[gpui_kit::test]
+fn workbench_frame_stays_out_of_the_text_only_modes(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    assert!(drawn("workbench-documents", cx));
+    command(&workspace, "view.distraction-free", cx).unwrap();
+    assert!(!drawn("workbench-documents", cx));
+    assert!(drawn("pane-content-0", cx));
+    command(&workspace, "view.distraction-free", cx).unwrap();
+    assert!(drawn("workbench-documents", cx));
+}

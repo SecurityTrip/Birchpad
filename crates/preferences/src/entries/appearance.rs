@@ -5,6 +5,12 @@ use crate::{Entry, Kind, entry};
 pub(super) const ENTRIES: &[Entry] = &[
     entry(
         "Appearance",
+        "appearance.workbench",
+        "Workbench layout",
+        Kind::Bool,
+    ),
+    entry(
+        "Appearance",
         "appearance.language",
         "Interface language",
         Kind::Choice(&[

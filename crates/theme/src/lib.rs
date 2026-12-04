@@ -22,6 +22,11 @@ pub const DEFAULT: &str = "Default";
 /// The name of the built-in dark theme.
 pub const DARK: &str = "Dark";
 
+/// A warm light theme using Birchpad's website palette.
+pub const BIRCH: &str = "Birch";
+/// The forest-green dark counterpart to Birch.
+pub const FOREST: &str = "Forest";
+
 /// The highlighting styles of a theme or of one language, by highlight name (`keyword`,
 /// `function.method`).
 pub type SyntaxStyles = BTreeMap<String, Style>;
@@ -483,11 +488,11 @@ impl UiColors {
 }
 
 impl Theme {
-    /// Every built-in theme: [`DEFAULT`], then [`DARK`].
+    /// The two classic themes first, followed by Birch and Forest.
     pub fn builtins() -> &'static [Theme] {
         static THEMES: OnceLock<Vec<Theme>> = OnceLock::new();
         THEMES.get_or_init(|| {
-            BUILTIN
+            let mut themes: Vec<_> = BUILTIN
                 .iter()
                 .map(|(name, text)| {
                     let file: ThemeFile = toml::from_str(text)
@@ -501,7 +506,17 @@ impl Theme {
                     );
                     file.over(name, dark, &Theme::blank())
                 })
-                .collect()
+                .collect();
+            for (name, text, base) in [
+                (BIRCH, include_str!("themes/birch.toml"), 0),
+                (FOREST, include_str!("themes/forest.toml"), 1),
+            ] {
+                let file: ThemeFile = toml::from_str(text)
+                    .unwrap_or_else(|error| panic!("built-in theme {name}: {error}"));
+                let base = &themes[base];
+                themes.push(file.over(name, base.dark, base));
+            }
+            themes
         })
     }
 

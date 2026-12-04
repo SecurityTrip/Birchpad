@@ -351,9 +351,14 @@ impl Workspace {
     }
 
     /// The documents and search results, with the docks on either side.
-    pub fn render_with_docks(&self, center: AnyElement, cx: &mut Context<Self>) -> AnyElement {
-        let left = self.render_dock(Side::Left, cx);
-        let right = self.render_dock(Side::Right, cx);
+    pub fn render_with_docks(
+        &self,
+        center: AnyElement,
+        workbench: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let left = self.render_dock(Side::Left, workbench, cx);
+        let right = self.render_dock(Side::Right, workbench, cx);
         if left.is_none() && right.is_none() {
             return center;
         }
@@ -361,7 +366,7 @@ impl Workspace {
         let id = format!("docks-{}-{}", left.is_some(), right.is_some());
         let dock = |element: AnyElement| {
             resizable_panel()
-                .size(px(300.))
+                .size(px(if workbench { 236. } else { 300. }))
                 .size_range(px(120.)..px(1200.))
                 .child(element)
         };
@@ -372,7 +377,12 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn render_dock(&self, side: Side, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn render_dock(
+        &self,
+        side: Side,
+        workbench: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let shown = self.docks.shown(side)?;
         let view = self.docks.view(shown)?.clone();
         let open = self.docks.on_side(side);
@@ -406,34 +416,46 @@ impl Workspace {
             .icon(IconName::Close)
             .on_click(cx.listener(move |this, _, _, cx| this.close_panel(shown, cx)));
         let border = crate::theme::paint(crate::theme::ui().border);
-        Some(
-            div()
-                .id(("dock", side_index(side)))
-                .size_full()
-                .flex()
-                .flex_col()
-                .bg(crate::theme::paint(crate::theme::ui().background))
-                .text_size(px(13.))
-                .map(|dock| match side {
-                    Side::Left => dock.border_r_1().border_color(border),
-                    Side::Right => dock.border_l_1().border_color(border),
-                })
-                .child(
-                    bar(BarColors::surface(), Line::Under)
-                        .h(px(30.))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w(px(0.))
-                                .pl_1()
-                                .overflow_hidden()
-                                .child(header),
-                        )
-                        .child(close),
-                )
-                .child(div().flex_1().min_h(px(0.)).child(view))
-                .into_any_element(),
-        )
+        let frame = if workbench {
+            crate::workbench::surface()
+                .debug_selector(move || format!("workbench-dock-{}", side_index(side)))
+        } else {
+            match side {
+                Side::Left => div().border_r_1().border_color(border),
+                Side::Right => div().border_l_1().border_color(border),
+            }
+        };
+        let dock = frame
+            .id(("dock", side_index(side)))
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(crate::theme::paint(crate::theme::ui().background))
+            .text_size(px(13.))
+            .child(
+                bar(BarColors::surface(), Line::Under)
+                    .h(px(30.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .pl_1()
+                            .overflow_hidden()
+                            .child(header),
+                    )
+                    .child(close),
+            )
+            .child(div().flex_1().min_h(px(0.)).child(view));
+        Some(if workbench {
+            let margin = div().size_full();
+            let margin = match side {
+                Side::Left => margin.pr(px(crate::workbench::GAP)),
+                Side::Right => margin.pl(px(crate::workbench::GAP)),
+            };
+            margin.child(dock).into_any_element()
+        } else {
+            dock.into_any_element()
+        })
     }
 }
 
