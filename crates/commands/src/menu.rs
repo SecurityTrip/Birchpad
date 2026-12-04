@@ -164,6 +164,8 @@ pub fn main_menu() -> Vec<Menu> {
         vec![
             cmd("file.new"),
             cmd("file.open"),
+            cmd("file.open-large"),
+            cmd("file.open-sftp"),
             Submenu(Menu::new(
                 "Open Containing Folder",
                 vec![
@@ -897,6 +899,7 @@ pub fn main_menu() -> Vec<Menu> {
     let plugins = Menu::new(
         "Plugins",
         vec![
+            cmd("panel.csv-viewer"),
             Submenu(Menu::new(
                 "JSON Viewer",
                 vec![

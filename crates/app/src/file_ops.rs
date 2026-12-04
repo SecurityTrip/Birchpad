@@ -284,9 +284,30 @@ impl Workspace {
             );
             return Task::ready(false);
         }
+        let remote = self.remote_origin(&buffer, cx).cloned();
+        if let Some(origin) = &remote {
+            if buffer.read(cx).is_saving() {
+                report_error(&anyhow!("{}", t!("sftp.saving")), window, cx);
+                return Task::ready(false);
+            }
+            if mode == SaveMode::Save {
+                return self.save_remote(buffer, origin.clone(), window, cx);
+            }
+        }
         let existing = buffer.read(cx).path().map(Path::to_owned);
         let directory = self.default_directory(cx);
-        let suggested = suggested_name(buffer.read(cx));
+        let suggested = remote.as_ref().map_or_else(
+            || suggested_name(buffer.read(cx)),
+            |origin| {
+                origin
+                    .location
+                    .path()
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or("remote.txt")
+                    .replace(['\\', ':', '*', '?', '"', '<', '>', '|'], "_")
+            },
+        );
         cx.spawn_in(window, async move |this, cx| {
             let path = match (mode, existing) {
                 (SaveMode::Save, Some(path)) => path,
@@ -472,7 +493,7 @@ async fn write_buffer(
             &path,
             files.backup_on_save,
             &files.backup_folder,
-            jiff::Zoned::now().datetime(),
+            jiff::ZonedDateTime::now().datetime(),
         )
     })?;
     let target = path.clone();

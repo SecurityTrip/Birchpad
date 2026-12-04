@@ -186,6 +186,8 @@ command:
     move-to-recycle-bin: "Move to Recycle Bin"
     new: "New"
     open: "Open..."
+    open-large: "Open Large File Read-Only..."
+    open-sftp: "Open via SFTP..."
     open-all-recent: "Open All Recent Files"
     open-default-viewer: "Open in Default Viewer"
     open-folder-as-workspace: "Open Folder as Workspace..."
@@ -273,6 +275,7 @@ command:
     folder-as-workspace: "Folder as Workspace"
     function-list: "Function List"
     json-viewer: "Show JSON Viewer"
+    csv-viewer: "Show CSV Viewer"
     plugin: "Plugin Panel"
     project: "Project Panel"
   plugin:
@@ -998,7 +1001,12 @@ palette:
 pane:
   tabs-are-counted-from-1: "tabs are counted from 1"
   there-is-no-tab-color: "there is no tab color {color}; the colors go from 1 to {last}"
+vim:
+  normal: "Vim · Normal"
+  insert: "Vim · Insert"
+  visual: "Vim · Visual"
 panel:
+  csv-viewer: "CSV Viewer"
   character-panel: "Character Panel"
   clipboard-history: "Clipboard History"
   document-list: "Document List"
@@ -1011,6 +1019,13 @@ panel:
   project-2: "Project Panel 2"
   project-3: "Project Panel 3"
 panels:
+  csv-viewer:
+    empty: "No CSV records"
+    invalid: "Cannot read CSV: {error}"
+    no-document: "No document"
+    too-large: "CSV Viewer accepts up to 4 MiB"
+    too-many-columns: "CSV Viewer accepts up to {count} columns"
+    too-many-rows: "CSV Viewer accepts up to {count} rows"
   clipboard-history:
     copied-texts-show-here: "Copied texts show here"
   document-list:
@@ -1156,6 +1171,7 @@ preferences:
   cannot-change-the-explorer-s-menu: "cannot change the Explorer's menu: {error}"
   caret-blink-rate-ms-0-no-blinking: "Caret blink rate (ms, 0: no blinking)"
   caret-width: "Caret width"
+  vim-mode: "Vim mode"
   change-history: "Change history"
   change-inactive-tab-color: "Change inactive tab color"
   channel: "Channel"
@@ -1975,3 +1991,31 @@ update:
   stalled: "the download stalled: nothing arrived in {seconds} s"
   turned-off: "checking for updates is turned off (updates.mode = \"off\")"
   untrusted: "the update manifest is not signed with a key this Birchpad trusts"
+
+large-file:
+  title: "Large File (Read-Only)"
+  snapshot: "Preparing a private snapshot. This may need temporary disk space and time."
+  open-failed: "Cannot open the snapshot: %{error}"
+  query: "Find literal text (case-sensitive)"
+  offset: "Byte offset"
+  searching: "Searching the snapshot…"
+  match: "Match at byte %{offset}"
+  no-match: "No match from this position to the end of the file."
+  invalid-offset: "Enter a byte offset within the file."
+  range: "Bytes %{start}–%{end} of %{size} (end excluded)"
+  previous: "Previous Page"
+  next: "Next Page"
+  find-next: "Find Next"
+  snapshot-private: "Could not create a private temporary snapshot on this filesystem."
+  source-changed: "The source changed while taking the snapshot. Open it again after writes stop."
+  invalid-query: "Enter 1 to %{max} bytes of search text."
+  regular-only: "Only regular files can be opened in the large-file viewer."
+sftp:
+  address: "Open remote file or folder (sftp://host/path)"
+  open: "Connect"
+  filter: "Filter files and folders"
+  empty: "This folder has no matching files."
+  folder: "Folder"
+  online-disabled: "Remote editing is disabled by the OnlineFeatures policy."
+  inexact-decoding: "The remote file cannot be decoded exactly. No edits were made."
+  saving: "A remote save is already in progress."

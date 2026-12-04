@@ -227,6 +227,93 @@ fn tab(name: &str, text: &str, modified: bool) -> (String, String, bool) {
     (name.to_owned(), text.to_owned(), modified)
 }
 
+#[cfg(unix)]
+#[test]
+#[ignore = "requires a localhost OpenSSH fixture and a display"]
+fn remote_document_saves_over_sftp_and_recovers_as_untitled() {
+    let dir = std::env::var("BIRCHPAD_SFTP_FIXTURE_PATH").expect("absolute fixture folder");
+    let dir = format!("{dir}/gui");
+    fs::create_dir(&dir).unwrap();
+    let file = std::path::Path::new(&dir).join("recovery.txt");
+    fs::write(&file, "first line\n").unwrap();
+    let folder = format!("sftp://birchpad-fixture{dir}");
+    let address = format!("{folder}/recovery.txt");
+    let install = Install::new();
+    let reports = install.run(
+        &[],
+        &format!(
+            r#"
+        [[step]]
+        command = "file.open-sftp"
+        args = {folder:?}
+        [[step]]
+        wait = 1500
+        [[step]]
+        text = "recovery"
+        [[step]]
+        keys = "enter"
+        [[step]]
+        wait = 1500
+        [[step]]
+        command = "file.open-sftp"
+        args = {address:?}
+        [[step]]
+        command = "cursor.document-end"
+        [[step]]
+        text = "saved remotely"
+        [[step]]
+        command = "file.save"
+        [[step]]
+        report = "saved.json"
+        [[step]]
+        text = " and unsaved"
+        [[step]]
+        command = "file.exit"
+    "#
+        ),
+    );
+    let before = reports.get("saved.json");
+    assert_eq!(before["errors"], serde_json::json!([]));
+    let remote: Vec<_> = before["tabs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|tab| tab["name"] == address)
+        .collect();
+    assert_eq!(remote.len(), 1, "{before:#}");
+    let remote = remote[0];
+    assert!(remote["path"].is_null());
+    assert_eq!(remote["modified"], false);
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        "first line\nsaved remotely"
+    );
+    let restored = install
+        .run(
+            &[],
+            r#"
+        [[step]]
+        report = "recovered.json"
+        [[step]]
+        command = "file.exit"
+    "#,
+        )
+        .get("recovered.json");
+    let remote = restored["tabs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tab| tab["name"] == address)
+        .unwrap();
+    assert!(remote["path"].is_null());
+    assert_eq!(remote["modified"], true);
+    assert_eq!(remote["text"], "first line\nsaved remotely and unsaved");
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        "first line\nsaved remotely"
+    );
+}
+
 #[test]
 fn edits_are_saved_and_the_session_comes_back() {
     let install = Install::new();

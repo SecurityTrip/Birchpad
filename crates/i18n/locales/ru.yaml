@@ -185,6 +185,8 @@ command:
     move-to-recycle-bin: "Переместить в корзину"
     new: "Новый"
     open: "Открыть..."
+    open-large: "Открыть большой файл только для чтения…"
+    open-sftp: "Открыть по SFTP..."
     open-all-recent: "Открыть все недавние файлы"
     open-default-viewer: "Открыть в программе по умолчанию"
     open-folder-as-workspace: "Открыть папку как рабочее пространство..."
@@ -272,6 +274,7 @@ command:
     folder-as-workspace: "Папка как рабочее пространство"
     function-list: "Список функций"
     json-viewer: "Показать JSON Viewer"
+    csv-viewer: "Показать таблицу CSV"
     plugin: "Панель плагина"
     project: "Панель проекта"
   plugin:
@@ -997,7 +1000,12 @@ palette:
 pane:
   tabs-are-counted-from-1: "вкладки нумеруются с 1"
   there-is-no-tab-color: "нет цвета вкладки {color}; цвета нумеруются от 1 до {last}"
+vim:
+  normal: "Vim · Команды"
+  insert: "Vim · Вставка"
+  visual: "Vim · Выделение"
 panel:
+  csv-viewer: "Просмотр CSV"
   character-panel: "Панель символов"
   clipboard-history: "История буфера обмена"
   document-list: "Список документов"
@@ -1010,6 +1018,13 @@ panel:
   project-2: "Панель проекта 2"
   project-3: "Панель проекта 3"
 panels:
+  csv-viewer:
+    empty: "Нет записей CSV"
+    invalid: "Не удалось прочитать CSV: {error}"
+    no-document: "Нет документа"
+    too-large: "Просмотр CSV поддерживает документы до 4 МиБ"
+    too-many-columns: "Просмотр CSV поддерживает до {count} столбцов"
+    too-many-rows: "Просмотр CSV поддерживает до {count} строк"
   clipboard-history:
     copied-texts-show-here: "Здесь появятся скопированные тексты"
   document-list:
@@ -1168,6 +1183,7 @@ preferences:
   cannot-change-the-explorer-s-menu: "не удалось изменить меню Проводника: {error}"
   caret-blink-rate-ms-0-no-blinking: "Частота мигания курсора (мс, 0 — не мигает)"
   caret-width: "Ширина курсора"
+  vim-mode: "Режим Vim"
   change-history: "История изменений"
   change-inactive-tab-color: "Свой цвет неактивных вкладок"
   channel: "Канал"
@@ -1987,3 +2003,31 @@ update:
   stalled: "загрузка остановилась: за {seconds} с не пришло ни байта"
   turned-off: "проверка обновлений выключена (updates.mode = \"off\")"
   untrusted: "манифест обновлений подписан ключом, которому этот Birchpad не доверяет"
+
+large-file:
+  title: "Большой файл (только чтение)"
+  snapshot: "Создаётся закрытая временная копия. Это может занять время и место на диске."
+  open-failed: "Не удалось открыть копию: %{error}"
+  query: "Точный текст (с учётом регистра)"
+  offset: "Смещение в байтах"
+  searching: "Поиск во временной копии…"
+  match: "Совпадение на байте %{offset}"
+  no-match: "От этой позиции до конца файла совпадений нет."
+  invalid-offset: "Введите смещение в пределах файла."
+  range: "Байты %{start}–%{end} из %{size} (не включая конец)"
+  previous: "Предыдущая страница"
+  next: "Следующая страница"
+  find-next: "Найти далее"
+  snapshot-private: "Не удалось создать закрытую временную копию в этой файловой системе."
+  source-changed: "Исходный файл изменился при копировании. Откройте его снова после завершения записи."
+  invalid-query: "Введите от 1 до %{max} байт текста для поиска."
+  regular-only: "Этот просмотрщик открывает только обычные файлы."
+sftp:
+  address: "Открыть удалённый файл или папку (sftp://host/path)"
+  open: "Подключиться"
+  filter: "Фильтр файлов и папок"
+  empty: "В этой папке нет подходящих файлов."
+  folder: "Папка"
+  online-disabled: "Удалённое редактирование отключено политикой OnlineFeatures."
+  inexact-decoding: "Не удалось точно декодировать удалённый файл. Правки не внесены."
+  saving: "Удалённое сохранение уже выполняется."

@@ -186,6 +186,8 @@ command:
     move-to-recycle-bin: "Déplacer vers la corbeille"
     new: "Nouveau"
     open: "Ouvrir..."
+    open-large: "Ouvrir un gros fichier en lecture seule…"
+    open-sftp: "Ouvrir via SFTP..."
     open-all-recent: "Ouvrir tous les fichiers récents"
     open-default-viewer: "Ouvrir dans la visionneuse par défaut"
     open-folder-as-workspace: "Ouvrir un dossier comme espace de travail..."
@@ -273,6 +275,7 @@ command:
     folder-as-workspace: "Dossier comme espace de travail"
     function-list: "Liste des fonctions"
     json-viewer: "Afficher la visionneuse JSON"
+    csv-viewer: "Afficher la visionneuse CSV"
     plugin: "Panneau du module"
     project: "Panneau de projet"
   plugin:
@@ -998,7 +1001,12 @@ palette:
 pane:
   tabs-are-counted-from-1: "les onglets sont comptés à partir de 1"
   there-is-no-tab-color: "il n'y a pas de couleur d'onglet {color} ; les couleurs vont de 1 à {last}"
+vim:
+  normal: "Vim · Mode normal"
+  insert: "Vim · Insertion"
+  visual: "Vim · Visuel"
 panel:
+  csv-viewer: "Visionneuse CSV"
   character-panel: "Panneau des caractères"
   clipboard-history: "Historique du presse-papiers"
   document-list: "Liste des documents"
@@ -1011,6 +1019,13 @@ panel:
   project-2: "Panneau de projet 2"
   project-3: "Panneau de projet 3"
 panels:
+  csv-viewer:
+    empty: "Aucun enregistrement CSV"
+    invalid: "Impossible de lire le CSV : {error}"
+    no-document: "Aucun document"
+    too-large: "Taille maximale du CSV : 4 Mio"
+    too-many-columns: "Nombre maximal de colonnes : {count}"
+    too-many-rows: "Nombre maximal de lignes : {count}"
   clipboard-history:
     copied-texts-show-here: "Les textes copiés s'affichent ici"
   document-list:
@@ -1156,6 +1171,7 @@ preferences:
   cannot-change-the-explorer-s-menu: "impossible de modifier le menu de l'Explorateur : {error}"
   caret-blink-rate-ms-0-no-blinking: "Clignotement du curseur (ms, 0 : sans clignotement)"
   caret-width: "Largeur du curseur"
+  vim-mode: "Mode Vim"
   change-history: "Historique des modifications"
   change-inactive-tab-color: "Changer la couleur des onglets inactifs"
   channel: "Canal"
@@ -1975,3 +1991,31 @@ update:
   stalled: "le téléchargement est bloqué : rien n'est arrivé en {seconds} s"
   turned-off: "la recherche de mises à jour est désactivée (updates.mode = \"off\")"
   untrusted: "le manifeste de mise à jour n'est pas signé avec une clé à laquelle ce Birchpad fait confiance"
+
+large-file:
+  title: "Gros fichier (lecture seule)"
+  snapshot: "Création d’une copie privée. Cela peut prendre du temps et de la place sur le disque."
+  open-failed: "Impossible d’ouvrir la copie : %{error}"
+  query: "Texte exact (respecter la casse)"
+  offset: "Position en octets"
+  searching: "Recherche dans la copie…"
+  match: "Résultat à l’octet %{offset}"
+  no-match: "Aucun résultat de cette position à la fin du fichier."
+  invalid-offset: "Saisissez une position en octets dans le fichier."
+  range: "Octets %{start}–%{end} sur %{size} (fin exclue)"
+  previous: "Page précédente"
+  next: "Page suivante"
+  find-next: "Rechercher le suivant"
+  snapshot-private: "Impossible de créer une copie temporaire privée sur ce système de fichiers."
+  source-changed: "Le fichier source a changé pendant la copie. Rouvrez-le après la fin des écritures."
+  invalid-query: "Saisissez de 1 à %{max} octets de texte à rechercher."
+  regular-only: "Seuls les fichiers ordinaires peuvent être ouverts dans cette visionneuse."
+sftp:
+  address: "Ouvrir un fichier ou un dossier distant (sftp://host/path)"
+  open: "Se connecter"
+  filter: "Filtrer les fichiers et dossiers"
+  empty: "Ce dossier ne contient aucun fichier correspondant."
+  folder: "Dossier"
+  online-disabled: "La stratégie OnlineFeatures désactive la modification à distance."
+  inexact-decoding: "Impossible de décoder exactement le fichier distant. Aucune modification effectuée."
+  saving: "Un enregistrement à distance est déjà en cours."

@@ -40,7 +40,7 @@ pub fn new_document(
 
 impl Workspace {
     /// The lowest "new N" number not used by an open untitled buffer, as in Notepad++.
-    pub(super) fn next_untitled_number(&self, cx: &App) -> usize {
+    pub(crate) fn next_untitled_number(&self, cx: &App) -> usize {
         let used: Vec<usize> = self
             .all_views(cx)
             .iter()
@@ -390,7 +390,7 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn add_buffer(
+    pub(crate) fn add_buffer(
         &mut self,
         buffer: Entity<Buffer>,
         window: &mut Window,
@@ -497,6 +497,7 @@ impl Workspace {
             .map(|view| view.read(cx).buffer.entity_id())
             .collect();
         self.buffer_subscriptions.retain(|id, _| live.contains(id));
+        self.remote.retain(|id, _| live.contains(id));
         self.view_subscriptions.remove(&view.entity_id());
         self.sync_watches(cx);
         if self.all_views(cx).is_empty() && AppState::global(cx).settings.tabs.exit_on_last_close {

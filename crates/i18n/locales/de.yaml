@@ -184,6 +184,8 @@ command:
     move-to-recycle-bin: "In den Papierkorb verschieben"
     new: "Neu"
     open: "Öffnen..."
+    open-large: "Große Datei schreibgeschützt öffnen…"
+    open-sftp: "Über SFTP öffnen..."
     open-all-recent: "Alle zuletzt geöffneten Dateien öffnen"
     open-default-viewer: "Im Standardprogramm öffnen"
     open-folder-as-workspace: "Ordner als Arbeitsbereich öffnen..."
@@ -271,6 +273,7 @@ command:
     folder-as-workspace: "Ordner als Arbeitsbereich"
     function-list: "Funktionsliste"
     json-viewer: "JSON-Viewer anzeigen"
+    csv-viewer: "CSV-Viewer anzeigen"
     plugin: "Plugin-Bereich"
     project: "Projektbereich"
   plugin:
@@ -996,7 +999,12 @@ palette:
 pane:
   tabs-are-counted-from-1: "Tabs werden ab 1 gezählt"
   there-is-no-tab-color: "es gibt keine Tabfarbe {color}; die Farben gehen von 1 bis {last}"
+vim:
+  normal: "Vim · Normalmodus"
+  insert: "Vim · Einfügemodus"
+  visual: "Vim · Auswahlmodus"
 panel:
+  csv-viewer: "CSV-Viewer"
   character-panel: "Zeichentabelle"
   clipboard-history: "Zwischenablage-Verlauf"
   document-list: "Dokumentliste"
@@ -1009,6 +1017,13 @@ panel:
   project-2: "Projektbereich 2"
   project-3: "Projektbereich 3"
 panels:
+  csv-viewer:
+    empty: "Keine CSV-Datensätze"
+    invalid: "CSV kann nicht gelesen werden: {error}"
+    no-document: "Kein Dokument"
+    too-large: "Der CSV-Viewer unterstützt bis zu 4 MiB"
+    too-many-columns: "Der CSV-Viewer unterstützt bis zu {count} Spalten"
+    too-many-rows: "Der CSV-Viewer unterstützt bis zu {count} Zeilen"
   clipboard-history:
     copied-texts-show-here: "Kopierte Texte erscheinen hier"
   document-list:
@@ -1154,6 +1169,7 @@ preferences:
   cannot-change-the-explorer-s-menu: "das Explorer-Menü kann nicht geändert werden: {error}"
   caret-blink-rate-ms-0-no-blinking: "Blinkrate der Einfügemarke (ms, 0: kein Blinken)"
   caret-width: "Breite der Einfügemarke"
+  vim-mode: "Vim-Modus"
   change-history: "Änderungsverlauf"
   change-inactive-tab-color: "Farbe inaktiver Register ändern"
   channel: "Kanal"
@@ -1973,3 +1989,31 @@ update:
   stalled: "der Download stockt: In {seconds} s ist nichts angekommen"
   turned-off: "die Suche nach Aktualisierungen ist ausgeschaltet (updates.mode = \"off\")"
   untrusted: "das Aktualisierungsmanifest ist nicht mit einem Schlüssel signiert, dem dieses Birchpad vertraut"
+
+large-file:
+  title: "Große Datei (schreibgeschützt)"
+  snapshot: "Eine private Kopie wird erstellt. Das kann Zeit und temporären Speicherplatz beanspruchen."
+  open-failed: "Die Kopie kann nicht geöffnet werden: %{error}"
+  query: "Exakter Text (Groß-/Kleinschreibung beachten)"
+  offset: "Byteposition"
+  searching: "Kopie wird durchsucht…"
+  match: "Treffer bei Byte %{offset}"
+  no-match: "Kein Treffer ab dieser Position bis zum Dateiende."
+  invalid-offset: "Geben Sie eine Byteposition innerhalb der Datei ein."
+  range: "Bytes %{start}–%{end} von %{size} (Ende ausgeschlossen)"
+  previous: "Vorherige Seite"
+  next: "Nächste Seite"
+  find-next: "Weitersuchen"
+  snapshot-private: "Auf diesem Dateisystem konnte keine private temporäre Kopie erstellt werden."
+  source-changed: "Die Quelldatei wurde beim Kopieren geändert. Öffnen Sie sie erneut, wenn der Schreibvorgang beendet ist."
+  invalid-query: "Geben Sie 1 bis %{max} Bytes Suchtext ein."
+  regular-only: "Die Großdateiansicht öffnet nur reguläre Dateien."
+sftp:
+  address: "Entfernte Datei oder Ordner öffnen (sftp://host/path)"
+  open: "Verbinden"
+  filter: "Dateien und Ordner filtern"
+  empty: "Dieser Ordner enthält keine passenden Dateien."
+  folder: "Ordner"
+  online-disabled: "Die Richtlinie OnlineFeatures deaktiviert die Fernbearbeitung."
+  inexact-decoding: "Die entfernte Datei lässt sich nicht exakt dekodieren. Es wurde nichts geändert."
+  saving: "Ein Speichervorgang auf dem Server läuft bereits."

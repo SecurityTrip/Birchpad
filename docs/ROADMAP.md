@@ -1203,14 +1203,23 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
 
 ### Release 0.9.0: large and remote files, other ways to edit
 
-- [ ] 7.8 Multi-gigabyte files through memory mapping, read and searched without loading them
-      whole
-- [ ] 7.9 CSV and JSON viewers: a table and a tree beside the text, which follow its edits
-- [ ] 7.10 Remote editing over SSH and SFTP: files and folders opened and saved on a server
-- [ ] 7.11 Vim mode
-- [ ] Release 0.9.0: the workspace version (0.9.0, set when its branch opens, so that nightly
-      builds are its pre-releases), `CHANGELOG.md` and this roadmap updated; the
-      [release checklist](release-checklist.md) gone through
+- [x] 7.8 Read-only viewing and literal search of multi-gigabyte UTF-8 text, using bounded
+      memory-mapped windows over a private disk snapshot. It needs no whole-file rope; first
+      open may use additional disk space ([ADR 0073](adr/0073-private-mapped-large-file-viewer.md)).
+- [x] 7.9 CSV and JSON viewers: a table and a tree beside the text, which follow its edits.
+      Plugins > Show CSV Viewer opens a read-only table alongside the existing JSON Viewer.
+      It reads comma-separated records of equal width, including the first record, up to
+      4 MiB, 50,000 rows and 128 columns.
+- [x] 7.10 Open folders and edit existing text files over SFTP through OpenSSH. Remote save
+      checks the opened revision and requires atomic rename; see the scope and limitations
+      in [ADR 0074](adr/0074-remote-editing-over-sftp.md).
+- [x] 7.11 Vim mode ([ADR 0072](adr/0072-vim-mode.md)): opt in under Preferences >
+      Editing. Normal, Insert and characterwise Visual modes cover `hjkl`, arrow keys,
+      `w b 0 $ gg G`, `i a I A`, `v`, `c d y` with motions or doubled for lines,
+      `x p P u` and Ctrl+R. Counts work for repeated motions, operators, `x` and `u`.
+- [x] Release 0.9.0: the workspace version, `CHANGELOG.md` and this roadmap updated.
+      The maintainer checks the draft's artifacts against the
+      [release checklist](release-checklist.md) before publishing.
 
 ### Release 1.0.0
 

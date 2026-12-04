@@ -42,6 +42,9 @@ pub const COMMANDS: &[CommandSpec] = &[
     // File
     workspace("file.new", "New"),
     workspace("file.open", "Open..."),
+    // Optional { "path": "..." } bypasses the file picker.
+    workspace("file.open-large", "Open Large File Read-Only..."),
+    workspace("file.open-sftp", "Open via SFTP..."),
     // { "in": "file-manager" | "terminal" | "workspace" }: the active file's folder
     workspace("file.containing-folder", "Open Containing Folder"),
     workspace("file.open-default-viewer", "Open in Default Viewer"),
@@ -292,6 +295,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     workspace("panel.clipboard-history", "Clipboard History"),
     workspace("panel.character-panel", "Character Panel"),
     workspace("panel.json-viewer", "Show JSON Viewer"),
+    workspace("panel.csv-viewer", "Show CSV Viewer"),
     // View > Preview: a Markdown or PlantUML document's text, its preview beside it, or the
     // preview alone
     workspace("view.preview-editor", "Editor Only"),

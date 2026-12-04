@@ -385,6 +385,16 @@ impl Buffer {
             // Saved under another name: the extension may say another language.
             self.detect_language(cx);
         }
+        self.mark_saved_revision(revision, text, cx);
+    }
+
+    /// A remote save retains its non-local identity rather than assigning a local path.
+    pub fn did_save_remote(&mut self, revision: RevisionId, text: Rope, cx: &mut Context<Self>) {
+        self.end_save();
+        self.mark_saved_revision(revision, text, cx);
+    }
+
+    fn mark_saved_revision(&mut self, revision: RevisionId, text: Rope, cx: &mut Context<Self>) {
         self.doc.mark_saved_at(revision);
         // Modified lines that were saved turn green.
         self.changes.history.save(text);

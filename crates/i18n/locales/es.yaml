@@ -185,6 +185,8 @@ command:
     move-to-recycle-bin: "Mover a la papelera de reciclaje"
     new: "Nuevo"
     open: "Abrir..."
+    open-large: "Abrir un archivo grande en solo lectura…"
+    open-sftp: "Abrir por SFTP..."
     open-all-recent: "Abrir todos los archivos recientes"
     open-default-viewer: "Abrir en el visualizador predeterminado"
     open-folder-as-workspace: "Abrir carpeta como espacio de trabajo..."
@@ -272,6 +274,7 @@ command:
     folder-as-workspace: "Carpeta como Espacio de Trabajo"
     function-list: "Lista de Funciones"
     json-viewer: "Mostrar Visor JSON"
+    csv-viewer: "Mostrar visor CSV"
     plugin: "Panel de Plugins"
     project: "Panel del Proyecto"
   plugin:
@@ -997,7 +1000,12 @@ palette:
 pane:
   tabs-are-counted-from-1: "Las pestañas se cuentan desde 1"
   there-is-no-tab-color: "No hay color de pestaña {color}; los colores van desde 1 hasta {last}"
+vim:
+  normal: "Vim · Modo normal"
+  insert: "Vim · Inserción"
+  visual: "Vim · Modo visual"
 panel:
+  csv-viewer: "Visor CSV"
   character-panel: "Panel de caracteres"
   clipboard-history: "Historial del Portapapeles"
   document-list: "Lista de Documentos"
@@ -1010,6 +1018,13 @@ panel:
   project-2: "Panel de Proyecto 2"
   project-3: "Panel de Proyecto 3"
 panels:
+  csv-viewer:
+    empty: "No hay registros CSV"
+    invalid: "No se pudo leer el CSV: {error}"
+    no-document: "No hay documento"
+    too-large: "El visor CSV admite hasta 4 MiB"
+    too-many-columns: "El visor CSV admite hasta {count} columnas"
+    too-many-rows: "El visor CSV admite hasta {count} filas"
   clipboard-history:
     copied-texts-show-here: "Copias en el Portapapeles se muestran aquí"
   document-list:
@@ -1168,6 +1183,7 @@ preferences:
   cannot-change-the-explorer-s-menu: "No se puede cambiar el menú del Explorador: {error}"
   caret-blink-rate-ms-0-no-blinking: "Tasa de parpadeo del cursor (ms, 0: sin parpadeo)"
   caret-width: "Anchura del cursor"
+  vim-mode: "Modo Vim"
   change-history: "Historial de cambios"
   change-inactive-tab-color: "Cambiar color de pestañas inactivas"
   channel: "Canal"
@@ -1987,3 +2003,31 @@ update:
   stalled: "la descarga se detuvo: nada llegó en {seconds} s"
   turned-off: "se ha desactivado la comprobación de actualizaciones (updates.mode = \"off\")"
   untrusted: "el manifiesto de actualización no está firmado con una clave que este Birchpad confíe"
+
+large-file:
+  title: "Archivo grande (solo lectura)"
+  snapshot: "Preparando una copia privada. Puede llevar tiempo y ocupar espacio temporal en disco."
+  open-failed: "No se pudo abrir la copia: %{error}"
+  query: "Texto exacto (distingue mayúsculas)"
+  offset: "Posición en bytes"
+  searching: "Buscando en la copia…"
+  match: "Coincidencia en el byte %{offset}"
+  no-match: "No hay coincidencias desde esta posición hasta el fin del archivo."
+  invalid-offset: "Introduce una posición en bytes dentro del archivo."
+  range: "Bytes %{start}–%{end} de %{size} (fin excluido)"
+  previous: "Página anterior"
+  next: "Página siguiente"
+  find-next: "Buscar siguiente"
+  snapshot-private: "No se pudo crear una copia temporal privada en este sistema de archivos."
+  source-changed: "El archivo original cambió al copiarse. Vuelve a abrirlo cuando termine la escritura."
+  invalid-query: "Introduce de 1 a %{max} bytes para la búsqueda."
+  regular-only: "Este visor solo permite abrir archivos ordinarios."
+sftp:
+  address: "Abrir un archivo o una carpeta remotos (sftp://host/path)"
+  open: "Conectar"
+  filter: "Filtrar archivos y carpetas"
+  empty: "Esta carpeta no contiene archivos que coincidan."
+  folder: "Carpeta"
+  online-disabled: "La política OnlineFeatures desactiva la edición remota."
+  inexact-decoding: "No se puede descodificar con exactitud el archivo remoto. No se hicieron cambios."
+  saving: "Ya se está guardando un archivo remoto."
