@@ -6,6 +6,8 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-04
+
 ### Fixed
 
 - Updated the URL parser to 2.5.9 to resolve [RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592.html).
@@ -1108,7 +1110,8 @@ The first release: a Notepad++-like editor for Windows, Linux and macOS.
   entirely (`updates.mode = "off"`).
 - Nightly builds of `main` on the nightly channel.
 
-[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v0.8.3...HEAD
+[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/SecurityTrip/Birchpad/compare/v0.8.3...v0.9.0
 [0.8.3]: https://github.com/SecurityTrip/Birchpad/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/SecurityTrip/Birchpad/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/SecurityTrip/Birchpad/compare/v0.8.0...v0.8.1
