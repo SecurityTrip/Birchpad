@@ -29,6 +29,7 @@ use birchpad_ui::AppState;
 /// own tests cover them.
 const SKIPPED: &[&str] = &[
     "file.open",
+    "file.open-large",
     "file.open-folder-as-workspace",
     "file.open-recent",
     "file.save",

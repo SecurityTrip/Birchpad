@@ -63,6 +63,7 @@ pub struct Workspace {
     pub title_add: Option<String>,
     /// `-quickPrint`: the printings of the files, for a launch that quits after them.
     pub quick_prints: Vec<gpui_kit::Task<()>>,
+    pub(crate) remote: HashMap<EntityId, crate::remote::RemoteOrigin>,
     buffer_subscriptions: HashMap<EntityId, Subscription>,
     /// Focus and scroll events of each view, and its changes for the navigation history.
     view_subscriptions: HashMap<EntityId, [Subscription; 4]>,
@@ -120,6 +121,7 @@ impl Workspace {
             title: String::new(),
             title_add: None,
             quick_prints: Vec::new(),
+            remote: HashMap::new(),
             buffer_subscriptions: HashMap::new(),
             view_subscriptions: HashMap::new(),
             session_state: SessionState::default(),

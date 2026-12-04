@@ -1,0 +1,43 @@
+# ADR 0073: Large files as private, mapped snapshots
+
+## Decision
+
+**File > Open Large File Read-Only…** offers viewing, exact case-sensitive UTF-8 search,
+and navigation by byte offset without making a mutable editor document. Choose this command
+for files larger than the normal editor accepts. There is no entire-file decoding,
+rope, line index, syntax analysis, history, file watcher, or session restore. Reopen
+the file for a fresh snapshot. Invalid UTF-8 uses replacement characters in the display;
+search matches original bytes and positions are byte offsets, not columns or line numbers.
+
+On a background executor, copy the regular file with one 1 MiB buffer into an OS temporary
+file. Skip zero-filled blocks when copying so a sparse-capable filesystem can store holes.
+Opening can take time proportional to the source size and may require temporary disk space
+proportional to nonzero data. The operating system manages its own file cache; a RAM-backed
+temporary directory may consume RAM. A detected write or truncation during the copy refuses
+the snapshot instead of showing an obviously partial result. This check is best effort; the
+operation is not an atomic filesystem snapshot.
+
+After copying, map only the selected preview or search window, never the whole file.
+A preview maps approximately 4 KiB plus UTF-8 boundary bytes; a search maps at most
+1 MiB plus query overlap, one window at a time. Searching is linear in the remaining
+file size and doesn't accumulate results. Closing the dialog requests cancellation
+between reads or search windows and releases the snapshot when any outstanding operation exits.
+
+## Mapping safety
+
+A mapping directly into the user's file is unsound even if opened read-only, with
+copy-on-write access, or after a metadata check; another process can still write or
+truncate the underlying file. It is never mapped by Birchpad.
+
+The private backing file is created by `tempfile::tempfile()`. Unix verifies link count
+zero before copying any user bytes (some tempfile fallbacks ignore unlink errors).
+On Windows the new temporary handle denies all sharing, and the OS deletes the file
+on close. The application never gives away, clones, inherits, or mutates its completed
+backing handle. The mapping is read-only and scoped to a method call while that handle
+lives. This assumes ordinary OS/filesystem semantics and excludes an administrator,
+debugger, or equivalent ability to alter the process or its non-inherited descriptors.
+The narrow unsafe call requires a reviewer who agrees with this invariant.
+
+Tests cover truncation and replacement of the original path after open, UTF-8 at a page
+edge, literal matches spanning windows, cancellation, an invalid file type, and searching
+past 2 GiB in a sparse file. No public API exposes a mapping slice or writable handle.

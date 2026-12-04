@@ -3,15 +3,15 @@
 English · [Русский](PRIVACY.ru.md)
 
 Birchpad collects no personal data. It has no crash reporting and no accounts, and your
-documents, sessions and backups stay on your computer, in Birchpad's data folder (or, in
-portable mode, the `data` folder next to it). Its update checks send install statistics, which
+local documents, sessions and backups stay on your computer. Sessions and backups are in
+Birchpad's data folder (or, in portable mode, the `data` folder next to it). The large-file
+viewer uses a private temporary copy that is released on close. Its update checks send install statistics, which
 say which copy of Birchpad asks and nothing about you; they are described
 [below](#install-statistics), and one setting turns them off.
 
 ## Network requests
 
-Birchpad connects to the network only for updates, and to install PlantUML, plugins and
-dictionaries when you ask:
+Birchpad connects to the network for updates, and for the following operations you request:
 
 - **Checking for updates**: once a day while Birchpad runs, and when you pick Help > Check for
   Updates, it asks Birchpad's update service for the update manifest:
@@ -39,7 +39,13 @@ dictionaries when you ask:
   from it, Birchpad downloads that plugin's or dictionary's files from the addresses the list
   names, and checks them against it. With `network.online-features = false` it does neither.
 
-These go through the proxy of Help > Set Updater Proxy... (`updates.proxy`) when one is set, else
+**SFTP** connects only when you open or save a remote file. The server you select sees the
+path and receives the contents you save; Birchpad sends neither to its own services.
+The connection uses your OpenSSH configuration, not the updater proxy. If unsaved-session
+backups are enabled, a copy of unsaved remote edits can be stored in the local session backup;
+on restart, Birchpad does not reconnect automatically.
+
+The HTTP requests above go through the proxy of Help > Set Updater Proxy... (`updates.proxy`) when one is set, else
 through the one of `HTTPS_PROXY` or `ALL_PROXY` or, on Windows, the system's.
 
 The Markdown preview loads no images from the web, and a link in it opens in your browser
@@ -94,8 +100,8 @@ new one, which nothing ties to the old.
 - `updates.mode = "off"`, in Birchpad's settings, stops the requests for updates, and with them
   the statistics.
 - `updates.mode = "notify"` checks and announces new versions, but downloads nothing.
-- `network.online-features = false` stops installing PlantUML and reading the online list of
-  plugins and dictionaries; with both, Birchpad makes no network requests at all.
+- `network.online-features = false` disables SFTP, installing PlantUML and the online list of
+  plugins and dictionaries; combined with updates off, Birchpad makes no network requests.
 - Administrators can set the same with the `UpdateStatistics` (0 turns the statistics off),
   `UpdateMode` and `OnlineFeatures` policies (the Windows registry), which users cannot
   override; with `UpdateUrl`, update checks go to the administrator's copy of the manifest and

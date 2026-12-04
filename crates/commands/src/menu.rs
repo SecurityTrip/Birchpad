@@ -164,6 +164,8 @@ pub fn main_menu() -> Vec<Menu> {
         vec![
             cmd("file.new"),
             cmd("file.open"),
+            cmd("file.open-large"),
+            cmd("file.open-sftp"),
             Submenu(Menu::new(
                 "Open Containing Folder",
                 vec![

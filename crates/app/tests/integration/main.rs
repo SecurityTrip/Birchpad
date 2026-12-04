@@ -232,3 +232,6 @@ mod window_modes;
 
 #[path = "workspace/tests.rs"]
 mod workspace;
+
+#[path = "large_file/tests.rs"]
+mod large_file;
