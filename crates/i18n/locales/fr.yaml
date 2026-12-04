@@ -1372,6 +1372,8 @@ preferences:
   plugins: "Modules"
   preferences: "Préférences"
   prevent-typing-control-characters: "Empêcher la saisie de caractères de contrôle"
+  preview-font-family-empty-for-default: "Police de l’aperçu (vide par défaut)"
+  preview-font-size-0-for-default: "Taille de la police de l’aperçu (0 par défaut)"
   preview: "Aperçu"
   print: "Impression"
   print-a-form-feed-as-a-page-break: "Imprimer un saut de page (form feed) comme un saut de page"

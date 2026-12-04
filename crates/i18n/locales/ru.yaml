@@ -1384,6 +1384,8 @@ preferences:
   plugins: "Плагины"
   preferences: "Настройки"
   prevent-typing-control-characters: "Не вводить управляющие символы"
+  preview-font-family-empty-for-default: "Шрифт предпросмотра (пусто по умолчанию)"
+  preview-font-size-0-for-default: "Размер шрифта предпросмотра (0 по умолчанию)"
   preview: "Предпросмотр"
   print: "Печать"
   print-a-form-feed-as-a-page-break: "Печатать перевод страницы как разрыв страницы"

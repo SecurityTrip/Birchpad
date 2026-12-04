@@ -1341,3 +1341,17 @@ fn pictures_of_crashes_are_found_by_their_exception() {
     let both = [diagrams[1].clone(), diagrams[1].clone()];
     assert_eq!(crash_pictures(&twice, &both), [0, 1]);
 }
+
+#[test]
+fn preview_fonts_are_optional_plantuml_arguments_not_document_lines() {
+    assert!(plantuml_font_args("", 0).is_empty());
+    assert_eq!(
+        plantuml_font_args("Noto Sans", 24),
+        ["-SdefaultFontName=Noto Sans", "-SdefaultFontSize=24"]
+    );
+    assert_eq!(plantuml_font_args("", 4), ["-SdefaultFontSize=4"]);
+    assert_eq!(
+        plantuml_font_args("SansSerif", 0),
+        ["-SdefaultFontName=SansSerif"]
+    );
+}

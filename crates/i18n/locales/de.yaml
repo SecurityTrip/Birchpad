@@ -1370,6 +1370,8 @@ preferences:
   plugins: "Plugins"
   preferences: "Einstellungen"
   prevent-typing-control-characters: "Eingabe von Steuerzeichen verhindern"
+  preview-font-family-empty-for-default: "Schriftart der Vorschau (leer für Standard)"
+  preview-font-size-0-for-default: "Schriftgröße der Vorschau (0 für Standard)"
   preview: "Vorschau"
   print: "Drucken"
   print-a-form-feed-as-a-page-break: "Seitenvorschub als Seitenumbruch drucken"

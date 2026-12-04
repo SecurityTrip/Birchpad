@@ -390,6 +390,19 @@ pub fn plantuml_command(
     }
 }
 
+/// Supplies default diagram typography without changing the source or its diagnostic line
+/// numbers. Pass each option as one process argument, even when the name contains spaces.
+pub fn plantuml_font_args(family: &str, size: u32) -> Vec<String> {
+    let mut args = Vec::new();
+    if !family.is_empty() {
+        args.push(format!("-SdefaultFontName={family}"));
+    }
+    if size != 0 {
+        args.push(format!("-SdefaultFontSize={size}"));
+    }
+    args
+}
+
 /// The `preview.plantuml` setting with a relative path in it taken from `base`, Birchpad's
 /// working folder, since PlantUML runs in the document's folder: a `.jar` (`plantuml.jar`,
 /// `tools/plantuml.jar`) or a program by a path (`bin/plantuml`). A program's name alone

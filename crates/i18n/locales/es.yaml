@@ -1384,6 +1384,8 @@ preferences:
   plugins: "Complementos"
   preferences: "Preferencias"
   prevent-typing-control-characters: "Impedir la escritura de caracteres de control"
+  preview-font-family-empty-for-default: "Fuente de la vista previa (vacía para usar la predeterminada)"
+  preview-font-size-0-for-default: "Tamaño de fuente de la vista previa (0 para usar el predeterminado)"
   preview: "Vista previa"
   print: "Impresión"
   print-a-form-feed-as-a-page-break: "Imprimir una forma de alimentación como un cambio de página"

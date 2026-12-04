@@ -1372,6 +1372,8 @@ preferences:
   plugins: "Plugins"
   preferences: "Preferences"
   prevent-typing-control-characters: "Prevent typing control characters"
+  preview-font-family-empty-for-default: "Preview font family (empty for default)"
+  preview-font-size-0-for-default: "Preview font size (0 for default)"
   preview: "Preview"
   print: "Print"
   print-a-form-feed-as-a-page-break: "Print a form feed as a page break"

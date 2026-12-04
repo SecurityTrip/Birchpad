@@ -1221,6 +1221,13 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
       The maintainer checks the draft's artifacts against the
       [release checklist](release-checklist.md) before publishing.
 
+### Release 0.9.1: preview typography
+
+- [x] [#94](https://github.com/SecurityTrip/Birchpad/issues/94): choose a preview font and size
+      in Preferences > Preview without affecting the editor. Markdown prose and the default
+      labels in PlantUML use these settings ([ADR 0075](adr/0075-preview-typography.md)).
+- [ ] Release 0.9.1: update the changelog and check the draft's artifacts before publishing.
+
 ### Release 1.0.0
 
 - [ ] 7.12 Collaborative editing of a document by several users

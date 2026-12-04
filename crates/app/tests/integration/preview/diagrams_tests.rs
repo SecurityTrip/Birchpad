@@ -1145,3 +1145,48 @@ fn preferences_show_the_preview_settings() {
             .all(|entry| entry.section == "Preview")
     );
 }
+
+#[gpui_kit::test]
+fn changing_preview_typography_redraws_an_open_diagram(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let plantuml = fake_plantuml(
+        dir.path(),
+        "for /l %%i in (1,1,6) do shift\necho ^<svg^>%~1 %~2 %~3 %~4 %~5 %~6^</svg^>",
+        "shift 6; printf '<svg>%s</svg>\\n' \"$*\"",
+    );
+    let source = "@startuml\nA -> B\n@enduml\n";
+    let shown = draw(&workspace, &plantuml, dir.path(), "font.puml", source, cx);
+    let initial = shown.read_with(cx, |preview, _| preview.svgs().remove(0));
+    assert!(!String::from_utf8_lossy(&initial).contains("defaultFont"));
+    cx.update(|_, cx| {
+        let settings = &mut cx.global_mut::<AppState>().settings.preview;
+        settings.font_family = "Noto Sans".into();
+        settings.font_size = 24;
+        cx.refresh_windows();
+    });
+    let mut redrawn = false;
+    let mut last_svg = String::new();
+    for _ in 0..500 {
+        cx.run_until_parked();
+        let svg = shown.read_with(cx, |preview, _| preview.svgs().remove(0));
+        last_svg = String::from_utf8_lossy(&svg).into_owned();
+        if ["defaultFontName", "Noto Sans", "defaultFontSize", "24"]
+            .iter()
+            .all(|needle| last_svg.contains(needle))
+        {
+            redrawn = true;
+            break;
+        }
+        cx.executor().advance_clock(PLANTUML_DELAY);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        redrawn,
+        "the same document should be redrawn with both font overrides: {last_svg}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("font.puml")).unwrap(),
+        source
+    );
+}

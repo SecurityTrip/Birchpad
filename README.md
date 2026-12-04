@@ -80,6 +80,12 @@ pre-releases; set `updates.channel = "nightly"` to get them as updates.
   first. Save writes to the remote file; Save As makes a local copy. Remote text files are
   limited to 32 MiB. See [save and recovery limits](docs/adr/0074-remote-editing-over-sftp.md).
 
+## Preview font (0.9.1)
+
+**Preferences > Preview** sets the font family and base size for Markdown prose and default
+PlantUML labels, without changing the editor. Leave the family empty or set the size to 0
+to keep the original default; custom sizes are 4–72.
+
 ## Code signing policy
 
 Windows releases are not signed yet. The release workflow is ready to sign the Windows

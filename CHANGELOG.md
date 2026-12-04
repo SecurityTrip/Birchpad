@@ -6,6 +6,11 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
+### Added
+
+- Preferences > Preview sets the font family and size for Markdown prose and default PlantUML
+  labels independently of the editor ([#94](https://github.com/SecurityTrip/Birchpad/issues/94)).
+
 ## [0.9.0] - 2026-12-04
 
 ### Fixed

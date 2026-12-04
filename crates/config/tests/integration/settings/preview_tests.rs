@@ -119,3 +119,35 @@ fn the_layout_is_automatic_by_default_and_one_of_three() {
     }
     assert!(check_setting("preview.plantuml-layout", &toml::Value::Boolean(true)).is_err());
 }
+
+#[test]
+fn preview_typography_is_optional_and_independent() {
+    let defaults = Settings::default();
+    assert!(defaults.preview.font_family.is_empty());
+    assert_eq!(defaults.preview.font_size, 0);
+    let settings: Settings =
+        toml::from_str("[preview]\nfont-family = \" Noto Sans \"\nfont-size = 22\n").unwrap();
+    assert_eq!(settings.preview.font_family, "Noto Sans");
+    assert_eq!(settings.preview.font_size, 22);
+    assert_eq!(settings.editor, defaults.editor);
+    assert_eq!(settings.appearance, defaults.appearance);
+    let round_trip: Settings = toml::from_str(&toml::to_string(&settings).unwrap()).unwrap();
+    assert_eq!(round_trip.preview, settings.preview);
+}
+
+#[test]
+fn preview_typography_validates_the_boundary_and_rejects_multiline_names() {
+    for size in [0, 4, 72] {
+        check_setting("preview.font-size", &toml::Value::Integer(size)).unwrap();
+    }
+    for size in [-1, 1, 3, 73] {
+        assert!(check_setting("preview.font-size", &toml::Value::Integer(size)).is_err());
+    }
+    for name in ["Noto Sans CJK JP", "Шрифт", ""] {
+        check_setting("preview.font-family", &toml::Value::String(name.into())).unwrap();
+    }
+    for name in ["one\ntwo", "one\rtwo", "one\0two", "one\u{2028}two"] {
+        assert!(check_setting("preview.font-family", &toml::Value::String(name.into())).is_err());
+    }
+    assert!(check_setting("preview.font-family", &toml::Value::Boolean(false)).is_err());
+}
