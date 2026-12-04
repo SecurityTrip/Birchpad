@@ -1226,7 +1226,8 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
 - [x] [#94](https://github.com/SecurityTrip/Birchpad/issues/94): choose a preview font and size
       in Preferences > Preview without affecting the editor. Markdown prose and the default
       labels in PlantUML use these settings ([ADR 0075](adr/0075-preview-typography.md)).
-- [ ] Release 0.9.1: update the changelog and check the draft's artifacts before publishing.
+- [x] Release 0.9.1: the workspace version, changelog and roadmap updated.
+      The maintainer checks the draft's artifacts before publishing.
 
 ### Release 1.0.0
 
