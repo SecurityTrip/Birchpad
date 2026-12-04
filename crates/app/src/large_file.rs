@@ -165,6 +165,16 @@ impl LargeFileViewer {
         self.query.clone()
     }
 
+    #[cfg(feature = "test-support")]
+    pub fn jump_field(&self) -> Entity<InputState> {
+        self.jump.clone()
+    }
+
+    #[cfg(feature = "test-support")]
+    pub fn notice(&self) -> Option<&str> {
+        self.notice.as_deref()
+    }
+
     fn find(&mut self, cx: &mut Context<Self>) {
         let Some(file) = self.file.clone().filter(|_| !self.busy) else {
             return;

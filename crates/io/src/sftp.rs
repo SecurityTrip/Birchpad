@@ -3,7 +3,7 @@
 
 use sha2::{Digest, Sha256};
 use std::io::{self, Read, Write};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
@@ -120,7 +120,7 @@ pub struct DirectoryEntry {
 
 impl Location {
     pub fn open(&self) -> io::Result<Entry> {
-        let mut client = Client::connect(&self.host)?;
+        let (_child, mut client) = Client::connect(&self.host)?;
         client.open(self)
     }
 
@@ -131,7 +131,7 @@ impl Location {
         if bytes.len() > LIMIT {
             return Err(too_large());
         }
-        let mut client = Client::connect(&self.host)?;
+        let (_child, mut client) = Client::connect(&self.host)?;
         client.save(self, bytes, version)
     }
 }
@@ -290,9 +290,8 @@ impl Drop for ChildGuard {
 }
 
 struct Client {
-    _child: ChildGuard,
-    input: ChildStdin,
-    output: ChildStdout,
+    input: Box<dyn Write + Send>,
+    output: Box<dyn Read + Send>,
     next_id: u32,
     atomic_rename: bool,
     fsync: bool,
@@ -343,7 +342,7 @@ fn status(code: u32) -> io::Error {
 }
 
 impl Client {
-    fn connect(host: &str) -> io::Result<Self> {
+    fn connect(host: &str) -> io::Result<(ChildGuard, Self)> {
         let mut ssh = Command::new("ssh");
         ssh.args([
             "-T",
@@ -381,7 +380,7 @@ impl Client {
         })
     }
 
-    fn start(mut command: Command) -> io::Result<Self> {
+    fn start(mut command: Command) -> io::Result<(ChildGuard, Self)> {
         let child = ChildGuard::new(command.spawn()?)?;
         let (input, output) = {
             let mut process = child.child.lock().map_err(|_| protocol())?;
@@ -390,8 +389,12 @@ impl Client {
                 process.stdout.take().ok_or_else(protocol)?,
             )
         };
+        let client = Self::negotiate(Box::new(input), Box::new(output))?;
+        Ok((child, client))
+    }
+
+    fn negotiate(input: Box<dyn Write + Send>, output: Box<dyn Read + Send>) -> io::Result<Self> {
         let mut this = Self {
-            _child: child,
             input,
             output,
             next_id: 0,
@@ -699,3 +702,7 @@ impl Client {
 fn stage_name() -> String {
     format!(".birchpad-save-{}", uuid::Uuid::new_v4())
 }
+
+#[cfg(test)]
+#[path = "../tests/sftp_protocol_cases/mod.rs"]
+mod tests;

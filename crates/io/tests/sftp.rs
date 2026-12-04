@@ -49,6 +49,8 @@ fn openssh_round_trip_strict_trust_conflicts_and_modes() {
         os::unix::fs::{PermissionsExt as _, symlink},
     };
     let dir = std::env::var("BIRCHPAD_SFTP_FIXTURE_PATH").expect("absolute fixture folder");
+    let dir = format!("{dir}/io");
+    fs::create_dir(&dir).unwrap();
     let remote = Location::parse(&format!("birchpad-fixture{dir}")).unwrap();
     let name = "with spaces ; $ and é.txt";
     let local = std::path::Path::new(&dir).join(name);
@@ -75,6 +77,10 @@ fn openssh_round_trip_strict_trust_conflicts_and_modes() {
     assert!(!entries.iter().any(|entry| entry.name == "link"));
     assert!(remote.child("link").unwrap().open().is_err());
     assert!(remote.child("too-big").unwrap().open().is_err());
+    assert_eq!(
+        remote.child("missing").unwrap().open().unwrap_err().kind(),
+        ErrorKind::NotFound
+    );
     let path = remote.child(name).unwrap();
 
     let opened = file(&path);
@@ -109,6 +115,12 @@ fn openssh_round_trip_strict_trust_conflicts_and_modes() {
             .starts_with(".birchpad-save-")
     }));
     fs::set_permissions(&local, fs::Permissions::from_mode(0o440)).unwrap();
+    assert!(
+        path.save(b"stale edit", before.version)
+            .unwrap_err()
+            .to_string()
+            .contains("changed")
+    );
     let readonly = file(&path);
     assert_eq!(
         path.save(b"not allowed", readonly.version)
@@ -117,6 +129,37 @@ fn openssh_round_trip_strict_trust_conflicts_and_modes() {
         ErrorKind::PermissionDenied
     );
     assert_eq!(fs::read(&local).unwrap(), b"other!");
+    assert!(!readonly.writable);
+
+    fs::set_permissions(&local, fs::Permissions::from_mode(0o1640)).unwrap();
+    let sticky = file(&path);
+    assert!(sticky.writable);
+    assert!(
+        path.save(b"not allowed", sticky.version)
+            .unwrap_err()
+            .to_string()
+            .contains("special mode bits")
+    );
+    assert!(
+        path.save(&vec![0; 32 * 1024 * 1024 + 1], sticky.version)
+            .unwrap_err()
+            .to_string()
+            .contains("32 MiB")
+    );
+    assert_eq!(fs::read(&local).unwrap(), b"other!");
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 4);
+    let multi = remote.child("multi-packet").unwrap();
+    let multi_local = std::path::Path::new(&dir).join("multi-packet");
+    fs::write(&multi_local, b"").unwrap();
+    let empty = file(&multi);
+    assert!(empty.bytes.is_empty());
+    let payload: Vec<u8> = (0_u8..=250).cycle().take(100_000).collect();
+    let version = multi.save(&payload, empty.version).unwrap();
+    let reopened = file(&multi);
+    assert_eq!(reopened.version, version);
+    assert_eq!(reopened.bytes, payload);
+    assert_eq!(fs::read(multi_local).unwrap(), payload);
+
     let untrusted = Location::parse(&format!("birchpad-untrusted{dir}/{name}")).unwrap();
     let untrusted_error = untrusted.open().unwrap_err().to_string();
     assert!(untrusted_error.contains("known_hosts"), "{untrusted_error}");

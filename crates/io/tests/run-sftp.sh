@@ -56,12 +56,21 @@ else:
     raise SystemExit("Loopback SSH server did not start")
 PY
 cd "$root"
-PATH="$p/bin:$PATH" BIRCHPAD_SFTP_FIXTURE_PATH="$p/data" \
-    cargo test -p birchpad-io --locked --test sftp -- --include-ignored "$@" || {
+export PATH="$p/bin:$PATH" BIRCHPAD_SFTP_FIXTURE_PATH="$p/data"
+run_tests() {
+    "$@" || {
+        result=$?
         cat "$p/server.log" >&2
-        exit 1
+        exit "$result"
     }
+}
+# An explicit command lets CI run the same tests under its coverage runner.
+if [ "${1:-}" = -- ]; then
+    shift
+    run_tests "$@"
+    exit
+fi
+run_tests cargo test -p birchpad-io --locked --test sftp -- --include-ignored "$@"
 if [ "${BIRCHPAD_SFTP_GUI_TEST:-0}" = 1 ]; then
-    PATH="$p/bin:$PATH" BIRCHPAD_SFTP_FIXTURE_PATH="$p/data" \
-        cargo test -p birchpad --locked --features e2e --test e2e remote_document_saves_over_sftp_and_recovers_as_untitled -- --ignored
+    run_tests cargo test -p birchpad --locked --features e2e --test e2e remote_document_saves_over_sftp_and_recovers_as_untitled -- --ignored
 fi

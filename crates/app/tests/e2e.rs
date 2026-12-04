@@ -232,9 +232,12 @@ fn tab(name: &str, text: &str, modified: bool) -> (String, String, bool) {
 #[ignore = "requires a localhost OpenSSH fixture and a display"]
 fn remote_document_saves_over_sftp_and_recovers_as_untitled() {
     let dir = std::env::var("BIRCHPAD_SFTP_FIXTURE_PATH").expect("absolute fixture folder");
+    let dir = format!("{dir}/gui");
+    fs::create_dir(&dir).unwrap();
     let file = std::path::Path::new(&dir).join("recovery.txt");
     fs::write(&file, "first line\n").unwrap();
-    let address = format!("sftp://birchpad-fixture{dir}/recovery.txt");
+    let folder = format!("sftp://birchpad-fixture{dir}");
+    let address = format!("{folder}/recovery.txt");
     let install = Install::new();
     let reports = install.run(
         &[],
@@ -242,9 +245,18 @@ fn remote_document_saves_over_sftp_and_recovers_as_untitled() {
             r#"
         [[step]]
         command = "file.open-sftp"
-        args = {address:?}
+        args = {folder:?}
         [[step]]
-        wait = 1000
+        wait = 1500
+        [[step]]
+        text = "recovery"
+        [[step]]
+        keys = "enter"
+        [[step]]
+        wait = 1500
+        [[step]]
+        command = "file.open-sftp"
+        args = {address:?}
         [[step]]
         command = "cursor.document-end"
         [[step]]
@@ -261,12 +273,15 @@ fn remote_document_saves_over_sftp_and_recovers_as_untitled() {
         ),
     );
     let before = reports.get("saved.json");
-    let remote = before["tabs"]
+    assert_eq!(before["errors"], serde_json::json!([]));
+    let remote: Vec<_> = before["tabs"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|tab| tab["name"] == address)
-        .unwrap();
+        .filter(|tab| tab["name"] == address)
+        .collect();
+    assert_eq!(remote.len(), 1, "{before:#}");
+    let remote = remote[0];
     assert!(remote["path"].is_null());
     assert_eq!(remote["modified"], false);
     assert_eq!(
