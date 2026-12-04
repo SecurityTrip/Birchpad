@@ -13,6 +13,10 @@ version's release notes from its section here.
 - Preferences > Preview sets the font family and size for Markdown prose and default PlantUML
   labels independently of the editor ([#94](https://github.com/SecurityTrip/Birchpad/issues/94)).
 
+### Security
+
+- Updated Wasmtime to 51.0.1 to include the upstream security fixes.
+
 ## [0.9.0] - 2026-12-04
 
 ### Fixed
