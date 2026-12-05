@@ -46,3 +46,28 @@ fn normal_read_only_missing_and_non_file_paths_do_not_ask_for_admin() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "unchanged");
     std::fs::set_permissions(&path, original).unwrap();
 }
+
+#[test]
+fn administrator_restart_transfers_unsaved_text_only_after_an_intact_handshake() {
+    use birchpad::admin_session::{Handoff, test_support::transfer};
+    use birchpad_config::{Session, SessionDocument, SessionTab};
+
+    let mut session = Session::new();
+    session.documents.push(SessionDocument {
+        title: Some("Untitled test".into()),
+        modified: true,
+        ..SessionDocument::default()
+    });
+    session.main_view.tabs.push(SessionTab::default());
+    let original = Handoff {
+        session,
+        texts: vec![Some("unfinished\nтекст".into())],
+    };
+    assert_eq!(transfer(original.clone(), false, true).unwrap(), original);
+    assert!(transfer(original.clone(), true, true).is_err());
+    assert!(transfer(original.clone(), false, false).is_err());
+
+    let mut external = original;
+    external.session.documents[0].backup = Some(r"C:\other-document.txt".into());
+    assert!(transfer(external, false, true).is_err());
+}

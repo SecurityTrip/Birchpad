@@ -126,6 +126,15 @@ impl Workspace {
     /// copy; without (Save Session, or quitting when nothing is backed up), documents reopen
     /// from their files and untitled ones are left out, as in Notepad++.
     pub fn session(&self, backups: bool, cx: &App) -> Session {
+        self.session_with(cx, true, |buffer| document_of(buffer, backups))
+    }
+
+    fn session_with(
+        &self,
+        cx: &App,
+        include_inaccessible: bool,
+        mut document_for: impl FnMut(&Buffer) -> Option<SessionDocument>,
+    ) -> Session {
         let mut session = Session::new();
         session.active_view = self.active_pane_index();
         let mut buffers: Vec<Entity<Buffer>> = Vec::new();
@@ -137,7 +146,7 @@ impl Workspace {
                 let document = match buffers.iter().position(|known| *known == editor.buffer) {
                     Some(known) => known,
                     None => {
-                        let Some(document) = document_of(editor.buffer.read(cx), backups) else {
+                        let Some(document) = document_for(editor.buffer.read(cx)) else {
                             continue;
                         };
                         buffers.push(editor.buffer.clone());
@@ -154,7 +163,12 @@ impl Workspace {
             *session.views_mut()[index] = view;
         }
         // Files that could not be read stay, at the end of the main view.
-        for document in &self.session_state.inaccessible {
+        for document in self
+            .session_state
+            .inaccessible
+            .iter()
+            .filter(|_| include_inaccessible)
+        {
             if document.path.is_some()
                 && !session
                     .documents
@@ -172,6 +186,33 @@ impl Workspace {
             session.active_view = 0;
         }
         session
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn admin_handoff(&self, cx: &App) -> Result<crate::admin_session::Handoff> {
+        if self.terminal.read(cx).is_running() || !self.remote.is_empty() {
+            anyhow::bail!("{}", t!("file-ops.administrator-close-tools"));
+        }
+        let mut bytes = 0usize;
+        for view in self.unique_buffer_views(cx) {
+            let buffer = view.read(cx).buffer.read(cx);
+            if buffer.read_only() == Some(ReadOnly::Loading) || buffer.is_saving() {
+                anyhow::bail!("{}", t!("file-ops.administrator-wait-for-files"));
+            }
+            if buffer.path().is_none() || buffer.is_modified() {
+                bytes = bytes.saturating_add(buffer.doc().text().len());
+            }
+        }
+        if bytes > crate::admin_session::MAX_BYTES {
+            anyhow::bail!("{}", t!("file-ops.administrator-session-too-large"));
+        }
+        let mut texts = Vec::new();
+        let session = self.session_with(cx, false, |buffer| {
+            let with_text = buffer.path().is_none() || buffer.is_modified();
+            texts.push(with_text.then(|| buffer.doc().text().to_string()));
+            Some(document_with_text(buffer, None, with_text, with_text))
+        });
+        Ok(crate::admin_session::Handoff { session, texts })
     }
 
     /// Gives every buffer with unsaved text a backup copy, and plans writing those that changed
@@ -370,6 +411,27 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
+        self.restore_session_inner(session, backups, None, window, cx)
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn restore_admin_session(
+        &mut self,
+        handoff: &crate::admin_session::Handoff,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.restore_session_inner(&handoff.session, None, Some(&handoff.texts), window, cx);
+    }
+
+    fn restore_session_inner(
+        &mut self,
+        session: &Session,
+        backups: Option<&Path>,
+        texts: Option<&[Option<String>]>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> usize {
         if backups.is_some() {
             // The session being restored is the fallback until the next one is written.
             let names = session.backup_names().map(str::to_owned);
@@ -383,7 +445,11 @@ impl Workspace {
         let buffers: Vec<Option<Entity<Buffer>>> = session
             .documents
             .iter()
-            .map(|document| self.restore_document(document, backups, &mut numbers, window, cx))
+            .enumerate()
+            .map(|(index, document)| {
+                let text = texts.and_then(|texts| texts.get(index)?.as_deref());
+                self.restore_document(document, backups, text, &mut numbers, window, cx)
+            })
             .collect();
         // Preferences > Backup > Remember inaccessible files.
         if AppState::global(cx).settings.session.remember_inaccessible {
@@ -459,6 +525,7 @@ impl Workspace {
         &mut self,
         document: &SessionDocument,
         backups: Option<&Path>,
+        transferred_text: Option<&str>,
         numbers: &mut HashSet<usize>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -473,21 +540,25 @@ impl Workspace {
             .encoding
             .as_deref()
             .and_then(|name| birchpad_io::parse_encoding(name, ansi));
-        let backup = document.backup.as_deref().and_then(|name| {
-            let own = !Path::new(name).is_absolute();
-            let path = if own {
-                backups?.join(name)
-            } else {
-                PathBuf::from(name)
-            };
-            // Birchpad's copies are UTF-8; Notepad++'s are in the document's encoding.
-            let options = LoadOptions {
-                encoding: own.then_some(Encoding::Utf8),
-                ..LoadOptions::new(ansi)
-            };
-            let file = birchpad_io::load(&path, options, &AtomicU64::new(0)).ok()?;
-            Some((own.then(|| name.to_owned()), file.text))
-        });
+        let backup = if let Some(text) = transferred_text {
+            Some((None, Rope::from_str(text)))
+        } else {
+            document.backup.as_deref().and_then(|name| {
+                let own = !Path::new(name).is_absolute();
+                let path = if own {
+                    backups?.join(name)
+                } else {
+                    PathBuf::from(name)
+                };
+                // Birchpad's copies are UTF-8; Notepad++'s are in the document's encoding.
+                let options = LoadOptions {
+                    encoding: own.then_some(Encoding::Utf8),
+                    ..LoadOptions::new(ansi)
+                };
+                let file = birchpad_io::load(&path, options, &AtomicU64::new(0)).ok()?;
+                Some((own.then(|| name.to_owned()), file.text))
+            })
+        };
         let buffer = match (document.path.clone(), backup) {
             (path, Some((name, text))) => {
                 let mut format = Format::new();
@@ -585,21 +656,31 @@ fn document_of(buffer: &Buffer, backups: bool) -> Option<SessionDocument> {
     if path.is_none() && backup.is_none() {
         return None;
     }
+    let with_text = backup.is_some();
+    Some(document_with_text(buffer, backup, with_text, backups))
+}
+
+fn document_with_text(
+    buffer: &Buffer,
+    backup: Option<String>,
+    with_text: bool,
+    keep_stamp: bool,
+) -> SessionDocument {
+    let path = buffer.path().map(Path::to_owned);
     let format = buffer.doc().format();
-    let encoding = if backup.is_some() {
+    let encoding = if with_text {
         Some(birchpad_io::encoding_name(format.encoding, format.bom))
     } else {
         buffer
             .chosen_encoding()
             .map(|encoding| birchpad_io::encoding_name(encoding, false))
     };
-    Some(SessionDocument {
+    SessionDocument {
         untitled: path.is_none().then(|| buffer.untitled_number()).flatten(),
         title: buffer.title().map(str::to_owned),
         path,
-        modified: backup.is_some() && buffer.is_modified(),
-        line_ending: backup
-            .is_some()
+        modified: with_text && buffer.is_modified(),
+        line_ending: with_text
             .then(|| birchpad_config::line_ending_name(format.line_ending).to_owned()),
         backup,
         encoding,
@@ -615,14 +696,14 @@ fn document_of(buffer: &Buffer, backups: bool) -> Option<SessionDocument> {
         },
         read_only: buffer.requested_read_only(),
         bookmarks: buffer.bookmark_lines(),
-        file_len: buffer.disk().filter(|_| backups).map(|disk| disk.len),
+        file_len: buffer.disk().filter(|_| keep_stamp).map(|disk| disk.len),
         file_modified: buffer
             .disk()
-            .filter(|_| backups)
+            .filter(|_| keep_stamp)
             .and_then(|disk| disk.modified)
             .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
             .and_then(|elapsed| u64::try_from(elapsed.as_nanos()).ok()),
-    })
+    }
 }
 
 /// Unsaved text that would be lost: changes to a file, or an untitled document with text.

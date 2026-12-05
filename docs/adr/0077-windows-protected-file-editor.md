@@ -18,3 +18,19 @@ administrator editor.
 For release QA, open the real `hosts` file from a normal Windows account, decline and accept
 UAC on separate attempts, and confirm the original tabs survive. Test an actual save instead
 against a disposable file whose ACL allows writes only to administrators.
+
+## Whole-session restart
+
+File > Restart as Administrator is a separate, explicitly confirmed Windows-only command.
+Local tabs, split views, and unsaved buffers are handed directly to the new process. The
+handoff is one-use and loopback-only, authenticated by a random capability and verified against
+a digest passed to the executable. It transfers document data, not a session file, plug-ins,
+settings, or paths to backup files. The elevated editor validates the local file paths again
+before opening them. The original editor exits only when the new window acknowledges the
+handoff and the original session still matches the transferred snapshot. If UAC is declined,
+startup fails, or transfer cannot be verified, the original editor stays open.
+
+Remote documents and a running integrated terminal must be closed before restart. To QA the
+Windows flow, open local documents in both panes, make an unsaved edit and an untitled draft,
+then cancel UAC once and accept once. Verify the edits are unchanged, the active tab and
+split are restored, and normal user plugins have not been loaded in the elevated editor.

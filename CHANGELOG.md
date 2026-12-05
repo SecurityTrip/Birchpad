@@ -15,6 +15,8 @@ version's release notes from its section here.
 
 - On Windows, opening a local file that denies write access offers to reopen it in a
   separate administrator window. The original window and its tabs stay open.
+- File > Restart as Administrator restarts the Windows editor with its local tabs, split
+  view, and unsaved edits after explicit confirmation.
 
 ### Security
 

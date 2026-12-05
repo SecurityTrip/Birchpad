@@ -14,6 +14,9 @@ extern crate birchpad_i18n;
 #[cfg(windows)]
 #[doc(hidden)]
 pub mod admin_file;
+#[cfg(windows)]
+#[doc(hidden)]
+pub mod admin_session;
 pub mod app_state;
 pub mod close_to_tray;
 pub mod commands;
@@ -126,7 +129,21 @@ fn uninstalling() {
 /// Runs Birchpad with the process's command line, until its last window closes.
 pub fn run() {
     #[cfg(windows)]
-    let admin_path = admin_file::startup_path(&std::env::args_os().skip(1).collect::<Vec<_>>());
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    #[cfg(windows)]
+    let mut admin_session = if admin_session::is_request(&args) {
+        match admin_session::receive(&args) {
+            Ok(session) => Some(session),
+            Err(error) => {
+                eprintln!("birchpad: cannot receive administrator session: {error:#}");
+                return;
+            }
+        }
+    } else {
+        None
+    };
+    #[cfg(windows)]
+    let admin_path = admin_file::startup_path(&args);
     #[cfg(not(windows))]
     let admin_path: Option<std::path::PathBuf> = None;
     #[cfg(windows)]
@@ -141,6 +158,8 @@ pub fn run() {
         None => None,
     };
     let admin_editor = admin_path.is_some();
+    #[cfg(windows)]
+    let admin_editor = admin_editor || admin_session.is_some();
     let command_line = if admin_editor {
         CommandLine {
             no_session: true,
@@ -270,6 +289,10 @@ pub fn run() {
                     if !command_line.no_plugins {
                         workspace.load_plugins(window, cx);
                     }
+                    #[cfg(windows)]
+                    if let Some(session) = &admin_session {
+                        workspace.restore_admin_session(&session.handoff, window, cx);
+                    }
                     if let Some(path) = &admin_path {
                         workspace.open_path_with(path, false, window, cx);
                     } else {
@@ -291,6 +314,41 @@ pub fn run() {
                     return;
                 }
             };
+            #[cfg(windows)]
+            if let Some(mut session) = admin_session.take() {
+                let expected = session
+                    .handoff
+                    .session
+                    .views()
+                    .into_iter()
+                    .map(|view| view.tabs.len())
+                    .sum::<usize>();
+                let child = workspace.clone();
+                cx.spawn(async move |cx| {
+                    let poll = std::time::Duration::from_millis(50);
+                    // Do not release the original if a file failed to load into the new editor.
+                    for _ in 0..500 {
+                        let ready = cx.update(|cx| {
+                            let views = child.read(cx).all_views(cx);
+                            let loading = views.iter().any(|view| {
+                                view.read(cx).buffer.read(cx).read_only()
+                                    == Some(crate::buffer::ReadOnly::Loading)
+                            });
+                            (!loading).then_some(expected == 0 || views.len() == expected)
+                        });
+                        if let Some(ready) = ready {
+                            if ready && let Err(error) = session.acknowledge() {
+                                eprintln!(
+                                    "birchpad: could not acknowledge administrator session: {error}"
+                                );
+                            }
+                            return;
+                        }
+                        cx.background_executor().timer(poll).await;
+                    }
+                })
+                .detach();
+            }
             // Quitting from the macOS Dock, logging out: no chance to ask, but the session (with
             // backups, the unsaved changes too) is saved.
             let quitting = workspace.downgrade();

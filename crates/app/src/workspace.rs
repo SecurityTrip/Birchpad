@@ -62,6 +62,8 @@ pub struct Workspace {
     /// `-titleAdd`: text after the window's title.
     pub title_add: Option<String>,
     pub(crate) admin_editor: bool,
+    #[cfg(windows)]
+    pub(crate) admin_restart_pending: bool,
     /// `-quickPrint`: the printings of the files, for a launch that quits after them.
     pub quick_prints: Vec<gpui_kit::Task<()>>,
     pub(crate) remote: HashMap<EntityId, crate::remote::RemoteOrigin>,
@@ -122,6 +124,8 @@ impl Workspace {
             title: String::new(),
             title_add: None,
             admin_editor: false,
+            #[cfg(windows)]
+            admin_restart_pending: false,
             quick_prints: Vec::new(),
             remote: HashMap::new(),
             buffer_subscriptions: HashMap::new(),

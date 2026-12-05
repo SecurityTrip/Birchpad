@@ -50,12 +50,12 @@ pub fn is_elevation_error(error: &io::Error) -> bool {
     })
 }
 
-fn is_admin() -> bool {
+pub(crate) fn is_admin() -> bool {
     // SAFETY: this reads the current process's token and takes no inputs.
     (unsafe { IsUserAnAdmin() }) != 0
 }
 
-fn canonical_local(path: &Path) -> Option<PathBuf> {
+pub(crate) fn canonical_local(path: &Path) -> Option<PathBuf> {
     // Never inspect UNC paths or mapped drives; don't reinterpret a local symlink to a share.
     if !local_fixed_drive(path) {
         return None;
@@ -129,13 +129,23 @@ pub fn launch_parameters(path: &Path) -> io::Result<Vec<u16>> {
 /// The caller must have obtained an affirmative answer to the in-app prompt. Windows displays
 /// UAC; cancelling it is normal and does not change the original window.
 pub fn launch(path: &Path) -> io::Result<()> {
+    launch_elevated(&launch_parameters(path)?).map(|_| ())
+}
+
+/// Returns false when Windows UAC was declined.
+pub(crate) fn launch_elevated(parameters: &[u16]) -> io::Result<bool> {
+    if parameters.last() != Some(&0) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "unterminated parameters",
+        ));
+    }
     let exe = std::env::current_exe()?;
     let directory = exe
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "editor install directory"))?;
     let directory = wide(directory.as_os_str())?;
     let image = wide(exe.as_os_str())?;
-    let parameters = launch_parameters(path)?;
     let mut info = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
@@ -156,7 +166,7 @@ pub fn launch(path: &Path) -> io::Result<()> {
         let result = if ShellExecuteExW(&mut info) == 0 {
             Err(io::Error::last_os_error())
         } else {
-            Ok(())
+            Ok(true)
         };
         if com >= 0 {
             CoUninitialize();
@@ -164,7 +174,7 @@ pub fn launch(path: &Path) -> io::Result<()> {
         result
     };
     match result {
-        Err(error) if error.raw_os_error() == Some(ERROR_CANCELLED as i32) => Ok(()),
+        Err(error) if error.raw_os_error() == Some(ERROR_CANCELLED as i32) => Ok(false),
         result => result,
     }
 }

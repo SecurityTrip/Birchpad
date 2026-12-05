@@ -91,6 +91,8 @@ workspace = true
 # View > Always on Top, Edit > Paste Special > Paste HTML/RTF Content, File > Print, minimizing
 # to the tray: the platforms' own calls.
 [target.'cfg(windows)'.dependencies]
+getrandom = "0.4"
+sha2 = "0.11"
 birchpad-print-dialog.workspace = true
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
