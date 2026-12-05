@@ -74,6 +74,11 @@ pub const COMMANDS: &[CommandSpec] = &[
     workspace("file.move-to-recycle-bin", "Move to Recycle Bin"),
     workspace("file.load-session", "Load Session..."),
     workspace("file.save-session", "Save Session..."),
+    #[cfg(windows)]
+    workspace(
+        "file.restart-as-administrator",
+        "Restart as Administrator...",
+    ),
     workspace("file.exit", "Exit"),
     // Edit
     // The active document's full path (its name if untitled), file name, folder

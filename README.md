@@ -67,7 +67,7 @@ with > Change All.
 To uninstall, use Installed apps in Windows Settings for the installer and the MSI, or delete the
 folder of a portable copy.
 
-Nightly builds of the next version's branch (such as `v0.9.0`) are published as
+Nightly builds of the next version's branch (such as `v0.9.1`) are published as
 pre-releases; set `updates.channel = "nightly"` to get them as updates.
 
 ## Large and remote files (0.9.0)
@@ -79,6 +79,12 @@ pre-releases; set `updates.channel = "nightly"` to get them as updates.
   `sftp://[user@]host/absolute/path`. Install OpenSSH and configure keys and a trusted host
   first. Save writes to the remote file; Save As makes a local copy. Remote text files are
   limited to 32 MiB. See [save and recovery limits](docs/adr/0074-remote-editing-over-sftp.md).
+
+## Preview font (0.9.1)
+
+**Preferences > Preview** sets the font family and base size for Markdown prose and default
+PlantUML labels, without changing the editor. Leave the family empty or set the size to 0
+to keep the original default; custom sizes are 4–72.
 
 ## Code signing policy
 

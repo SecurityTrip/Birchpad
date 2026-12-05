@@ -25,6 +25,8 @@ struct RecentArgs {
 }
 
 pub fn register_commands(registry: &mut CommandRegistry) {
+    #[cfg(windows)]
+    crate::admin_session::register(registry);
     registry.workspace("file.open", |this, (), window, cx| {
         this.open_with_dialog(window, cx);
         Ok(())
@@ -354,7 +356,7 @@ impl Workspace {
     }
 
     /// One view per open buffer, in tab order.
-    fn unique_buffer_views(&self, cx: &App) -> Vec<Entity<EditorView>> {
+    pub(crate) fn unique_buffer_views(&self, cx: &App) -> Vec<Entity<EditorView>> {
         let mut seen = Vec::new();
         self.all_views(cx)
             .into_iter()
