@@ -152,6 +152,8 @@ pub struct EditorView {
     blink: Task<()>,
     /// Geometry of the last frame, for mouse and IME hit testing.
     pub layout: Option<Layout>,
+    /// Lines targeted by the current right-click: a whole selection or just the clicked row.
+    pub git_context_lines: Option<(ByteRange<usize>, bool)>,
     pub(crate) highlight_cache: Option<layout::HighlightCache>,
     /// Occurrences of the selected word around the visible text.
     pub smart_highlight: Option<smart_highlight::SmartHighlight>,
@@ -291,6 +293,7 @@ impl EditorView {
             focused: false,
             blink: Task::ready(()),
             layout: None,
+            git_context_lines: None,
             highlight_cache: None,
             smart_highlight: None,
             collapsed: LineMarkers::new(),

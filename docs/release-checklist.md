@@ -91,6 +91,9 @@ desktops are welcome but not required.
 
 ## Workbench
 
+- [ ] Stage one change, edit the same file again, and roll back just the unstaged file or a
+      changed editor fragment. Verify the index is untouched, cancellation works for a whole
+      file, and Undo works for the editor action.
 - [ ] Open a Git worktree as a folder. Check the labels for new, modified and conflicted
       files. Stage one file in Commits, commit locally, and confirm the rest remain unstaged.
 - [ ] With no folder open, open Terminal from the left rail and toggle it twice. In Appearance,

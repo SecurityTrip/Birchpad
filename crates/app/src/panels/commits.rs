@@ -11,6 +11,7 @@ use birchpad_git::status::{FileStatus, RepositoryStatus, StatusEntry};
 use birchpad_git::{Git, GitError};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::{Disableable as _, IconName, Selectable as _, Sizable as _, Size};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, Subscription, Task, WeakEntity,
@@ -81,7 +82,7 @@ impl Workspace {
             )
     }
 
-    pub(super) fn refresh_commits(&self, cx: &mut Context<Self>) {
+    pub(crate) fn refresh_commits(&self, cx: &mut Context<Self>) {
         if let Some(panel) = self
             .docks
             .view(PanelKind::Commits)
@@ -235,11 +236,11 @@ impl CommitPanel {
                 this.pending = false;
                 match result {
                     Ok(()) => {
+                        if let Some(workspace) = this.workspace.upgrade() {
+                            crate::git::refresh_heads(workspace.entity_id(), cx);
+                        }
                         if let Some(submitted) = submitted {
                             this.outcome = Some(t!("git.commit-created"));
-                            if let Some(workspace) = this.workspace.upgrade() {
-                                crate::git::refresh_heads(workspace.entity_id(), cx);
-                            }
                             this.message.update(cx, |message, cx| {
                                 if message.value().as_str() == submitted {
                                     message.set_value("", window, cx);
@@ -485,7 +486,20 @@ impl CommitPanel {
                     entry.path.display().to_string()
                 };
                 let xy = format!("{}{}", char::from(entry.index), char::from(entry.worktree));
-                div()
+                let rollback_path = (action == IndexChange::Stage
+                    && !self.pending
+                    && entry.can_rollback_file()
+                    && crate::file_rollback::enabled(cx))
+                .then(|| {
+                    self.view
+                        .selected
+                        .as_ref()
+                        .map(|root| root.join(&entry.path))
+                })
+                .flatten();
+                let workspace = self.workspace.clone();
+                let row = div()
+                    .id(format!("commit-row-{name}-{index}"))
                     .flex()
                     .items_center()
                     .gap_1()
@@ -515,7 +529,18 @@ impl CommitPanel {
                                     cx,
                                 );
                             })),
-                    )
+                    );
+                if let Some(path) = rollback_path {
+                    row.context_menu(move |menu, _, _| {
+                        menu.item(crate::file_rollback::menu_item(
+                            workspace.clone(),
+                            path.clone(),
+                        ))
+                    })
+                    .into_any_element()
+                } else {
+                    row.into_any_element()
+                }
             }))
             .into_any_element()
     }

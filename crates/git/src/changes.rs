@@ -21,7 +21,7 @@ pub enum GitChange {
 /// the lines deleted (the last line, when they were at the end), one line long.
 pub type LineChanges = Vec<(Range<usize>, GitChange)>;
 
-fn with_lf(text: &Rope) -> Rope {
+pub(crate) fn with_lf(text: &Rope) -> Rope {
     let edits = convert_line_breaks(text, LineEnding::Lf);
     if edits.is_empty() {
         return text.clone();

@@ -33,6 +33,7 @@ pub mod encoding_ui;
 pub mod extensions;
 pub mod file_commands;
 pub mod file_ops;
+mod file_rollback;
 pub mod find;
 pub mod find_in_files;
 pub mod finder;

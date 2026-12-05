@@ -1912,6 +1912,15 @@ core:
 terminal:
   cannot-start: "не удаётся запустить {program}: {reason}"
 git:
+  rollback-file: "Откатить файл"
+  rollback-file-confirm: "Восстановить файл из индекса Git?"
+  rollback-file-detail: "Неиндексированные изменения в {path} будут отброшены. Изменения в индексе сохранятся."
+  rollback-file-unsaved: "Сохраните или отмените правки в {path} перед откатом файла."
+  rollback-file-unavailable: "Этот файл нельзя безопасно восстановить из индекса Git."
+  rollback-file-changed: "Файл или его запись в индексе Git изменились. Проверьте и попробуйте снова."
+  rollback-file-done: "Изменения вне индекса в {path} отменены."
+  rollback-line-or-hunk: "Откатить изменённые строки"
+  rollback-stale: "Документ или индекс Git изменились. Проверьте строки и попробуйте снова."
   status-unreadable: "Статус недоступен"
   status-untracked: "Новый"
   status-added: "Добавлен"

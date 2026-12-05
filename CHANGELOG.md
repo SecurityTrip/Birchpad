@@ -21,6 +21,9 @@ version's release notes from its section here.
   Git worktrees. The Workbench Commits tool can stage and unstage individual paths, commit the
   staged changes locally and show recent commits.
 
+- Roll back unstaged Git changes from the context menu of a tracked file or changed editor
+  lines. The editor action is undoable, and both actions preserve the Git index.
+
 ### Fixed
 
 - Localized all Folder as Workspace context menu actions.

@@ -8,6 +8,8 @@ extern crate birchpad_i18n;
 pub mod blame;
 pub mod changes;
 pub mod commits;
+pub mod rollback_file;
+pub mod rollback_lines;
 pub mod status;
 
 use std::io::Write as _;

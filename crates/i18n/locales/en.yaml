@@ -1900,6 +1900,15 @@ core:
 terminal:
   cannot-start: "cannot start {program}: {reason}"
 git:
+  rollback-file: "Roll Back File"
+  rollback-file-confirm: "Restore this file from the Git index?"
+  rollback-file-detail: "Discard unstaged changes in {path}. Staged changes are kept."
+  rollback-file-unsaved: "Save or undo edits in {path} before rolling back the file."
+  rollback-file-unavailable: "This file cannot be safely rolled back from the Git index."
+  rollback-file-changed: "The file or its Git index entry changed. Review it and try again."
+  rollback-file-done: "Rolled back unstaged changes in {path}."
+  rollback-line-or-hunk: "Roll Back Changed Lines"
+  rollback-stale: "The document or Git index changed. Review the lines and try again."
   status-unreadable: "Status unavailable"
   status-untracked: "Untracked"
   status-added: "Added"

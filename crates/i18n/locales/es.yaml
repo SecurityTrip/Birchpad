@@ -1912,6 +1912,15 @@ core:
 terminal:
   cannot-start: "no se puede iniciar {program}: {reason}"
 git:
+  rollback-file: "Revertir archivo"
+  rollback-file-confirm: "¿Restaurar este archivo desde el índice de Git?"
+  rollback-file-detail: "Se descartarán los cambios sin preparar de {path}. Se conservarán los cambios preparados."
+  rollback-file-unsaved: "Guarda o deshaz las ediciones de {path} antes de revertir el archivo."
+  rollback-file-unavailable: "No se puede restaurar este archivo de forma segura desde el índice de Git."
+  rollback-file-changed: "El archivo o su entrada en el índice de Git cambió. Revísalo y vuelve a intentarlo."
+  rollback-file-done: "Se revirtieron los cambios sin preparar de {path}."
+  rollback-line-or-hunk: "Revertir líneas modificadas"
+  rollback-stale: "El documento o el índice de Git cambió. Revisa las líneas y vuelve a intentarlo."
   status-unreadable: "Estado no disponible"
   status-untracked: "Sin seguimiento"
   status-added: "Añadido"

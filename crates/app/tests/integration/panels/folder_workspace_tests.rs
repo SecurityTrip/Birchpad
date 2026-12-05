@@ -884,3 +884,75 @@ fn the_folder_tree_marks_git_changes_and_refreshes_external_adds(cx: &mut TestAp
     cx.run_until_parked();
     assert!(statuses(cx).iter().all(|row| row.git_status.is_none()));
 }
+
+#[gpui_kit::test]
+fn rollback_file_requires_confirmation_and_keeps_unsaved_editor_changes(cx: &mut TestAppContext) {
+    use birchpad_git::Git;
+    let git = Git::default();
+    if git.run(Path::new("."), &["--version"], None).is_err() {
+        return;
+    }
+    let dir = tree(&["note.txt"]);
+    let root = dir.path();
+    let file = root.join("note.txt");
+    let run = |args: &[&str]| git.run(root, args, None).unwrap();
+    run(&["init", "-q"]);
+    run(&["config", "user.name", "Ada Lovelace"]);
+    run(&["config", "user.email", "ada@example.com"]);
+    run(&["config", "commit.gpgsign", "false"]);
+    run(&["config", "core.autocrlf", "false"]);
+    run(&["add", "note.txt"]);
+    run(&["commit", "-qm", "Initial"]);
+    fs::write(&file, "staged text").unwrap();
+    run(&["add", "note.txt"]);
+    let index = fs::read(root.join(".git/index")).unwrap();
+    fs::write(&file, "unstaged text").unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    add(&workspace, root, cx);
+    let panel = panel(&workspace, cx);
+    let ask = |cx: &mut VisualTestContext| {
+        let index = panel.read_with(cx, |panel, _| {
+            panel
+                .rows()
+                .iter()
+                .position(|row| row.path == file)
+                .unwrap()
+        });
+        let selector: &'static str = format!("folder-row-{index}").leak();
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        use crate::workspace::click_on;
+        click_on(selector, gpui_kit::MouseButton::Right, cx);
+        cx.run_until_parked();
+        click_on("rollback-file-menu-item", gpui_kit::MouseButton::Left, cx);
+        cx.run_until_parked();
+    };
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace.open_path(&file, window, cx)
+    });
+    cx.run_until_parked();
+    ask(cx);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "unstaged text");
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "unstaged text");
+    ask(cx);
+    cx.simulate_prompt_answer("Roll Back File");
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "staged text");
+    assert_eq!(crate::workspace::active_text(&workspace, cx), "staged text");
+    assert_eq!(fs::read(root.join(".git/index")).unwrap(), index);
+    let _ = birchpad_ui::take_errors();
+    fs::write(&file, "later disk text").unwrap();
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace.open_path(&file, window, cx)
+    });
+    cx.run_until_parked();
+    cx.simulate_input("unsaved ");
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
+    ask(cx);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "later disk text");
+    assert!(crate::workspace::active_text(&workspace, cx).contains("unsaved "));
+    assert!(!birchpad_ui::take_errors().is_empty());
+}

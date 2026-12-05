@@ -112,6 +112,40 @@ pub(crate) const LOCAL_ONLY: &[(&str, Option<&str>)] = &[
 ];
 
 impl Git {
+    /// Disable local checkout/clean helpers without writing Git configuration.
+    pub(crate) fn disabled_filters(&self, root: &Path) -> Result<Vec<String>, GitError> {
+        let keys = self.run_with_env(
+            root,
+            &["config", "--includes", "--null", "--name-only", "--list"],
+            None,
+            LOCAL_ONLY,
+        )?;
+        let keys = std::str::from_utf8(&keys)
+            .map_err(|_| GitError::Failed(t!("git.status-unreadable")))?;
+        // Git can run a clean filter even for status (when it rechecks the contents of a file
+        // whose on-disk metadata changed). Override configured filter drivers for this read,
+        // including names supplied through includes, without editing the repository's config.
+        let filters: BTreeSet<&str> = keys
+            .split('\0')
+            .filter_map(|key| key.strip_prefix("filter.")?.rsplit_once('.'))
+            .filter_map(|(name, kind)| {
+                matches!(kind, "clean" | "smudge" | "process" | "required").then_some(name)
+            })
+            .collect();
+        let overrides = filters
+            .into_iter()
+            .flat_map(|name| {
+                [
+                    format!("filter.{name}.clean="),
+                    format!("filter.{name}.smudge="),
+                    format!("filter.{name}.process="),
+                    format!("filter.{name}.required=false"),
+                ]
+            })
+            .collect();
+        Ok(overrides)
+    }
+
     /// Reads the entire working tree's status. `None` if the folder isn't in a working tree.
     /// No lock is needed to read the index; filesystem-monitor hooks and recursive submodule
     /// status are disabled so opening a folder doesn't invoke a configured hook.
@@ -139,34 +173,7 @@ impl Git {
         if !root.is_absolute() {
             return Err(GitError::Failed(t!("git.status-unreadable")));
         }
-        let keys = self.run_with_env(
-            &root,
-            &["config", "--includes", "--null", "--name-only", "--list"],
-            None,
-            LOCAL_ONLY,
-        )?;
-        let keys = std::str::from_utf8(&keys)
-            .map_err(|_| GitError::Failed(t!("git.status-unreadable")))?;
-        // Git can run a clean filter even for status (when it rechecks the contents of a file
-        // whose on-disk metadata changed). Override configured filter drivers for this read,
-        // including names supplied through includes, without editing the repository's config.
-        let filters: BTreeSet<&str> = keys
-            .split('\0')
-            .filter_map(|key| key.strip_prefix("filter.")?.rsplit_once('.'))
-            .filter_map(|(name, kind)| {
-                matches!(kind, "clean" | "process" | "required").then_some(name)
-            })
-            .collect();
-        let overrides: Vec<String> = filters
-            .into_iter()
-            .flat_map(|name| {
-                [
-                    format!("filter.{name}.clean="),
-                    format!("filter.{name}.process="),
-                    format!("filter.{name}.required=false"),
-                ]
-            })
-            .collect();
+        let overrides = self.disabled_filters(&root)?;
         let mut args = vec!["--no-optional-locks", "-c", "core.fsmonitor=false"];
         for setting in &overrides {
             args.extend(["-c", setting]);

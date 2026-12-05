@@ -14,3 +14,8 @@ mod status_tests;
 
 #[path = "commits_tests.rs"]
 mod commits_tests;
+
+#[path = "rollback_lines_tests.rs"]
+mod rollback_lines_tests;
+
+mod rollback_file_tests;

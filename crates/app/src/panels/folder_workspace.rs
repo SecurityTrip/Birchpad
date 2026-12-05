@@ -19,7 +19,7 @@
 //! unless they have unsaved changes. Top folders are renamed but not moved, duplicated or
 //! deleted from here.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -287,6 +287,7 @@ pub struct FolderWorkspace {
     pub clipboard: Option<Clip>,
     scroll: UniformListScrollHandle,
     git_statuses: HashMap<PathBuf, FileStatus>,
+    git_rollbacks: HashSet<PathBuf>,
     git_refresh_pending: bool,
     pub focus_handle: FocusHandle,
     _poll: Task<()>,
@@ -323,6 +324,7 @@ impl FolderWorkspace {
             clipboard: None,
             scroll: UniformListScrollHandle::new(),
             git_statuses: HashMap::new(),
+            git_rollbacks: HashSet::new(),
             git_refresh_pending: false,
             focus_handle: cx.focus_handle(),
             _poll: poll,
@@ -356,6 +358,8 @@ impl FolderWorkspace {
         self.roots.retain(|root| root.path != folder);
         self.git_statuses
             .retain(|path, _| self.roots.iter().any(|root| path.starts_with(&root.path)));
+        self.git_rollbacks
+            .retain(|path| self.roots.iter().any(|root| path.starts_with(&root.path)));
         if self
             .selected
             .as_deref()
@@ -370,6 +374,7 @@ impl FolderWorkspace {
     pub fn remove_all(&mut self, cx: &mut Context<Self>) {
         self.roots.clear();
         self.git_statuses.clear();
+        self.git_rollbacks.clear();
         self.selected = None;
         self.remember(cx);
         cx.notify();
@@ -476,6 +481,7 @@ impl FolderWorkspace {
         if !AppState::global(cx).settings.git.enabled {
             if !self.git_statuses.is_empty() {
                 self.git_statuses.clear();
+                self.git_rollbacks.clear();
                 cx.notify();
             }
             return;
@@ -491,6 +497,7 @@ impl FolderWorkspace {
             let git = git.clone();
             async move {
                 let mut badges = HashMap::new();
+                let mut rollbacks = HashSet::new();
                 // Resolve each explicitly opened root; one may be a nested repository.
                 for folder in roots {
                     let Ok(Some(snapshot)) = git.workspace_status(&folder) else {
@@ -503,21 +510,30 @@ impl FolderWorkspace {
                     };
                     if let Ok(prefix) = canonical.strip_prefix(&repo) {
                         add_git_badges(&mut badges, &folder, prefix, &snapshot);
+                        rollbacks.extend(
+                            snapshot
+                                .entries
+                                .iter()
+                                .filter(|entry| entry.can_rollback_file())
+                                .filter_map(|entry| entry.path.strip_prefix(prefix).ok())
+                                .map(|path| folder.join(path)),
+                        );
                     }
                 }
-                badges
+                (badges, rollbacks)
             }
         });
         cx.spawn(async move |this, cx| {
-            let statuses = scan.await;
+            let (statuses, rollbacks) = scan.await;
             this.update(cx, |this, cx| {
                 this.git_refresh_pending = false;
                 if AppState::global(cx).settings.git.enabled
                     && crate::git::git(cx) == git
                     && this.roots() == roots
-                    && this.git_statuses != statuses
+                    && (this.git_statuses != statuses || this.git_rollbacks != rollbacks)
                 {
                     this.git_statuses = statuses;
+                    this.git_rollbacks = rollbacks;
                     cx.notify();
                 }
             })
@@ -1073,6 +1089,9 @@ impl FolderWorkspace {
         let workspace = self.workspace.clone();
         let row = row.clone();
         let pasting = self.clipboard.is_some();
+        let rollback = !row.is_dir
+            && self.git_rollbacks.contains(&row.path)
+            && crate::file_rollback::enabled(cx);
         move |menu, _, _| {
             let path = row.path.clone();
             let folder = if row.is_dir {
@@ -1154,6 +1173,12 @@ impl FolderWorkspace {
                 menu = menu.item(op(
                     t!("panels.folder-workspace.move-to-recycle-bin"),
                     |this, path, window, cx| this.delete_entry(path, window, cx),
+                ));
+            }
+            if rollback {
+                menu = menu.item(crate::file_rollback::menu_item(
+                    workspace.clone(),
+                    path.clone(),
                 ));
             }
             menu = menu.separator();

@@ -1898,6 +1898,15 @@ core:
 terminal:
   cannot-start: "{program} kann nicht gestartet werden: {reason}"
 git:
+  rollback-file: "Datei zurücksetzen"
+  rollback-file-confirm: "Diese Datei aus dem Git-Index wiederherstellen?"
+  rollback-file-detail: "Nicht vorgemerkte Änderungen in {path} werden verworfen. Vorgemerkte Änderungen bleiben erhalten."
+  rollback-file-unsaved: "Änderungen in {path} vor dem Zurücksetzen speichern oder rückgängig machen."
+  rollback-file-unavailable: "Diese Datei kann nicht sicher aus dem Git-Index wiederhergestellt werden."
+  rollback-file-changed: "Die Datei oder ihr Eintrag im Git-Index hat sich geändert. Prüfen und erneut versuchen."
+  rollback-file-done: "Nicht vorgemerkte Änderungen in {path} wurden zurückgesetzt."
+  rollback-line-or-hunk: "Geänderte Zeilen zurücksetzen"
+  rollback-stale: "Das Dokument oder der Git-Index hat sich geändert. Zeilen prüfen und erneut versuchen."
   status-unreadable: "Status nicht verfügbar"
   status-untracked: "Nicht verfolgt"
   status-added: "Hinzugefügt"

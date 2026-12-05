@@ -1900,6 +1900,15 @@ core:
 terminal:
   cannot-start: "impossible de lancer {program} : {reason}"
 git:
+  rollback-file: "Rétablir le fichier"
+  rollback-file-confirm: "Rétablir ce fichier depuis l’index Git ?"
+  rollback-file-detail: "Les modifications non indexées dans {path} seront écartées. Les modifications indexées seront conservées."
+  rollback-file-unsaved: "Enregistrez ou annulez les modifications de {path} avant de rétablir le fichier."
+  rollback-file-unavailable: "Ce fichier ne peut pas être rétabli de façon sûre depuis l’index Git."
+  rollback-file-changed: "Le fichier ou son entrée dans l’index Git a changé. Vérifiez-le, puis réessayez."
+  rollback-file-done: "Les modifications non indexées de {path} ont été annulées."
+  rollback-line-or-hunk: "Annuler les modifications des lignes"
+  rollback-stale: "Le document ou l’index Git a changé. Vérifiez les lignes, puis réessayez."
   status-unreadable: "État indisponible"
   status-untracked: "Non suivi"
   status-added: "Ajouté"

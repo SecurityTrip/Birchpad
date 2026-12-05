@@ -1243,6 +1243,7 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
       The preview switch has its own rail and does not cover the document.
 - [x] Add a left Workbench tool rail with per-user pins and ordering in Appearance.
 - [x] Show Git statuses in Folder as Workspace and add a local Commits tool to the Workbench rail. ([ADR 0078](adr/0078-workbench-git.md))
+- [x] Roll back tracked files and changed editor fragments from their context menus without changing the Git index. ([ADR 0078](adr/0078-workbench-git.md))
 - [ ] Release 0.9.5: update the changelog and check the draft's artifacts before publishing.
 
 ### Release 1.0.0

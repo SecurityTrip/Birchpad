@@ -44,5 +44,6 @@ fn context_menu(
             .separator(),
         None => menu,
     };
+    let menu = crate::git::editor_rollback_item(menu, view, cx);
     crate::context_menu::build(menu, &nodes, view, window, cx)
 }
