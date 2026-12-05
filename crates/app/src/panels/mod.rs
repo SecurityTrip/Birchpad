@@ -362,18 +362,32 @@ impl Workspace {
         if left.is_none() && right.is_none() {
             return center;
         }
-        // One group per layout, so that each keeps its own sizes.
-        let id = format!("docks-{}-{}", left.is_some(), right.is_some());
-        let dock = |element: AnyElement| {
+        // A character table needs all six columns on first open. Keep its saved
+        // width separate so switching back to navigation restores the compact dock.
+        let wide_left =
+            workbench && self.docks.shown(Side::Left) == Some(PanelKind::CharacterPanel);
+        let wide_right =
+            workbench && self.docks.shown(Side::Right) == Some(PanelKind::CharacterPanel);
+        let id = format!(
+            "docks-{}-{}-{workbench}-{wide_left}-{wide_right}",
+            left.is_some(),
+            right.is_some(),
+        );
+        let dock = |element: AnyElement, wide: bool| {
+            let width = match (workbench, wide) {
+                (true, true) => 312.,
+                (true, false) => 236.,
+                (false, _) => 300.,
+            };
             resizable_panel()
-                .size(px(if workbench { 236. } else { 300. }))
+                .size(px(width))
                 .size_range(px(120.)..px(1200.))
                 .child(element)
         };
         h_resizable(id)
-            .when_some(left, |group, left| group.child(dock(left)))
+            .when_some(left, |group, left| group.child(dock(left, wide_left)))
             .child(resizable_panel().child(center))
-            .when_some(right, |group, right| group.child(dock(right)))
+            .when_some(right, |group, right| group.child(dock(right, wide_right)))
             .into_any_element()
     }
 

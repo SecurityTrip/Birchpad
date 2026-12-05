@@ -14,6 +14,15 @@ version's release notes from its section here.
   Native operating-system dialogs are unchanged. The editor/preview switch has its own row,
   so it no longer covers the document title.
 
+### Fixed
+
+- The Workbench character table opens with enough space for all columns without making the
+  navigation dock wider.
+
+### Security
+
+- Updated Wasmtime to 51.0.1 to include the upstream security fixes.
+
 ## [0.9.0] - 2026-12-04
 
 ### Fixed

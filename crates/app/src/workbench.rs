@@ -9,7 +9,7 @@ use crate::theme::{paint, ui};
 mod linux_prompt;
 
 #[cfg(target_os = "linux")]
-pub fn init_prompt(cx: &mut App) {
+pub(crate) fn init_prompt(cx: &mut App) {
     linux_prompt::init(cx);
 }
 
