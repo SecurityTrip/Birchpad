@@ -6,6 +6,13 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct PreviewSettings {
+    /// Font family for Markdown prose and the default font for PlantUML. Empty keeps the
+    /// usual font for each preview.
+    #[serde(deserialize_with = "preview_font_family")]
+    pub font_family: String,
+    /// Base font size for previews (4–72). Zero keeps the usual size for each preview.
+    #[serde(deserialize_with = "preview_font_size")]
+    pub font_size: u32,
     /// What draws PlantUML diagrams: the `plantuml` command (found on `PATH` by its name, or
     /// a path to it), or a path to `plantuml.jar`, run with `java -jar`. With `plantuml`, the
     /// default, the PlantUML Birchpad installed (View > Preview > Install PlantUML) runs when
@@ -29,6 +36,8 @@ pub struct PreviewSettings {
 impl Default for PreviewSettings {
     fn default() -> Self {
         Self {
+            font_family: String::new(),
+            font_size: 0,
             plantuml: "plantuml".to_owned(),
             plantuml_include_path: String::new(),
             plantuml_layout: DiagramLayout::default(),
@@ -36,6 +45,29 @@ impl Default for PreviewSettings {
             plantuml_png_scale: 2,
         }
     }
+}
+
+fn preview_font_family<'de, D: serde::Deserializer<'de>>(value: D) -> Result<String, D::Error> {
+    let family = String::deserialize(value)?;
+    if family
+        .chars()
+        .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+    {
+        return Err(serde::de::Error::custom(
+            "the preview font family must be on one line",
+        ));
+    }
+    Ok(family.trim().to_owned())
+}
+
+fn preview_font_size<'de, D: serde::Deserializer<'de>>(value: D) -> Result<u32, D::Error> {
+    let size = u32::deserialize(value)?;
+    if size != 0 && !(4..=72).contains(&size) {
+        return Err(serde::de::Error::custom(
+            "the preview font size must be 0 (default) or 4–72",
+        ));
+    }
+    Ok(size)
 }
 
 /// What lays PlantUML's diagrams out.

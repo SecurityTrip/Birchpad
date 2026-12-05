@@ -215,6 +215,8 @@ pub fn main_menu() -> Vec<Menu> {
             cmd("file.print"),
             cmd("file.print-now"),
             Separator,
+            #[cfg(windows)]
+            cmd("file.restart-as-administrator"),
             cmd("file.exit"),
         ],
     );

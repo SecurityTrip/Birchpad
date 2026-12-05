@@ -87,6 +87,12 @@ bottom tools. Turn off **Workbench layout** in **Preferences > Appearance** to u
 layout. Choose **Birch** or **Forest** in **Settings > Theme** for the website palettes; they are
 optional, and the layout works with existing themes.
 
+## Preview font (0.9.1)
+
+**Preferences > Preview** sets the font family and base size for Markdown prose and default
+PlantUML labels, without changing the editor. Leave the family empty or set the size to 0
+to keep the original default; custom sizes are 4–72.
+
 ## Code signing policy
 
 Windows releases are not signed yet. The release workflow is ready to sign the Windows

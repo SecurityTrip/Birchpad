@@ -321,7 +321,10 @@ pub struct Preview {
     content: Content,
     /// The state of the text the preview shows.
     shown: Option<(RevisionId, usize)>,
+    /// Family and size currently chosen for this preview.
+    font: (String, u32),
     _subscription: Subscription,
+    _settings_subscription: Subscription,
 }
 
 impl Preview {
@@ -341,6 +344,9 @@ impl Preview {
             })),
             PreviewKind::PlantUml => Content::PlantUml(Box::default()),
         };
+        let font = &AppState::global(cx).settings.preview;
+        let font = (font.font_family.clone(), font.font_size);
+        let settings_subscription = cx.observe_global::<AppState>(Self::font_changed);
         let mut this = Self {
             view: view.downgrade(),
             workspace,
@@ -348,10 +354,25 @@ impl Preview {
             mode: AppState::global(cx).state.preview,
             content,
             shown: None,
+            font,
             _subscription: subscription,
+            _settings_subscription: settings_subscription,
         };
         this.update_text(&buffer, cx);
         this
+    }
+
+    fn font_changed(&mut self, cx: &mut Context<Self>) {
+        let settings = &AppState::global(cx).settings.preview;
+        if self.font.0 == settings.font_family && self.font.1 == settings.font_size {
+            return;
+        }
+        self.font.0.clone_from(&settings.font_family);
+        self.font.1 = settings.font_size;
+        match self.kind {
+            PreviewKind::Markdown => cx.notify(),
+            PreviewKind::PlantUml => self.redraw(cx),
+        }
     }
 
     fn update_text(&mut self, buffer: &Entity<Buffer>, cx: &mut Context<Self>) {
@@ -372,6 +393,7 @@ impl Preview {
                 let setting = &settings.plantuml;
                 let includes = settings.plantuml_include_path.clone();
                 let layout_setting = settings.plantuml_layout;
+                let font_args = plantuml_font_args(&self.font.0, self.font.1);
                 // PlantUML runs in the document's folder: a relative setting is Birchpad's.
                 let setting = match std::env::current_dir() {
                     Ok(base) => setting_path(setting, &base),
@@ -411,8 +433,9 @@ impl Preview {
                             };
                             let mut layout = Layout::resolve(layout_setting, dot);
                             let draw = |layout: &Layout| {
-                                let (program, args) =
+                                let (program, mut args) =
                                     plantuml_command(&setting, installed.as_deref(), layout);
+                                args.extend(font_args.iter().cloned());
                                 server::draw(
                                     &program,
                                     &args,
@@ -851,6 +874,12 @@ impl Preview {
             .selectable(true)
             .size_full()
             .px_4()
+            .when(!self.font.0.is_empty(), |view| {
+                view.font_family(self.font.0.clone())
+            })
+            .when(self.font.1 != 0, |view| {
+                view.text_size(px(self.font.1 as f32))
+            })
             .image_source(move |uri| image_source(uri, images.as_deref()))
             .on_link_click(move |link, _, window, cx| {
                 follow_link(link, folder.as_deref(), &workspace, window, cx);

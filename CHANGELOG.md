@@ -22,6 +22,18 @@ version's release notes from its section here.
 - The Workbench character table opens with enough space for all columns without making the
   navigation dock wider.
 
+## [0.9.1] - 2026-12-05
+
+### Added
+
+- Preferences > Preview sets the font family and size for Markdown prose and default PlantUML
+  labels independently of the editor ([#94](https://github.com/SecurityTrip/Birchpad/issues/94)).
+
+- On Windows, opening a local file that denies write access offers to reopen it in a
+  separate administrator window. The original window and its tabs stay open.
+- File > Restart as Administrator restarts the Windows editor with its local tabs, split
+  view, and unsaved edits after explicit confirmation.
+
 ### Security
 
 - Updated Wasmtime to 51.0.1 to include the upstream security fixes.
@@ -1130,7 +1142,8 @@ The first release: a Notepad++-like editor for Windows, Linux and macOS.
   entirely (`updates.mode = "off"`).
 - Nightly builds of `main` on the nightly channel.
 
-[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/SecurityTrip/Birchpad/compare/v0.8.3...v0.9.0
 [0.8.3]: https://github.com/SecurityTrip/Birchpad/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/SecurityTrip/Birchpad/compare/v0.8.1...v0.8.2

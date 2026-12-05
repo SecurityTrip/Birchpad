@@ -5,6 +5,18 @@ use crate::{Entry, Kind, entry};
 pub(super) const ENTRIES: &[Entry] = &[
     entry(
         "Preview",
+        "preview.font-family",
+        "Preview font family (empty for default)",
+        Kind::Text,
+    ),
+    entry(
+        "Preview",
+        "preview.font-size",
+        "Preview font size (0 for default)",
+        Kind::Number { min: 0, max: 72 },
+    ),
+    entry(
+        "Preview",
         "preview.plantuml",
         "PlantUML (command or plantuml.jar)",
         Kind::Text,

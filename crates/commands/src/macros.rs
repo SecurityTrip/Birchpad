@@ -36,6 +36,7 @@ pub fn is_recordable(command: &str) -> bool {
         || matches!(
             command,
             "file.exit"
+                | "file.restart-as-administrator"
                 | "search.find-next"
                 | "search.find-previous"
                 | "search.find-text"

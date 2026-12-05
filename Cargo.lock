@@ -642,6 +642,7 @@ dependencies = [
  "birchpad-view",
  "embed-resource",
  "futures",
+ "getrandom 0.4.3",
  "gpui-kit",
  "jiff",
  "notify 9.0.0",
@@ -686,7 +687,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-commands"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "birchpad-i18n",
  "proptest",
@@ -733,7 +734,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-diagrams"
-version = "0.8.1"
+version = "0.9.1"
 dependencies = [
  "anyhow",
  "birchpad-config",
