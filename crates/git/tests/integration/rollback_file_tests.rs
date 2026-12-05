@@ -118,3 +118,29 @@ fn rollback_file_refuses_symlinks_and_does_not_overwrite_hard_link_neighbours() 
     assert!(git.prepare_file_rollback(&file).is_err());
     assert_eq!(fs::read(alias).unwrap(), b"current edit");
 }
+
+#[cfg(windows)]
+#[test]
+#[allow(
+    clippy::permissions_set_readonly_false,
+    reason = "Windows-only test cleanup"
+)]
+fn rollback_file_refuses_a_readonly_windows_file() {
+    let Some((git, dir)) = repo() else { return };
+    let file = dir.path().join("neighbour.txt");
+    fs::write(&file, "working edit\n").unwrap();
+    let mut permissions = file.metadata().unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&file, permissions.clone()).unwrap();
+
+    let result = git
+        .prepare_file_rollback(&file)
+        .and_then(|plan| git.apply_file_rollback(&plan));
+    let readonly = file.metadata().unwrap().permissions().readonly();
+    permissions.set_readonly(false);
+    fs::set_permissions(&file, permissions).unwrap();
+
+    assert!(result.is_err());
+    assert!(readonly);
+    assert_eq!(fs::read_to_string(file).unwrap(), "working edit\n");
+}

@@ -329,24 +329,25 @@ impl Git {
                 .open(&plan.path)
                 .map_err(io_failure)?;
         }
-        let mut permissions = previous
-            .map(|meta| meta.permissions())
-            .unwrap_or(temp.as_file().metadata().map_err(io_failure)?.permissions());
+        // A fresh temporary file already has the platform's default writable permissions.
+        // On Unix, preserve the previous mode while applying the executable bit from the index.
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
+            let mut permissions = match previous {
+                Some(meta) => meta.permissions(),
+                None => temp.as_file().metadata().map_err(io_failure)?.permissions(),
+            };
             let mode = if plan.index.executable {
                 (permissions.mode() & 0o777) | 0o100
             } else {
                 permissions.mode() & 0o666
             };
             permissions.set_mode(mode);
+            temp.as_file()
+                .set_permissions(permissions)
+                .map_err(io_failure)?;
         }
-        #[cfg(not(unix))]
-        permissions.set_readonly(false);
-        temp.as_file()
-            .set_permissions(permissions)
-            .map_err(io_failure)?;
         temp.as_file().sync_all().map_err(io_failure)?;
         if canonical_leaf(&plan.path)? != plan.path
             || self.file_index_version(&plan.path)?.as_ref() != Some(&plan.index)
