@@ -593,6 +593,12 @@ file-commands:
   rename: "Rename"
   the-name-is-empty: "the name is empty"
 file-ops:
+  administrator-window: "(Administrator)"
+  open-as-administrator: "Open as administrator"
+  keep-this-window: "Keep this window"
+  administrator-required: "Administrator rights are needed to edit this file"
+  administrator-detail: "%{path} will open in a separate Birchpad window after Windows asks for permission. This window and its tabs stay open."
+  administrator-launch-failed: "Could not open %{path} as administrator: %{error}"
   cannot-make-the-backup-copy: "cannot make the backup copy {path}: {error}; the file was not saved"
   cannot-save: "Cannot save: {reason}"
   cannot-save-remove-them-or-convert-the-document: "Cannot save {path}: {problem}. {first_position}. Remove them or convert the document to a Unicode encoding (Encoding > Convert to UTF-8)."

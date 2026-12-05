@@ -11,6 +11,9 @@
 #[macro_use]
 extern crate birchpad_i18n;
 
+#[cfg(windows)]
+#[doc(hidden)]
+pub mod admin_file;
 pub mod app_state;
 pub mod close_to_tray;
 pub mod commands;
@@ -122,18 +125,48 @@ fn uninstalling() {
 
 /// Runs Birchpad with the process's command line, until its last window closes.
 pub fn run() {
-    birchpad_update::install::run_hooks(installed, updated, uninstalling);
-    let cwd = std::env::current_dir().unwrap_or_default();
-    let command_line = CommandLine::parse(std::env::args_os().skip(1), &cwd);
+    #[cfg(windows)]
+    let admin_path = admin_file::startup_path(&std::env::args_os().skip(1).collect::<Vec<_>>());
+    #[cfg(not(windows))]
+    let admin_path: Option<std::path::PathBuf> = None;
+    #[cfg(windows)]
+    let admin_path = match admin_path {
+        Some(path) => {
+            let Some(target) = admin_file::elevated_target(&path) else {
+                eprintln!("birchpad: administrator window requires an existing local file");
+                return;
+            };
+            Some(target)
+        }
+        None => None,
+    };
+    let admin_editor = admin_path.is_some();
+    let command_line = if admin_editor {
+        CommandLine {
+            no_session: true,
+            no_plugins: true,
+            multi_instance: true,
+            ..CommandLine::default()
+        }
+    } else {
+        birchpad_update::install::run_hooks(installed, updated, uninstalling);
+        let cwd = std::env::current_dir().unwrap_or_default();
+        CommandLine::parse(std::env::args_os().skip(1), &cwd)
+    };
     for warning in &command_line.warnings {
         eprintln!("birchpad: {warning}");
     }
-    let paths = match &command_line.settings_dir {
-        // `-settingsDir`: the settings and data in that folder.
-        Some(dir) => birchpad_config::ConfigPaths::current().in_folder(dir),
-        None => birchpad_config::ConfigPaths::current(),
-    }
-    .following_cloud();
+    let paths = if admin_editor {
+        // The separate elevated process has no user settings, keymap, plugins, or session
+        // files, and no single-instance socket. Windows machine registry policy still applies.
+        birchpad_config::ConfigPaths::default()
+    } else {
+        match &command_line.settings_dir {
+            Some(dir) => birchpad_config::ConfigPaths::current().in_folder(dir),
+            None => birchpad_config::ConfigPaths::current(),
+        }
+        .following_cloud()
+    };
     let settings = birchpad_config::resolve(birchpad_config::load(&paths));
 
     // A second launch hands its files to the running instance and exits, unless it asks for
@@ -183,7 +216,9 @@ pub fn run() {
             run_menu::init(cx);
             user_languages::init(cx);
             // An earlier PlantUML left behind by an installation while it ran (roadmap 7.4ae).
-            plantuml::remove_earlier(cx);
+            if !admin_editor {
+                plantuml::remove_earlier(cx);
+            }
             let proxy = AppState::global(cx).settings.updates.proxy.clone();
             updates::Updates::install(
                 updates::Updates::http(&proxy),
@@ -222,7 +257,12 @@ pub fn run() {
             let opened = gpui_kit::open_window(options, cx, |window, cx| {
                 cx.new(|cx| {
                     let mut workspace = Workspace::new(window, cx);
-                    workspace.title_add = command_line.title_add.clone();
+                    workspace.admin_editor = admin_editor;
+                    workspace.title_add = if admin_editor {
+                        Some(t!("file-ops.administrator-window"))
+                    } else {
+                        command_line.title_add.clone()
+                    };
                     workspace.modes.no_tab_bar = command_line.no_tab_bar;
                     workspace.restore_last_session(window, cx);
                     workspace.restore_panels(window, cx);
@@ -230,7 +270,11 @@ pub fn run() {
                     if !command_line.no_plugins {
                         workspace.load_plugins(window, cx);
                     }
-                    workspace.open_command_line(&command_line, window, cx);
+                    if let Some(path) = &admin_path {
+                        workspace.open_path_with(path, false, window, cx);
+                    } else {
+                        workspace.open_command_line(&command_line, window, cx);
+                    }
                     workspace.open_startup_document(window, cx);
                     workspace.apply_full_read_only(cx);
                     workspace.report_pending_recoveries(window, cx);
@@ -259,10 +303,12 @@ pub fn run() {
                 async {}
             })
             .detach();
-            updates::start_background_checks(window, workspace.downgrade(), cx);
-            window
-                .update(cx, |_, window, cx| default_app::offer(window, cx))
-                .ok();
+            if !admin_editor {
+                updates::start_background_checks(window, workspace.downgrade(), cx);
+                window
+                    .update(cx, |_, window, cx| default_app::offer(window, cx))
+                    .ok();
+            }
             window
                 .update(cx, |_, window, cx| {
                     if command_line.always_on_top {
@@ -304,7 +350,9 @@ pub fn run() {
                 .detach();
             }
             #[cfg(feature = "e2e")]
-            e2e::run_script(window, workspace.clone(), cx);
+            if !admin_editor {
+                e2e::run_script(window, workspace.clone(), cx);
+            }
             if let Some(server) = server {
                 serve_later_launches(server, window, workspace, cx);
             }

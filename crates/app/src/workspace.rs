@@ -61,6 +61,7 @@ pub struct Workspace {
     title: String,
     /// `-titleAdd`: text after the window's title.
     pub title_add: Option<String>,
+    pub(crate) admin_editor: bool,
     /// `-quickPrint`: the printings of the files, for a launch that quits after them.
     pub quick_prints: Vec<gpui_kit::Task<()>>,
     pub(crate) remote: HashMap<EntityId, crate::remote::RemoteOrigin>,
@@ -120,6 +121,7 @@ impl Workspace {
             peeked: None,
             title: String::new(),
             title_add: None,
+            admin_editor: false,
             quick_prints: Vec::new(),
             remote: HashMap::new(),
             buffer_subscriptions: HashMap::new(),
@@ -344,8 +346,10 @@ impl Workspace {
     /// Brings the language servers (ADR 0065) and Git (ADR 0066) in step with this window's
     /// documents.
     pub fn sync_document_tools(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        crate::language_servers::sync_workspace(self, window.window_handle(), cx);
-        crate::git::sync_workspace(self, window.window_handle(), cx);
+        if !self.admin_editor {
+            crate::language_servers::sync_workspace(self, window.window_handle(), cx);
+            crate::git::sync_workspace(self, window.window_handle(), cx);
+        }
     }
 
     /// Redraws every editor after a view setting (zoom, word wrap, Show Symbol) changed.
@@ -354,7 +358,9 @@ impl Workspace {
             view.update(cx, |view, cx| view.settings_changed(cx));
         }
         // Preferences > Language Servers may have changed.
-        if let Some(window) = self.window {
+        if !self.admin_editor
+            && let Some(window) = self.window
+        {
             crate::language_servers::sync_workspace(self, window, cx);
             crate::git::sync_workspace(self, window, cx);
         }

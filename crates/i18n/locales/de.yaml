@@ -591,6 +591,12 @@ file-commands:
   rename: "Umbenennen"
   the-name-is-empty: "der Name ist leer"
 file-ops:
+  administrator-window: "(Administrator)"
+  open-as-administrator: "Als Administrator öffnen"
+  keep-this-window: "In diesem Fenster bleiben"
+  administrator-required: "Zum Bearbeiten dieser Datei sind Administratorrechte nötig"
+  administrator-detail: "Nach der Bestätigung in Windows wird %{path} in einem separaten Birchpad-Fenster geöffnet. Dieses Fenster und seine Tabs bleiben offen."
+  administrator-launch-failed: "%{path} konnte nicht als Administrator geöffnet werden: %{error}"
   cannot-make-the-backup-copy: "die Sicherungskopie {path} kann nicht angelegt werden: {error}; die Datei wurde nicht gespeichert"
   cannot-save: "Speichern nicht möglich: {reason}"
   cannot-save-remove-them-or-convert-the-document: "{path} kann nicht gespeichert werden: {problem}. {first_position}. Entfernen Sie sie oder konvertieren Sie das Dokument in eine Unicode-Kodierung (Kodierung > Konvertieren zu UTF-8)."

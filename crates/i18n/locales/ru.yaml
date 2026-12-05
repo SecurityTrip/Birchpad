@@ -592,6 +592,12 @@ file-commands:
   rename: "Переименовать"
   the-name-is-empty: "имя пустое"
 file-ops:
+  administrator-window: "(Администратор)"
+  open-as-administrator: "Открыть от имени администратора"
+  keep-this-window: "Остаться в этом окне"
+  administrator-required: "Для редактирования файла нужны права администратора"
+  administrator-detail: "После подтверждения Windows откроет %{path} в отдельном окне Birchpad. Это окно и его вкладки останутся открыты."
+  administrator-launch-failed: "Не удалось открыть %{path} от имени администратора: %{error}"
   cannot-make-the-backup-copy: "не удалось сделать резервную копию {path}: {error}; файл не сохранён"
   cannot-save: "Не удалось сохранить: {reason}"
   cannot-save-remove-them-or-convert-the-document: "Не удалось сохранить {path}: {problem}. {first_position}. Удалите эти символы или преобразуйте документ в кодировку Юникода (Кодировки > Преобразовать в UTF-8)."

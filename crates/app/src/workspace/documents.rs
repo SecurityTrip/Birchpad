@@ -317,7 +317,7 @@ impl Workspace {
     }
 
     /// Opens `path` (read-only if asked) or switches to its tab; returns the view.
-    pub(super) fn open_path_with(
+    pub(crate) fn open_path_with(
         &mut self,
         path: &Path,
         read_only: bool,
@@ -341,12 +341,65 @@ impl Workspace {
         let options = AppState::global(cx).load_options(None);
         // -fullReadOnly: every file read-only.
         let read_only = read_only || AppState::global(cx).full_read_only;
+        #[cfg(windows)]
+        if !read_only && !self.admin_editor && !AppState::global(cx).saving_forbidden {
+            Self::offer_admin_open(path.clone(), window, cx);
+        }
         let buffer = cx.new(|cx| Buffer::open(path, options, read_only, cx));
         let view = self.add_buffer(buffer, window, cx);
         if let Some(pristine) = pristine {
             self.close_view(&pristine, window, cx);
         }
         view
+    }
+
+    #[cfg(windows)]
+    fn offer_admin_open(path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            let probe = path.clone();
+            let Some(protected) = cx
+                .background_spawn(async move { crate::admin_file::needs_elevation(&probe) })
+                .await
+            else {
+                return;
+            };
+            let answer = this.update_in(cx, |this, window, cx| {
+                let active = this.active_view(cx)?;
+                if active.read(cx).buffer.read(cx).path() != Some(path.as_path()) {
+                    return None;
+                }
+                let open = t!("file-ops.open-as-administrator");
+                let keep = t!("file-ops.keep-this-window");
+                Some(window.prompt(
+                    gpui_kit::PromptLevel::Warning,
+                    &t!("file-ops.administrator-required"),
+                    Some(&t!("file-ops.administrator-detail", path = path.display())),
+                    &[keep.as_ref(), open.as_ref()],
+                    cx,
+                ))
+            });
+            if let Ok(Some(answer)) = answer
+                && answer.await.ok() == Some(1)
+            {
+                let shown_path = protected.clone();
+                let result = cx
+                    .background_spawn(async move { crate::admin_file::launch(&protected) })
+                    .await;
+                if let Err(error) = result {
+                    let message = anyhow::anyhow!(
+                        "{}",
+                        t!(
+                            "file-ops.administrator-launch-failed",
+                            path = shown_path.display(),
+                            error = error
+                        )
+                    );
+                    cx.update(|window, cx| report_error(&message, window, cx))
+                        .ok();
+                }
+            }
+        })
+        .detach();
     }
 
     /// Tells the user about recovery copies left by saves that were interrupted (a crash or

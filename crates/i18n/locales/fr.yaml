@@ -593,6 +593,12 @@ file-commands:
   rename: "Renommer"
   the-name-is-empty: "le nom est vide"
 file-ops:
+  administrator-window: "(Administrateur)"
+  open-as-administrator: "Ouvrir en tant qu’administrateur"
+  keep-this-window: "Rester dans cette fenêtre"
+  administrator-required: "Des droits administrateur sont nécessaires pour modifier ce fichier"
+  administrator-detail: "Après confirmation dans Windows, %{path} s’ouvrira dans une autre fenêtre Birchpad. Cette fenêtre et ses onglets resteront ouverts."
+  administrator-launch-failed: "Impossible d’ouvrir %{path} en tant qu’administrateur : %{error}"
   cannot-make-the-backup-copy: "impossible de faire la copie de sauvegarde {path} : {error} ; le fichier n'a pas été enregistré"
   cannot-save: "Impossible d'enregistrer : {reason}"
   cannot-save-remove-them-or-convert-the-document: "Impossible d'enregistrer {path} : {problem}. {first_position}. Supprimez-les ou convertissez le document dans un encodage Unicode (Encodage > Convertir en UTF-8)."

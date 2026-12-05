@@ -13,6 +13,9 @@ version's release notes from its section here.
 - Preferences > Preview sets the font family and size for Markdown prose and default PlantUML
   labels independently of the editor ([#94](https://github.com/SecurityTrip/Birchpad/issues/94)).
 
+- On Windows, opening a local file that denies write access offers to reopen it in a
+  separate administrator window. The original window and its tabs stay open.
+
 ### Security
 
 - Updated Wasmtime to 51.0.1 to include the upstream security fixes.
