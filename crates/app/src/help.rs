@@ -5,10 +5,10 @@
 use std::fmt::Write as _;
 
 use birchpad_config::UpdateChannel;
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::{Disableable as _, WindowExt as _};
 use gpui_kit::{
     App, AppContext as _, ClipboardItem, Context, Entity, SharedString, Window, div, prelude::*, px,
 };
@@ -73,7 +73,7 @@ pub fn command_line_rows() -> Vec<(&'static str, String)> {
 
 pub(crate) fn show_command_line(window: &mut Window, cx: &mut App) {
     let rows = command_line_rows();
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         let table = div()
             .flex()
             .flex_col()
@@ -165,7 +165,7 @@ pub fn debug_info(cx: &App) -> String {
 
 fn show_debug_info(window: &mut Window, cx: &mut App) {
     let text = debug_info(cx);
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         let copied = text.clone();
         dialog
             .title(t!("help.debug-info"))
@@ -224,7 +224,7 @@ fn open_proxy(window: &mut Window, cx: &mut App) {
     });
     #[cfg(feature = "test-support")]
     PROXY.with(|proxy| *proxy.borrow_mut() = Some(dialog.downgrade()));
-    window.open_dialog(cx, move |modal, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |modal, _, _| {
         let confirm = dialog.clone();
         modal
             .title(t!("help.set-updater-proxy"))
@@ -351,7 +351,7 @@ pub fn about_text(cx: &App) -> String {
 fn show_about(window: &mut Window, cx: &mut App) {
     let rows = about_rows(cx);
     let text = about_text(cx);
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         let text = text.clone();
         let table = div()
             .flex()
@@ -432,7 +432,7 @@ pub fn show_message_with(
 ) {
     let title: SharedString = title.into();
     let action = std::rc::Rc::new(action);
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         let body = div()
             .flex()
             .flex_col()

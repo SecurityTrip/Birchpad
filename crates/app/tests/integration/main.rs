@@ -67,6 +67,9 @@ mod find_window_tests;
 #[path = "git/tests.rs"]
 mod git;
 
+#[path = "git/commit_panel_tests.rs"]
+mod commit_panel_tests;
+
 #[path = "help/tests.rs"]
 mod help;
 
@@ -238,3 +241,7 @@ mod workspace;
 
 #[path = "large_file/tests.rs"]
 mod large_file;
+
+#[cfg(target_os = "linux")]
+#[path = "workbench_prompt_tests.rs"]
+mod workbench_prompt;

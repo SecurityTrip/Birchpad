@@ -41,6 +41,8 @@ pub enum Kind {
     /// Preferences > Plugins: the settings each plugin declares, kept in the plugins folder
     /// (ADR 0046), not in `settings.toml`.
     PluginSettings,
+    /// The ordered list of tools pinned to the Workbench rail.
+    WorkbenchTools,
 }
 
 /// A setting the dialog shows.
@@ -146,7 +148,8 @@ pub fn parse_field(kind: Kind, text: &str) -> Result<Option<Value>> {
         | Kind::LanguageTabs
         | Kind::LanguageServers
         | Kind::ExplorerMenu
-        | Kind::PluginSettings => {
+        | Kind::PluginSettings
+        | Kind::WorkbenchTools => {
             bail!("{}", t!("preferences.this-setting-has-no-text-field"))
         }
     }

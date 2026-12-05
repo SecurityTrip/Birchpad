@@ -213,6 +213,7 @@ impl Pane {
         } else {
             None
         };
+        let workbench = crate::workbench::enabled(cx);
         let background = match marks.color.and_then(tab_color) {
             Some(color) => paint(color),
             None if active || !options.inactive_color => paint(ui().background),
@@ -252,6 +253,12 @@ impl Pane {
                 });
                 if options.vertical {
                     tab.w_full().border_b_1().border_r_2().border_color(line)
+                } else if workbench {
+                    tab.max_w(px(240.))
+                        .rounded_t(px(5.))
+                        .when(active && options.active_bar, |tab| {
+                            tab.border_b_2().border_color(line)
+                        })
                 } else {
                     tab.max_w(px(240.))
                         .border_r_1()
@@ -358,7 +365,10 @@ impl Pane {
             .flex()
             .flex_none()
             .bg(paint(ui().surface))
-            .border_color(paint(ui().border));
+            .border_color(paint(ui().border))
+            .when(crate::workbench::enabled(cx) && !options.vertical, |bar| {
+                bar.gap(px(3.)).pt(px(3.)).px(px(4.))
+            });
         if options.vertical {
             bar.flex_col()
                 .w(px(180.))

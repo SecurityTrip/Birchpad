@@ -409,9 +409,14 @@ impl FindBar {
 }
 
 impl Render for FindBar {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let monospaced = AppState::global(cx).settings.searching.monospaced;
         let floats = Self::floats(cx);
+        let workbench = AppState::global(cx).settings.appearance.workbench;
+        let framed = workbench && floats;
+        let stacked = framed && window.viewport_size().width < px(650.);
+        let colors = birchpad_widgets::theme::ui();
+        let paint = birchpad_widgets::theme::paint;
         let options = self.options;
         let tab = self.tab;
         let regex = options.mode == SearchMode::Regex;
@@ -428,6 +433,7 @@ impl Render for FindBar {
 
         let tabs = TabBar::new("find-tabs")
             .underline()
+            .when(workbench, TabBar::segmented)
             .small()
             .selected_index(FindTab::ALL.iter().position(|t| *t == tab).unwrap_or(0))
             .on_click(cx.listener(|this, index: &usize, _, cx| {
@@ -576,7 +582,8 @@ impl Render for FindBar {
             .child(
                 Input::new(&self.find_input)
                     .id("find-input")
-                    .w(px(360.))
+                    .when(framed, |input| input.flex_1().min_w_0())
+                    .when(!framed, |input| input.w(px(360.)))
                     .small()
                     .when(monospaced, |input| {
                         input.font_family(birchpad_widgets::MONOSPACE)
@@ -590,7 +597,8 @@ impl Render for FindBar {
                 .child(
                     Input::new(&self.replace_input)
                         .id("replace-input")
-                        .w(px(360.))
+                        .when(framed, |input| input.flex_1().min_w_0())
+                        .when(!framed, |input| input.w(px(360.)))
                         .small()
                         .when(monospaced, |input| {
                             input.font_family(birchpad_widgets::MONOSPACE)
@@ -606,7 +614,8 @@ impl Render for FindBar {
                     .child(
                         Input::new(&self.filters_input)
                             .id("filters-input")
-                            .w(px(360.))
+                            .when(framed, |input| input.flex_1().min_w_0())
+                            .when(!framed, |input| input.w(px(360.)))
                             .small(),
                     )
                     .into_any_element(),
@@ -615,7 +624,8 @@ impl Render for FindBar {
                     .child(
                         Input::new(&self.directory_input)
                             .id("directory-input")
-                            .w(px(360.))
+                            .when(framed, |input| input.flex_1().min_w_0())
+                            .when(!framed, |input| input.w(px(360.)))
                             .small(),
                     )
                     .child(button("browse-folder", "...".to_owned(), || {
@@ -795,32 +805,75 @@ impl Render for FindBar {
 
         let status = self.status.clone().map(|(message, failed)| {
             div()
-                .text_color(rgb(if failed { 0xcf222e } else { 0x57606a }))
+                .when(workbench, |status| {
+                    status.text_color(paint(if failed { colors.error } else { colors.muted }))
+                })
+                .when(!workbench, |status| {
+                    status.text_color(rgb(if failed { 0xcf222e } else { 0x57606a }))
+                })
                 .child(message)
         });
         if floats {
-            let fields = div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .w(px(480.))
-                .child(find_row)
-                .children(replace_row)
-                .children(files_rows.into_iter().flatten())
-                .child(options_row)
-                .child(mode_row);
+            let surface = || {
+                div()
+                    .min_w_0()
+                    .rounded(px(7.))
+                    .border_1()
+                    .border_color(paint(colors.border))
+                    .bg(paint(colors.surface))
+                    .p_2()
+            };
+            let fields = (if framed {
+                surface()
+                    .when(stacked, |card| card.w_full())
+                    .when(!stacked, |card| card.flex_1())
+            } else {
+                div().w(px(480.))
+            })
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(find_row)
+            .children(replace_row)
+            .children(files_rows.into_iter().flatten())
+            .child(options_row)
+            .child(mode_row);
             // The buttons in a column at the right, as in Notepad++'s Find dialog.
-            let buttons = div()
+            let buttons = (if framed {
+                surface()
+                    .flex_none()
+                    .when(stacked, |card| card.w_full())
+                    .when(!stacked, |card| card.w(px(240.)))
+            } else {
+                div().w(px(290.))
+            })
+            .flex()
+            .flex_col()
+            .gap_1()
+            .children(column.into_iter().map(|button| button.w_full()));
+            let body = div()
                 .flex()
-                .flex_col()
-                .gap_1()
-                .w(px(290.))
-                .children(column.into_iter().map(|button| button.w_full()));
+                .when(stacked, |body| body.flex_col())
+                .when(!stacked, |body| body.flex_row())
+                .when(framed, |body| body.items_start())
+                .gap_3()
+                .child(fields)
+                .child(buttons);
             return self
                 .frame(cx)
                 .size_full()
                 .child(tabs)
-                .child(div().flex().flex_row().gap_3().child(fields).child(buttons))
+                .when(framed, |frame| frame.bg(paint(colors.background)))
+                .child(if framed {
+                    div()
+                        .id("find-window-body")
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(body)
+                        .into_any_element()
+                } else {
+                    body.into_any_element()
+                })
                 .children(status)
                 .into_any_element();
         }

@@ -7,6 +7,7 @@
 //! and close each panel, with a check mark on those open. The open panels are remembered in
 //! `state.toml` and come back on the next start.
 
+mod commits;
 pub mod folder_workspace;
 // Open Containing Folder > Terminal; tests only note it (`file_commands::Shell`).
 #[cfg_attr(feature = "test-support", allow(unused_imports))]
@@ -64,10 +65,11 @@ pub enum PanelKind {
     /// Plugins > JSON Viewer's tree.
     JsonViewer,
     CsvViewer,
+    Commits,
 }
 
 impl PanelKind {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::FolderWorkspace,
         Self::Project(1),
         Self::Project(2),
@@ -80,6 +82,7 @@ impl PanelKind {
         Self::PluginPanel,
         Self::JsonViewer,
         Self::CsvViewer,
+        Self::Commits,
     ];
 
     /// The name kept in `state.toml`.
@@ -97,6 +100,7 @@ impl PanelKind {
             Self::PluginPanel => "plugin-panel",
             Self::JsonViewer => "json-viewer",
             Self::CsvViewer => "csv-viewer",
+            Self::Commits => "commits",
         }
     }
 
@@ -118,6 +122,7 @@ impl PanelKind {
             Self::PluginPanel => "Plugin Panel",
             Self::JsonViewer => "JSON Viewer",
             Self::CsvViewer => "CSV Viewer",
+            Self::Commits => "Commits",
         }
     }
 
@@ -150,6 +155,7 @@ impl PanelKind {
             Self::PluginPanel => "panel.plugin",
             Self::JsonViewer => "panel.json-viewer",
             Self::CsvViewer => "panel.csv-viewer",
+            Self::Commits => "panel.commits",
         }
     }
 
@@ -273,6 +279,9 @@ impl Workspace {
         }
         self.docks.shown[side_index(kind.side())] = Some(kind);
         self.panels_changed(cx);
+        if kind == PanelKind::Commits {
+            self.refresh_commits(cx);
+        }
     }
 
     pub fn close_panel(&mut self, kind: PanelKind, cx: &mut Context<Self>) {
@@ -292,6 +301,9 @@ impl Workspace {
     pub fn show_panel(&mut self, kind: PanelKind, cx: &mut Context<Self>) {
         if self.docks.is_open(kind) {
             self.docks.shown[side_index(kind.side())] = Some(kind);
+            if kind == PanelKind::Commits {
+                self.refresh_commits(cx);
+            }
             cx.notify();
         }
     }
@@ -344,6 +356,9 @@ impl Workspace {
             PanelKind::PluginPanel => cx.new(|cx| PluginPanel::new(workspace, window, cx)).into(),
             PanelKind::JsonViewer => cx.new(|cx| JsonViewer::new(host, window, cx)).into(),
             PanelKind::CsvViewer => cx.new(|cx| CsvViewer::new(host, cx)).into(),
+            PanelKind::Commits => cx
+                .new(|cx| commits::CommitPanel::new(workspace, window, cx))
+                .into(),
             PanelKind::Project(panel) => cx
                 .new(|cx| ProjectPanel::new(panel, workspace, window, cx))
                 .into(),
@@ -351,28 +366,52 @@ impl Workspace {
     }
 
     /// The documents and search results, with the docks on either side.
-    pub fn render_with_docks(&self, center: AnyElement, cx: &mut Context<Self>) -> AnyElement {
-        let left = self.render_dock(Side::Left, cx);
-        let right = self.render_dock(Side::Right, cx);
+    pub fn render_with_docks(
+        &self,
+        center: AnyElement,
+        workbench: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let left = self.render_dock(Side::Left, workbench, cx);
+        let right = self.render_dock(Side::Right, workbench, cx);
         if left.is_none() && right.is_none() {
             return center;
         }
-        // One group per layout, so that each keeps its own sizes.
-        let id = format!("docks-{}-{}", left.is_some(), right.is_some());
-        let dock = |element: AnyElement| {
+        // A character table needs all six columns on first open. Keep its saved
+        // width separate so switching back to navigation restores the compact dock.
+        let wide_left =
+            workbench && self.docks.shown(Side::Left) == Some(PanelKind::CharacterPanel);
+        let wide_right =
+            workbench && self.docks.shown(Side::Right) == Some(PanelKind::CharacterPanel);
+        let id = format!(
+            "docks-{}-{}-{workbench}-{wide_left}-{wide_right}",
+            left.is_some(),
+            right.is_some(),
+        );
+        let dock = |element: AnyElement, wide: bool| {
+            let width = match (workbench, wide) {
+                (true, true) => 312.,
+                (true, false) => 236.,
+                (false, _) => 300.,
+            };
             resizable_panel()
-                .size(px(300.))
+                .size(px(width))
                 .size_range(px(120.)..px(1200.))
                 .child(element)
         };
         h_resizable(id)
-            .when_some(left, |group, left| group.child(dock(left)))
+            .when_some(left, |group, left| group.child(dock(left, wide_left)))
             .child(resizable_panel().child(center))
-            .when_some(right, |group, right| group.child(dock(right)))
+            .when_some(right, |group, right| group.child(dock(right, wide_right)))
             .into_any_element()
     }
 
-    fn render_dock(&self, side: Side, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn render_dock(
+        &self,
+        side: Side,
+        workbench: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let shown = self.docks.shown(side)?;
         let view = self.docks.view(shown)?.clone();
         let open = self.docks.on_side(side);
@@ -406,34 +445,46 @@ impl Workspace {
             .icon(IconName::Close)
             .on_click(cx.listener(move |this, _, _, cx| this.close_panel(shown, cx)));
         let border = crate::theme::paint(crate::theme::ui().border);
-        Some(
-            div()
-                .id(("dock", side_index(side)))
-                .size_full()
-                .flex()
-                .flex_col()
-                .bg(crate::theme::paint(crate::theme::ui().background))
-                .text_size(px(13.))
-                .map(|dock| match side {
-                    Side::Left => dock.border_r_1().border_color(border),
-                    Side::Right => dock.border_l_1().border_color(border),
-                })
-                .child(
-                    bar(BarColors::surface(), Line::Under)
-                        .h(px(30.))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w(px(0.))
-                                .pl_1()
-                                .overflow_hidden()
-                                .child(header),
-                        )
-                        .child(close),
-                )
-                .child(div().flex_1().min_h(px(0.)).child(view))
-                .into_any_element(),
-        )
+        let frame = if workbench {
+            crate::workbench::surface()
+                .debug_selector(move || format!("workbench-dock-{}", side_index(side)))
+        } else {
+            match side {
+                Side::Left => div().border_r_1().border_color(border),
+                Side::Right => div().border_l_1().border_color(border),
+            }
+        };
+        let dock = frame
+            .id(("dock", side_index(side)))
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(crate::theme::paint(crate::theme::ui().background))
+            .text_size(px(13.))
+            .child(
+                bar(BarColors::surface(), Line::Under)
+                    .h(px(30.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .pl_1()
+                            .overflow_hidden()
+                            .child(header),
+                    )
+                    .child(close),
+            )
+            .child(div().flex_1().min_h(px(0.)).child(view));
+        Some(if workbench {
+            let margin = div().size_full();
+            let margin = match side {
+                Side::Left => margin.pr(px(crate::workbench::GAP)),
+                Side::Right => margin.pl(px(crate::workbench::GAP)),
+            };
+            margin.child(dock).into_any_element()
+        } else {
+            dock.into_any_element()
+        })
     }
 }
 

@@ -1667,6 +1667,7 @@ fn follow_link(
 /// preview alone.
 pub fn render_switch(
     mode: PreviewMode,
+    in_rail: bool,
     on_choose: impl Fn(PreviewMode, &mut Window, &mut App) + Clone + 'static,
 ) -> AnyElement {
     let button = |id: &'static str, icon: IconName, shows: PreviewMode, tooltip: String| {
@@ -1676,21 +1677,25 @@ pub fn render_switch(
             .ghost()
             .icon(icon)
             .tooltip(tooltip)
+            .debug_selector(move || id.into())
             .selected(mode == shows)
             .on_click(move |_, window, cx| on_choose(shows, window, cx))
     };
     div()
-        .absolute()
-        .top_1()
-        .right(px(20.))
         .flex()
         .flex_row()
         .gap_0p5()
-        .p_0p5()
-        .rounded_md()
-        .border_1()
-        .border_color(paint(ui().border))
-        .bg(paint(ui().surface))
+        .when(!in_rail, |switch| {
+            switch
+                .absolute()
+                .top_1()
+                .right(px(20.))
+                .p_0p5()
+                .rounded_md()
+                .border_1()
+                .border_color(paint(ui().border))
+                .bg(paint(ui().surface))
+        })
         .child(button(
             "preview-editor",
             IconName::FileText,

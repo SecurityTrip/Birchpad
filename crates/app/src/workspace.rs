@@ -6,6 +6,7 @@ mod documents;
 mod menus;
 mod panes;
 mod render;
+pub(crate) mod tool_rail;
 
 pub use commands::register_commands;
 pub use documents::new_document;

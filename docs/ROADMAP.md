@@ -1232,6 +1232,20 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
 - [x] Release 0.9.1: the workspace version, changelog and roadmap updated.
       The maintainer checks the draft's artifacts before publishing.
 
+### Release 0.9.5: Workbench
+
+- [x] Group the editor, docks and bottom tools into framed surfaces; update the tab rail
+      and Preferences without changing existing theme palettes or editor behavior.
+      Preferences > Appearance can restore the classic layout. Add Birch and Forest palettes
+      separately ([ADR 0076](adr/0076-workbench-layout.md)).
+- [x] Apply Workbench chrome to application dialogs, group controls in the Find window,
+      settings, tools and print preview, and keep native file pickers and print dialogs.
+      The preview switch has its own rail and does not cover the document.
+- [x] Add a left Workbench tool rail with per-user pins and ordering in Appearance.
+- [x] Show Git statuses in Folder as Workspace and add a local Commits tool to the Workbench rail. ([ADR 0078](adr/0078-workbench-git.md))
+- [x] Roll back tracked files and changed editor fragments from their context menus without changing the Git index. ([ADR 0078](adr/0078-workbench-git.md))
+- [ ] Release 0.9.5: update the changelog and check the draft's artifacts before publishing.
+
 ### Release 1.0.0
 
 - [ ] 7.12 Collaborative editing of a document by several users

@@ -5,7 +5,7 @@ use birchpad_core::motion::{line_count, line_of};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::{Selectable as _, Sizable, WindowExt as _};
+use gpui_kit::component::{Selectable as _, Sizable};
 use gpui_kit::{App, AppContext as _, Context, Entity, Window, div, prelude::*, px};
 
 use crate::editor::EditorView;
@@ -18,7 +18,7 @@ impl Workspace {
         let view = self.active_view(cx).context("no document is open")?;
         let go_to = cx.new(|cx| GoTo::new(view, window, cx));
         let focus = go_to.read(cx).input.clone();
-        window.open_dialog(cx, move |dialog, _, _| {
+        birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
             let go_to = go_to.clone();
             let confirm = go_to.clone();
             dialog
@@ -107,31 +107,36 @@ impl Render for GoTo {
                 .ok();
             }
         };
+        let workbench = crate::workbench::enabled(cx);
         div()
             .flex()
             .flex_col()
             .gap_2()
             .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap_2()
-                    .child(
-                        Button::new("by-line")
-                            .small()
-                            .label(t!("common.line"))
-                            .selected(!self.by_offset)
-                            .when(!self.by_offset, |button| button.primary())
-                            .on_click(mode(false)),
-                    )
-                    .child(
-                        Button::new("by-offset")
-                            .small()
-                            .label(t!("find.offset"))
-                            .selected(self.by_offset)
-                            .when(self.by_offset, |button| button.primary())
-                            .on_click(mode(true)),
-                    ),
+                (if workbench {
+                    crate::workbench::group().p_1()
+                } else {
+                    div()
+                })
+                .flex()
+                .flex_row()
+                .gap_2()
+                .child(
+                    Button::new("by-line")
+                        .small()
+                        .label(t!("common.line"))
+                        .selected(!self.by_offset)
+                        .when(!self.by_offset, |button| button.primary())
+                        .on_click(mode(false)),
+                )
+                .child(
+                    Button::new("by-offset")
+                        .small()
+                        .label(t!("find.offset"))
+                        .selected(self.by_offset)
+                        .when(self.by_offset, |button| button.primary())
+                        .on_click(mode(true)),
+                ),
             )
             .child(t!("find.you-are-here", here = here))
             .child(Input::new(&self.input).id("go-to-input"))

@@ -67,7 +67,7 @@ with > Change All.
 To uninstall, use Installed apps in Windows Settings for the installer and the MSI, or delete the
 folder of a portable copy.
 
-Nightly builds of the next version's branch (such as `v0.9.1`) are published as
+Nightly builds of the next version's branch (such as `v0.9.5`) are published as
 pre-releases; set `updates.channel = "nightly"` to get them as updates.
 
 ## Large and remote files (0.9.0)
@@ -79,6 +79,13 @@ pre-releases; set `updates.channel = "nightly"` to get them as updates.
   `sftp://[user@]host/absolute/path`. Install OpenSSH and configure keys and a trusted host
   first. Save writes to the remote file; Save As makes a local copy. Remote text files are
   limited to 32 MiB. See [save and recovery limits](docs/adr/0074-remote-editing-over-sftp.md).
+
+## Workbench layout
+
+Workbench keeps the editor and its preview in one frame, with separate spaces for panels and
+bottom tools. Turn off **Workbench layout** in **Preferences > Appearance** to use the classic
+layout. Choose **Birch** or **Forest** in **Settings > Theme** for the website palettes; they are
+optional, and the layout works with existing themes.
 
 ## Preview font (0.9.1)
 

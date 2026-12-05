@@ -11,7 +11,6 @@ use anyhow::{Result, anyhow};
 use birchpad_config::PluginInstall;
 use birchpad_plugin::{Permission, manager};
 use gpui_kit::component::Sizable as _;
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::{
@@ -365,7 +364,7 @@ fn open(window: &mut Window, cx: &mut Context<Workspace>) {
     let handle = cx.entity().downgrade();
     let install_from = handle.clone();
     let admin = cx.new(|_| PluginsAdmin { workspace: handle });
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         let install_from = install_from.clone();
         dialog
             .title(t!("extensions.admin.plugins-admin"))
@@ -417,6 +416,14 @@ impl PluginsAdmin {
 impl Render for PluginsAdmin {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (rows, problems) = rows(cx);
+        let workbench = crate::workbench::enabled(cx);
+        let list = || {
+            if workbench {
+                crate::workbench::group().px_2()
+            } else {
+                div()
+            }
+        };
         let offered: Vec<_> = available(cx)
             .into_iter()
             .enumerate()
@@ -577,7 +584,7 @@ impl Render for PluginsAdmin {
                 )
             })
             .child(
-                div()
+                list()
                     .id("plugin-rows")
                     .flex()
                     .flex_col()
@@ -589,15 +596,15 @@ impl Render for PluginsAdmin {
                     .into_iter()
                     .map(move |problem| div().text_color(error).child(problem)),
             )
-            .when(!offered.is_empty(), |list| {
-                list.child(
+            .when(!offered.is_empty(), |body| {
+                body.child(
                     div()
                         .pt_2()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(t!("extensions.admin.available")),
                 )
                 .child(
-                    div()
+                    list()
                         .id("plugin-available")
                         .flex()
                         .flex_col()

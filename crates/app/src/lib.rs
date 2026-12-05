@@ -33,6 +33,7 @@ pub mod encoding_ui;
 pub mod extensions;
 pub mod file_commands;
 pub mod file_ops;
+mod file_rollback;
 pub mod find;
 pub mod find_in_files;
 pub mod finder;
@@ -72,6 +73,7 @@ pub mod user_languages;
 pub mod view_extras;
 pub mod window_menu;
 pub mod window_modes;
+mod workbench;
 pub mod workspace;
 
 pub use birchpad_editor::{self as editor, buffer, theme};
@@ -80,6 +82,11 @@ pub use birchpad_quick_pick as quick_pick;
 pub use birchpad_search_results as search_results;
 pub use birchpad_tray as tray;
 pub use birchpad_ui::path_dialog;
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+#[doc(hidden)]
+pub fn init_workbench_prompt_for_test(cx: &mut App) {
+    workbench::init_prompt(cx);
+}
 
 use std::fmt::Write as _;
 
@@ -225,6 +232,8 @@ pub fn run() {
             app_state.full_read_only = command_line.full_read_only;
             app_state.saving_forbidden = command_line.saving_forbidden;
             cx.set_global(app_state);
+            #[cfg(target_os = "linux")]
+            workbench::init_prompt(cx);
             themes::init(cx);
             i18n::apply(cx);
             // `-L<code>`: the interface's language this time.

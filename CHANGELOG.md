@@ -6,6 +6,31 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
+### Added
+
+- Workbench groups the editor, docks and bottom panels into framed surfaces, with optional
+  Birch and Forest palettes. Preferences > Appearance can restore the classic layout.
+- Workbench extends to application dialogs, floating and docked Find, and print preview.
+  Native operating-system dialogs are unchanged. The editor/preview switch has its own row,
+  so it no longer covers the document title.
+
+- Workbench adds a left tool rail for the terminal, search, folders and other panels.
+  Pin, remove, and reorder tools in Preferences > Appearance.
+
+- Folder as Workspace marks new, staged, modified, renamed, deleted and conflicted paths in
+  Git worktrees. The Workbench Commits tool can stage and unstage individual paths, commit the
+  staged changes locally and show recent commits.
+
+- Roll back unstaged Git changes from the context menu of a tracked file or changed editor
+  lines. The editor action is undoable, and both actions preserve the Git index.
+
+### Fixed
+
+- Localized all Folder as Workspace context menu actions.
+
+- The Workbench character table opens with enough space for all columns without making the
+  navigation dock wider.
+
 ## [0.9.1] - 2026-12-05
 
 ### Added

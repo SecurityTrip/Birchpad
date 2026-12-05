@@ -10,7 +10,7 @@ fn builtins_are_complete_and_round_trip() {
         .iter()
         .map(|theme| theme.name.as_str())
         .collect();
-    assert_eq!(names, [DEFAULT, DARK]);
+    assert_eq!(names, [DEFAULT, DARK, BIRCH, FOREST]);
     assert!(!Theme::default_theme().dark);
     assert!(Theme::builtin(DARK).unwrap().dark);
     for theme in Theme::builtins() {
@@ -311,4 +311,19 @@ fn colors_by_key() {
         assert!(file.contains(&format!("{key} = ")), "{key}");
         assert!(editor.get(key).is_some());
     }
+}
+
+#[test]
+fn the_website_palettes_inherit_the_classic_layout_independent_styles() {
+    let birch = Theme::builtin(BIRCH).unwrap();
+    let forest = Theme::builtin(FOREST).unwrap();
+    let dark = Theme::builtin(DARK).unwrap();
+    assert!(!birch.dark);
+    assert!(forest.dark);
+    assert_eq!(birch.editor.background, Color::rgb(0xfffdf8));
+    assert_eq!(forest.editor.background, Color::rgb(0x171d19));
+    assert_eq!(birch.ui.accent, Color::rgb(0x2c7149));
+    assert_eq!(forest.ui.accent, Color::rgb(0x6cc08b));
+    assert_eq!(dark.ui.background, Color::rgb(0x1e1e1e));
+    assert_eq!(forest.syntax["keyword"], dark.syntax["keyword"]);
 }

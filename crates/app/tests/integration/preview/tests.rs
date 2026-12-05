@@ -341,3 +341,34 @@ fn plantuml_says_when_it_is_not_installed(cx: &mut TestAppContext) {
     }
     panic!("PlantUML's absence was not reported");
 }
+
+#[gpui_kit::test]
+fn the_workbench_preview_switch_has_its_own_rail_and_still_switches_modes(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    markdown(&workspace, cx);
+    cx.simulate_input("# The document");
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let rail = cx
+        .debug_bounds("workbench-preview-rail")
+        .expect("preview rail");
+    let switch = cx.debug_bounds("preview-only").expect("preview button");
+    assert!(switch.top() >= rail.top() && switch.bottom() <= rail.bottom());
+    crate::workspace::click_on("preview-only", gpui_kit::MouseButton::Left, cx);
+    assert_eq!(mode(&workspace, cx), Some(PreviewMode::Preview));
+    crate::workspace::click_on("preview-editor", gpui_kit::MouseButton::Left, cx);
+    assert_eq!(mode(&workspace, cx), Some(PreviewMode::Editor));
+    assert_eq!(
+        crate::workspace::active_text(&workspace, cx),
+        "# The document"
+    );
+
+    cx.update(|window, cx| {
+        cx.global_mut::<AppState>().settings.appearance.workbench = false;
+        window.refresh();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("workbench-preview-rail").is_none());
+    assert!(cx.debug_bounds("preview-only").is_some());
+}

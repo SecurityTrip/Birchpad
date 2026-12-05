@@ -351,7 +351,7 @@ pub fn open_preview(
     } else {
         t!("print.print-preview")
     };
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         dialog
             .title(title.clone())
             .w(px(640.))
@@ -534,47 +534,51 @@ impl Render for PrintPreview {
         let count = self.pages.pages.len();
         let first = self.page == 0;
         let last = self.page + 1 >= count;
+        let workbench = crate::workbench::enabled(cx);
         div()
             .flex()
             .flex_col()
             .gap_2()
             .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        Button::new("print-previous")
-                            .label(t!("print.previous-page"))
-                            .disabled(first)
-                            .on_click(cx.listener(|this, _, _, cx| this.go(-1, cx))),
-                    )
-                    .child(div().id("print-page-number").child(t!(
-                        "print.page-of",
-                        page = self.page + 1,
-                        pages = count
-                    )))
-                    .child(
-                        Button::new("print-next")
-                            .label(t!("print.next-page"))
-                            .disabled(last)
-                            .on_click(cx.listener(|this, _, _, cx| this.go(1, cx))),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        Button::new("print-page-setup")
-                            .label(t!("print.page-setup"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.page_setup(window, cx)),
-                            ),
-                    )
-                    .child(
-                        Button::new("print-print")
-                            .primary()
-                            .label(t!("print.print"))
-                            .on_click(cx.listener(|this, _, window, cx| this.print(window, cx))),
-                    ),
+                (if workbench {
+                    crate::workbench::group().p_1()
+                } else {
+                    div()
+                })
+                .flex()
+                .when(workbench, |bar| bar.flex_wrap())
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    Button::new("print-previous")
+                        .label(t!("print.previous-page"))
+                        .disabled(first)
+                        .on_click(cx.listener(|this, _, _, cx| this.go(-1, cx))),
+                )
+                .child(div().id("print-page-number").child(t!(
+                    "print.page-of",
+                    page = self.page + 1,
+                    pages = count
+                )))
+                .child(
+                    Button::new("print-next")
+                        .label(t!("print.next-page"))
+                        .disabled(last)
+                        .on_click(cx.listener(|this, _, _, cx| this.go(1, cx))),
+                )
+                .child(div().flex_1())
+                .child(
+                    Button::new("print-page-setup")
+                        .label(t!("print.page-setup"))
+                        .on_click(cx.listener(|this, _, window, cx| this.page_setup(window, cx))),
+                )
+                .child(
+                    Button::new("print-print")
+                        .primary()
+                        .label(t!("print.print"))
+                        .on_click(cx.listener(|this, _, window, cx| this.print(window, cx))),
+                ),
             )
             .child(
                 div()

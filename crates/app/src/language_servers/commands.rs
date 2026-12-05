@@ -679,7 +679,7 @@ fn ask_new_name(
     #[cfg(feature = "test-support")]
     RENAME_OPENED.with(|opened| *opened.borrow_mut() = Some(dialog.downgrade()));
     let confirm = dialog.downgrade();
-    window.open_dialog(cx, move |modal, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |modal, _, _| {
         let confirm = confirm.clone();
         modal
             .title(t!("language-servers.rename-symbol"))

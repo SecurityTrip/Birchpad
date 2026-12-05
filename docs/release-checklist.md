@@ -89,6 +89,25 @@ desktops are welcome but not required.
 - [ ] Fonts: CJK text, emoji and combining marks render; the caret blinks and the selection
       shows in both views
 
+## Workbench
+
+- [ ] Stage one change, edit the same file again, and roll back just the unstaged file or a
+      changed editor fragment. Verify the index is untouched, cancellation works for a whole
+      file, and Undo works for the editor action.
+- [ ] Open a Git worktree as a folder. Check the labels for new, modified and conflicted
+      files. Stage one file in Commits, commit locally, and confirm the rest remain unstaged.
+- [ ] With no folder open, open Terminal from the left rail and toggle it twice. In Appearance,
+      move a tool up, unpin one and restart; the order and pins persist.
+- [ ] In Default, Dark, Birch, Forest and an imported theme, switch between Workbench and
+      Classic while an unsaved Markdown file is open. Text, tab selection and stored theme
+      settings stay unchanged; the preview controls do not cover the document.
+- [ ] At narrow and wide sizes, open the left and right docks, split the editor both ways,
+      and resize the terminal and search results. The window never traps the keyboard or
+      hides essential controls; Post-It and Distraction Free still show only the document.
+- [ ] Open Preferences, Style Configurator, Shortcut Mapper, Plugins Admin, Quick Pick and
+      Find (floating and docked). Test keyboard focus, Enter, Escape, scrolling, and returning
+      to the editor. Open or save a file through the operating system's native picker.
+
 ## Development tools
 
 - [ ] View > Terminal on each platform (ConPTY on Windows, a pty on macOS and Linux): the
