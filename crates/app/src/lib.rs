@@ -77,7 +77,9 @@ pub use birchpad_tray as tray;
 pub use birchpad_ui::path_dialog;
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 #[doc(hidden)]
-pub use workbench::init_prompt as init_workbench_prompt_for_test;
+pub fn init_workbench_prompt_for_test(cx: &mut App) {
+    workbench::init_prompt(cx);
+}
 
 use std::fmt::Write as _;
 
