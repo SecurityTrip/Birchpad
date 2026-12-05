@@ -22,11 +22,12 @@ pub(crate) enum Tool {
 }
 
 impl Tool {
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::Panel(PanelKind::FolderWorkspace),
         Self::Panel(PanelKind::DocumentList),
         Self::Find,
         Self::Terminal,
+        Self::Panel(PanelKind::Commits),
         Self::Panel(PanelKind::FunctionList),
         Self::Panel(PanelKind::DocumentMap),
         Self::Panel(PanelKind::ClipboardHistory),
@@ -62,6 +63,9 @@ impl Tool {
     fn icon(self) -> Icon {
         match self {
             Self::Terminal => Icon::new(IconName::SquareTerminal),
+            Self::Panel(PanelKind::Commits) => {
+                Icon::default().data(include_bytes!("../../assets/toolbar/commits.svg"))
+            }
             tool => {
                 let command = tool.invocation();
                 let svg = crate::toolbar::icon(&command.command).or_else(|| {

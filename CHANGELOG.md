@@ -17,6 +17,10 @@ version's release notes from its section here.
 - Workbench adds a left tool rail for the terminal, search, folders and other panels.
   Pin, remove, and reorder tools in Preferences > Appearance.
 
+- Folder as Workspace marks new, staged, modified, renamed, deleted and conflicted paths in
+  Git worktrees. The Workbench Commits tool can stage and unstage individual paths, commit the
+  staged changes locally and show recent commits.
+
 ### Fixed
 
 - The Workbench character table opens with enough space for all columns without making the

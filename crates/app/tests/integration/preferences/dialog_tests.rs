@@ -392,28 +392,29 @@ fn workbench_rail_gear_opens_appearance_and_persists_pins(cx: &mut TestAppContex
     };
     assert_eq!(
         settings(cx).appearance.workbench_tools,
-        ["folders", "documents", "find", "terminal"]
+        ["folders", "documents", "find", "terminal", "commits"]
     );
     click("workbench-tool-earlier-terminal", cx);
     assert_eq!(
         settings(cx).appearance.workbench_tools,
-        ["folders", "documents", "terminal", "find"]
+        ["folders", "documents", "terminal", "find", "commits"]
     );
     click("workbench-pin-documents", cx);
     assert_eq!(
         settings(cx).appearance.workbench_tools,
-        ["folders", "terminal", "find"]
+        ["folders", "terminal", "find", "commits"]
     );
     click("workbench-pin-function-list", cx);
     assert_eq!(
         settings(cx).appearance.workbench_tools,
-        ["folders", "terminal", "find", "function-list"]
+        ["folders", "terminal", "find", "commits", "function-list"]
     );
     let file = std::fs::read_to_string(&path).unwrap();
     let table = file.parse::<toml::Table>().unwrap();
     assert_eq!(
         table["appearance"]["workbench-tools"].as_array().unwrap(),
-        &["folders", "terminal", "find", "function-list"].map(|tool| Value::String(tool.into())),
+        &["folders", "terminal", "find", "commits", "function-list"]
+            .map(|tool| Value::String(tool.into())),
     );
     click("workbench-tools-reset", cx);
     assert_eq!(

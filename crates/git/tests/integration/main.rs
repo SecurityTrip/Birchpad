@@ -9,3 +9,8 @@ mod changes;
 
 #[path = "tests.rs"]
 mod lib_tests;
+
+mod status_tests;
+
+#[path = "commits_tests.rs"]
+mod commits_tests;

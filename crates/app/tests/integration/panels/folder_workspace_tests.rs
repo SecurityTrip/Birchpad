@@ -824,3 +824,63 @@ fn the_file_manager_shows_the_entry_itself(cx: &mut TestAppContext) {
         [Shell::Reveal(dir.path().join("a.txt"))]
     );
 }
+
+#[gpui_kit::test]
+fn the_folder_tree_marks_git_changes_and_refreshes_external_adds(cx: &mut TestAppContext) {
+    use birchpad_git::Git;
+    use birchpad_git::status::FileStatus;
+
+    let git = Git::default();
+    if git.run(Path::new("."), &["--version"], None).is_err() {
+        return;
+    }
+    let dir = tree(&[".gitignore", "sub/kept.txt", "sub/gone.txt", "modified.txt"]);
+    let root = dir.path();
+    let run = |args: &[&str]| git.run(root, args, None).unwrap();
+    fs::write(root.join(".gitignore"), "ignored.txt\n").unwrap();
+    run(&["init", "-q"]);
+    run(&["config", "user.name", "Ada Lovelace"]);
+    run(&["config", "user.email", "ada@example.com"]);
+    run(&["config", "commit.gpgsign", "false"]);
+    run(&["add", "--all"]);
+    run(&["commit", "-qm", "Initial"]);
+    fs::write(root.join("modified.txt"), "changed").unwrap();
+    fs::write(root.join("new.txt"), "new").unwrap();
+    fs::write(root.join("ignored.txt"), "ignored").unwrap();
+    fs::remove_file(root.join("sub/gone.txt")).unwrap();
+
+    let (workspace, cx) = open_workspace(cx);
+    add(&workspace, root, cx);
+    let panel = panel(&workspace, cx);
+    let statuses = |cx: &mut VisualTestContext| panel.read_with(cx, |panel, _| panel.rows());
+    cx.run_until_parked();
+    let first = statuses(cx);
+    for (name, status) in [
+        ("new.txt", Some(FileStatus::Untracked)),
+        ("modified.txt", Some(FileStatus::Modified)),
+        ("sub", Some(FileStatus::Deleted)),
+        ("ignored.txt", None),
+    ] {
+        let index = first.iter().position(|row| row.name == name).unwrap();
+        assert_eq!(first[index].git_status, status, "{name}");
+    }
+    assert!(first.iter().all(|row| row.name != "gone.txt"));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let new_index = first.iter().position(|row| row.name == "new.txt").unwrap();
+    let selector: &'static str = format!("folder-row-{new_index}-git-untracked").leak();
+    assert!(
+        cx.debug_bounds(selector).is_some(),
+        "untracked text badge is visible"
+    );
+
+    run(&["add", "--", "new.txt"]);
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
+    assert_eq!(statuses(cx)[new_index].git_status, Some(FileStatus::Added));
+
+    cx.update(|_, cx| cx.global_mut::<AppState>().settings.git.enabled = false);
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
+    assert!(statuses(cx).iter().all(|row| row.git_status.is_none()));
+}

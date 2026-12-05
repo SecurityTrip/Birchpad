@@ -67,6 +67,9 @@ mod find_window_tests;
 #[path = "git/tests.rs"]
 mod git;
 
+#[path = "git/commit_panel_tests.rs"]
+mod commit_panel_tests;
+
 #[path = "help/tests.rs"]
 mod help;
 

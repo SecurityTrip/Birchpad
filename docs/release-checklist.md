@@ -91,6 +91,8 @@ desktops are welcome but not required.
 
 ## Workbench
 
+- [ ] Open a Git worktree as a folder. Check the labels for new, modified and conflicted
+      files. Stage one file in Commits, commit locally, and confirm the rest remain unstaged.
 - [ ] With no folder open, open Terminal from the left rail and toggle it twice. In Appearance,
       move a tool up, unpin one and restart; the order and pins persist.
 - [ ] In Default, Dark, Birch, Forest and an imported theme, switch between Workbench and

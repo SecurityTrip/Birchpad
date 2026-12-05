@@ -5,7 +5,8 @@
 //! when it is first unfolded, folders before files, each in name order without regard to
 //! case, and read again every two seconds while it is unfolded, so files that appear, go or
 //! are renamed show. A double-click or Enter opens a file; a click on a folder folds or unfolds
-//! it. The right-click menu copies paths and names, searches the folder with Find in Files,
+//! it. Git working trees show changed files and folder summaries from a background status poll.
+//! The right-click menu copies paths and names, searches the folder with Find in Files,
 //! shows it in the system's file manager, opens a terminal there, or removes a top folder from
 //! the workspace.
 //!
@@ -18,12 +19,14 @@
 //! unless they have unsaved changes. Top folders are renamed but not moved, duplicated or
 //! deleted from here.
 
+use std::collections::HashMap;
 use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Result, bail};
+use birchpad_git::status::{FileStatus, RepositoryStatus};
 use gpui_kit::component::Sizable;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
@@ -217,6 +220,7 @@ pub struct Row {
     pub is_root: bool,
     /// A folder that could not be read says why.
     pub error: Option<String>,
+    pub git_status: Option<FileStatus>,
 }
 
 pub fn push_rows(node: &Node, depth: usize, is_root: bool, rows: &mut Vec<Row>) {
@@ -228,6 +232,7 @@ pub fn push_rows(node: &Node, depth: usize, is_root: bool, rows: &mut Vec<Row>) 
         expanded: node.expanded,
         is_root,
         error: node.error.clone(),
+        git_status: None,
     });
     if node.expanded {
         for child in node.children.iter().flatten() {
@@ -281,6 +286,8 @@ pub struct FolderWorkspace {
     /// What Copy or Cut set aside.
     pub clipboard: Option<Clip>,
     scroll: UniformListScrollHandle,
+    git_statuses: HashMap<PathBuf, FileStatus>,
+    git_refresh_pending: bool,
     pub focus_handle: FocusHandle,
     _poll: Task<()>,
 }
@@ -315,6 +322,8 @@ impl FolderWorkspace {
             selected: None,
             clipboard: None,
             scroll: UniformListScrollHandle::new(),
+            git_statuses: HashMap::new(),
+            git_refresh_pending: false,
             focus_handle: cx.focus_handle(),
             _poll: poll,
         }
@@ -340,10 +349,13 @@ impl FolderWorkspace {
         }
         self.selected = Some(folder.clone());
         self.expand(&folder, cx);
+        self.refresh_git(cx);
     }
 
     pub fn remove_root(&mut self, folder: &Path, cx: &mut Context<Self>) {
         self.roots.retain(|root| root.path != folder);
+        self.git_statuses
+            .retain(|path, _| self.roots.iter().any(|root| path.starts_with(&root.path)));
         if self
             .selected
             .as_deref()
@@ -357,6 +369,7 @@ impl FolderWorkspace {
 
     pub fn remove_all(&mut self, cx: &mut Context<Self>) {
         self.roots.clear();
+        self.git_statuses.clear();
         self.selected = None;
         self.remember(cx);
         cx.notify();
@@ -408,6 +421,7 @@ impl FolderWorkspace {
 
     /// Reads the unfolded folders again, in the background.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.refresh_git(cx);
         let mut folders = Vec::new();
         for root in &self.roots {
             root.open_folders(&mut folders);
@@ -458,6 +472,60 @@ impl FolderWorkspace {
         .detach();
     }
 
+    fn refresh_git(&mut self, cx: &mut Context<Self>) {
+        if !AppState::global(cx).settings.git.enabled {
+            if !self.git_statuses.is_empty() {
+                self.git_statuses.clear();
+                cx.notify();
+            }
+            return;
+        }
+        if self.git_refresh_pending || self.roots.is_empty() {
+            return;
+        }
+        self.git_refresh_pending = true;
+        let roots = self.roots();
+        let git = crate::git::git(cx);
+        let scan = cx.background_spawn({
+            let roots = roots.clone();
+            let git = git.clone();
+            async move {
+                let mut badges = HashMap::new();
+                // Resolve each explicitly opened root; one may be a nested repository.
+                for folder in roots {
+                    let Ok(Some(snapshot)) = git.workspace_status(&folder) else {
+                        continue;
+                    };
+                    let (Ok(canonical), Ok(repo)) =
+                        (folder.canonicalize(), snapshot.root.canonicalize())
+                    else {
+                        continue;
+                    };
+                    if let Ok(prefix) = canonical.strip_prefix(&repo) {
+                        add_git_badges(&mut badges, &folder, prefix, &snapshot);
+                    }
+                }
+                badges
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            let statuses = scan.await;
+            this.update(cx, |this, cx| {
+                this.git_refresh_pending = false;
+                if AppState::global(cx).settings.git.enabled
+                    && crate::git::git(cx) == git
+                    && this.roots() == roots
+                    && this.git_statuses != statuses
+                {
+                    this.git_statuses = statuses;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// Unfolds the folders down to `file` and selects it; false if no top folder holds it.
     pub fn locate(&mut self, file: &Path, cx: &mut Context<Self>) -> bool {
         let Some(root) = self
@@ -489,6 +557,9 @@ impl FolderWorkspace {
         let mut rows = Vec::new();
         for root in &self.roots {
             push_rows(root, 0, true, &mut rows);
+        }
+        for row in &mut rows {
+            row.git_status = self.git_statuses.get(&row.path).copied();
         }
         rows
     }
@@ -1168,6 +1239,9 @@ impl FolderWorkspace {
         };
         let clicked = row.clone();
         let menu = self.context_menu(row, cx);
+        let status = row
+            .git_status
+            .filter(|_| AppState::global(cx).settings.git.enabled);
         let dragged = DraggedEntry {
             path: row.path.clone(),
             name: row.name.clone().into(),
@@ -1194,8 +1268,12 @@ impl FolderWorkspace {
             .child(div().w(px(INDENT)).flex_none().child(arrow))
             .child(
                 div()
+                    .when(status.is_some(), |name| name.min_w_0().flex_1().truncate())
                     .when(row.is_dir, |name| {
                         name.text_color(crate::theme::paint(crate::theme::ui().directory))
+                    })
+                    .when_some(status, |name, status| {
+                        name.text_color(git_badge_color(status))
                     })
                     .when(row.is_root, |name| name.font_weight(FontWeight::SEMIBOLD))
                     .when(row.error.is_some(), |name| {
@@ -1203,6 +1281,19 @@ impl FolderWorkspace {
                     })
                     .child(label),
             )
+            .when_some(status, |row, status| {
+                row.child(
+                    div()
+                        .debug_selector(move || {
+                            format!("folder-row-{index}-git-{}", git_badge_id(status))
+                        })
+                        .flex_none()
+                        .pr_1()
+                        .text_xs()
+                        .text_color(git_badge_color(status))
+                        .child(git_badge_label(status)),
+                )
+            })
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener({
@@ -1235,6 +1326,74 @@ impl FolderWorkspace {
             )
             .context_menu(menu)
     }
+}
+
+/// Project a repository's paths under the opened root. A deleted file is not put into the
+/// tree, but its nearest visible ancestor still carries the deleted badge.
+fn add_git_badges(
+    badges: &mut HashMap<PathBuf, FileStatus>,
+    folder: &Path,
+    prefix: &Path,
+    snapshot: &RepositoryStatus,
+) {
+    let mut record = |path: &Path, status: FileStatus| {
+        let Ok(relative) = path.strip_prefix(prefix) else {
+            return;
+        };
+        for ancestor in relative.ancestors() {
+            let path = if ancestor.as_os_str().is_empty() {
+                folder.to_owned()
+            } else {
+                folder.join(ancestor)
+            };
+            badges
+                .entry(path)
+                .and_modify(|previous| *previous = (*previous).max(status))
+                .or_insert(status);
+        }
+    };
+    for entry in &snapshot.entries {
+        record(&entry.path, entry.status());
+        if (entry.index == b'R' || entry.worktree == b'R')
+            && let Some(parent) = entry.original.as_deref().and_then(Path::parent)
+        {
+            record(parent, FileStatus::Renamed);
+        }
+    }
+}
+
+fn git_badge_id(status: FileStatus) -> &'static str {
+    match status {
+        FileStatus::Untracked => "untracked",
+        FileStatus::Added => "added",
+        FileStatus::Modified => "modified",
+        FileStatus::Renamed => "renamed",
+        FileStatus::Deleted => "deleted",
+        FileStatus::Conflict => "conflict",
+    }
+}
+
+fn git_badge_label(status: FileStatus) -> String {
+    let label = match status {
+        FileStatus::Untracked => "Untracked",
+        FileStatus::Added => "Added",
+        FileStatus::Modified => "Modified",
+        FileStatus::Renamed => "Renamed",
+        FileStatus::Deleted => "Deleted",
+        FileStatus::Conflict => "Conflict",
+    };
+    crate::i18n::get_or(&format!("git.status-{}", git_badge_id(status)), label)
+}
+
+fn git_badge_color(status: FileStatus) -> gpui_kit::Rgba {
+    use crate::theme::{editor, paint, ui};
+    paint(match status {
+        FileStatus::Untracked => ui().muted,
+        FileStatus::Added => editor().git_added,
+        FileStatus::Modified | FileStatus::Renamed => editor().git_modified,
+        FileStatus::Deleted => editor().git_deleted,
+        FileStatus::Conflict => ui().error,
+    })
 }
 
 /// Opens the system's terminal in `folder`.

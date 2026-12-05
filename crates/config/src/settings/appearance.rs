@@ -154,7 +154,7 @@ impl Default for AppearanceSettings {
     fn default() -> Self {
         Self {
             workbench: true,
-            workbench_tools: ["folders", "documents", "find", "terminal"]
+            workbench_tools: ["folders", "documents", "find", "terminal", "commits"]
                 .into_iter()
                 .map(str::to_owned)
                 .collect(),

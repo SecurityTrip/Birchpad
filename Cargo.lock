@@ -687,7 +687,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-commands"
-version = "0.9.1"
+version = "0.9.5"
 dependencies = [
  "birchpad-i18n",
  "proptest",
@@ -808,7 +808,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-git"
-version = "0.8.0"
+version = "0.9.5"
 dependencies = [
  "birchpad-core",
  "birchpad-i18n",
@@ -916,7 +916,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-plugin"
-version = "0.9.5"
+version = "0.9.1"
 dependencies = [
  "anyhow",
  "birchpad-commands",

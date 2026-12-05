@@ -296,6 +296,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     workspace("panel.document-map", "Document Map"),
     workspace("panel.plugin", "Plugin Panel"),
     workspace("panel.document-list", "Document List"),
+    workspace("panel.commits", "Commits"),
     workspace("panel.function-list", "Function List"),
     workspace("panel.clipboard-history", "Clipboard History"),
     workspace("panel.character-panel", "Character Panel"),

@@ -7,6 +7,7 @@
 //! and close each panel, with a check mark on those open. The open panels are remembered in
 //! `state.toml` and come back on the next start.
 
+mod commits;
 pub mod folder_workspace;
 // Open Containing Folder > Terminal; tests only note it (`file_commands::Shell`).
 #[cfg_attr(feature = "test-support", allow(unused_imports))]
@@ -64,10 +65,11 @@ pub enum PanelKind {
     /// Plugins > JSON Viewer's tree.
     JsonViewer,
     CsvViewer,
+    Commits,
 }
 
 impl PanelKind {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::FolderWorkspace,
         Self::Project(1),
         Self::Project(2),
@@ -80,6 +82,7 @@ impl PanelKind {
         Self::PluginPanel,
         Self::JsonViewer,
         Self::CsvViewer,
+        Self::Commits,
     ];
 
     /// The name kept in `state.toml`.
@@ -97,6 +100,7 @@ impl PanelKind {
             Self::PluginPanel => "plugin-panel",
             Self::JsonViewer => "json-viewer",
             Self::CsvViewer => "csv-viewer",
+            Self::Commits => "commits",
         }
     }
 
@@ -118,6 +122,7 @@ impl PanelKind {
             Self::PluginPanel => "Plugin Panel",
             Self::JsonViewer => "JSON Viewer",
             Self::CsvViewer => "CSV Viewer",
+            Self::Commits => "Commits",
         }
     }
 
@@ -150,6 +155,7 @@ impl PanelKind {
             Self::PluginPanel => "panel.plugin",
             Self::JsonViewer => "panel.json-viewer",
             Self::CsvViewer => "panel.csv-viewer",
+            Self::Commits => "panel.commits",
         }
     }
 
@@ -273,6 +279,9 @@ impl Workspace {
         }
         self.docks.shown[side_index(kind.side())] = Some(kind);
         self.panels_changed(cx);
+        if kind == PanelKind::Commits {
+            self.refresh_commits(cx);
+        }
     }
 
     pub fn close_panel(&mut self, kind: PanelKind, cx: &mut Context<Self>) {
@@ -292,6 +301,9 @@ impl Workspace {
     pub fn show_panel(&mut self, kind: PanelKind, cx: &mut Context<Self>) {
         if self.docks.is_open(kind) {
             self.docks.shown[side_index(kind.side())] = Some(kind);
+            if kind == PanelKind::Commits {
+                self.refresh_commits(cx);
+            }
             cx.notify();
         }
     }
@@ -344,6 +356,9 @@ impl Workspace {
             PanelKind::PluginPanel => cx.new(|cx| PluginPanel::new(workspace, window, cx)).into(),
             PanelKind::JsonViewer => cx.new(|cx| JsonViewer::new(host, window, cx)).into(),
             PanelKind::CsvViewer => cx.new(|cx| CsvViewer::new(host, cx)).into(),
+            PanelKind::Commits => cx
+                .new(|cx| commits::CommitPanel::new(workspace, window, cx))
+                .into(),
             PanelKind::Project(panel) => cx
                 .new(|cx| ProjectPanel::new(panel, workspace, window, cx))
                 .into(),
