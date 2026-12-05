@@ -52,7 +52,9 @@ pub fn is_elevation_error(error: &io::Error) -> bool {
 
 pub(crate) fn is_admin() -> bool {
     // SAFETY: this reads the current process's token and takes no inputs.
-    (unsafe { IsUserAnAdmin() }) != 0
+    #[allow(unsafe_code)]
+    let administrator = unsafe { IsUserAnAdmin() };
+    administrator != 0
 }
 
 pub(crate) fn canonical_local(path: &Path) -> Option<PathBuf> {
@@ -94,7 +96,9 @@ fn local_fixed_drive(path: &Path) -> bool {
     };
     let root = [u16::from(letter), b':' as u16, b'\\' as u16, 0];
     // SAFETY: root is a terminated UTF-16 drive root and lives through the call.
-    (unsafe { GetDriveTypeW(root.as_ptr()) }) == DRIVE_FIXED
+    #[allow(unsafe_code)]
+    let drive_type = unsafe { GetDriveTypeW(root.as_ptr()) };
+    drive_type == DRIVE_FIXED
 }
 
 fn wide(value: &OsStr) -> io::Result<Vec<u16>> {
@@ -158,6 +162,7 @@ pub(crate) fn launch_elevated(parameters: &[u16]) -> io::Result<bool> {
     };
     // SAFETY: COM is initialized on this thread. All strings and the structure remain valid
     // through the synchronous shell call. No process handle was requested.
+    #[allow(unsafe_code)]
     let result = unsafe {
         let com = CoInitializeEx(
             std::ptr::null(),

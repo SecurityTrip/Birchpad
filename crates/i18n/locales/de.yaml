@@ -599,7 +599,7 @@ file-ops:
   administrator-close-tools: "Schließen Sie entfernte Dateien und das laufende Terminal vor dem Neustart."
   administrator-wait-for-files: "Warten Sie, bis die Dateien geladen oder gespeichert sind."
   administrator-session-too-large: "Die Sitzung enthält zu viel ungespeicherten Text. Speichern Sie einige Dateien und versuchen Sie es erneut."
-  administrator-window: "(Administrator)"
+  administrator-window: "(Mit Administratorrechten)"
   open-as-administrator: "Als Administrator öffnen"
   keep-this-window: "In diesem Fenster bleiben"
   administrator-required: "Zum Bearbeiten dieser Datei sind Administratorrechte nötig"
