@@ -214,6 +214,7 @@ fn workbench_frames_docks_and_editor_without_changing_document_state(cx: &mut Te
     });
     assert!(!drawn("workbench-documents", cx));
     assert!(!drawn("workbench-dock-0", cx));
+    assert!(!drawn("workbench-tool-rail", cx));
     assert!(drawn("pane-content-0", cx));
     assert_eq!(
         crate::workspace::active_text(&workspace, cx),
@@ -227,7 +228,62 @@ fn workbench_frame_stays_out_of_the_text_only_modes(cx: &mut TestAppContext) {
     assert!(drawn("workbench-documents", cx));
     command(&workspace, "view.distraction-free", cx).unwrap();
     assert!(!drawn("workbench-documents", cx));
+    assert!(!drawn("workbench-tool-rail", cx));
     assert!(drawn("pane-content-0", cx));
     command(&workspace, "view.distraction-free", cx).unwrap();
     assert!(drawn("workbench-documents", cx));
+}
+
+#[gpui_kit::test]
+fn workbench_rail_launches_tools_without_a_folder(cx: &mut TestAppContext) {
+    use birchpad::panels::{PanelKind, Side};
+
+    let (workspace, cx) = open_workspace(cx);
+    assert!(drawn("workbench-tool-rail", cx));
+    assert!(!drawn("workbench-dock-0", cx));
+    click_on("workbench-tool-documents", MouseButton::Left, cx);
+    let shown = |cx: &mut VisualTestContext| {
+        workspace.read_with(cx, |workspace, _| workspace.docks.shown(Side::Left))
+    };
+    assert_eq!(shown(cx), Some(PanelKind::DocumentList));
+
+    // An open panel behind another tool is brought forward, not accidentally closed.
+    command(&workspace, "panel.character-panel", cx).unwrap();
+    assert_eq!(shown(cx), Some(PanelKind::CharacterPanel));
+    assert!(drawn("workbench-tool-documents", cx));
+    click_on("workbench-tool-documents", MouseButton::Left, cx);
+    assert_eq!(shown(cx), Some(PanelKind::DocumentList));
+    assert!(drawn("workbench-tool-documents", cx));
+    click_on("workbench-tool-documents", MouseButton::Left, cx);
+    assert_eq!(shown(cx), Some(PanelKind::CharacterPanel));
+}
+
+#[gpui_kit::test]
+fn workbench_rail_ignores_duplicate_and_unknown_tools(cx: &mut TestAppContext) {
+    let (_, cx) = open_workspace(cx);
+    cx.update(|_, cx| {
+        cx.global_mut::<birchpad::app_state::AppState>()
+            .settings
+            .appearance
+            .workbench_tools = ["terminal", "not-a-tool", "terminal", "find"]
+            .map(str::to_owned)
+            .to_vec();
+    });
+    assert!(drawn("workbench-tool-terminal", cx));
+    let terminal = cx.debug_bounds("workbench-tool-terminal").unwrap();
+    let find = cx.debug_bounds("workbench-tool-find").unwrap();
+    assert_eq!(terminal.left(), find.left());
+    assert!(find.top() > terminal.bottom() && find.top() - terminal.bottom() < gpui_kit::px(10.));
+    assert!(!drawn("workbench-tool-folders", cx));
+    assert!(!drawn("workbench-tool-not-a-tool", cx));
+
+    cx.update(|_, cx| {
+        cx.global_mut::<birchpad::app_state::AppState>()
+            .settings
+            .appearance
+            .workbench_tools
+            .clear();
+    });
+    assert!(!drawn("workbench-tool-terminal", cx));
+    assert!(drawn("workbench-tools-settings", cx));
 }

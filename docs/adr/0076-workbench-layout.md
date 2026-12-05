@@ -24,3 +24,15 @@ Workbench colors when that layout is on. Classic keeps GPUI's original fallback.
 
 Grouping related surfaces gives the workspace a clearer structure without adding translucent
 layers, replacing operating-system dialogs, or requiring third-party theme files to add keys.
+
+## Tool rail
+
+Workbench adds a narrow rail at the left of the work area, even with no folder open.
+It launches existing tools without giving them new placement or a second lifetime.
+Shown tools are highlighted; clicking a visible tool closes it, while clicking an open
+but obscured dock tab brings it forward. Find follows the preference for its own window.
+
+Preferences > Appearance > Workbench tool rail sets the order and pins or unpins
+tools. The rail's gear opens Appearance and remains reachable with no tools pinned.
+The setting is shared by the user's windows; each window keeps its own open tools.
+The rail uses the current theme and is absent in Classic and the text-only modes.

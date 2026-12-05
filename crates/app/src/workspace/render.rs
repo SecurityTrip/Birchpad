@@ -113,8 +113,22 @@ impl Render for Workspace {
                     .relative()
                     .flex_1()
                     .min_h(px(0.))
-                    .when(workbench, |area| area.p(px(crate::workbench::INSET)))
-                    .child(main)
+                    .when(workbench, |area| {
+                        area.flex()
+                            .gap(px(crate::workbench::GAP))
+                            .p(px(crate::workbench::INSET))
+                            .child(self.render_tool_rail(cx))
+                    })
+                    .child(if workbench {
+                        div()
+                            .h_full()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .child(main)
+                            .into_any_element()
+                    } else {
+                        main
+                    })
                     .when(self.modes.text_only(), |this| {
                         this.child(self.render_leave_button(cx))
                     })

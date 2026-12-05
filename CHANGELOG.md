@@ -14,6 +14,9 @@ version's release notes from its section here.
   Native operating-system dialogs are unchanged. The editor/preview switch has its own row,
   so it no longer covers the document title.
 
+- Workbench adds a left tool rail for the terminal, search, folders and other panels.
+  Pin, remove, and reorder tools in Preferences > Appearance.
+
 ### Fixed
 
 - The Workbench character table opens with enough space for all columns without making the

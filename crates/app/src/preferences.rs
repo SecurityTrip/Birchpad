@@ -6,6 +6,7 @@
 mod languages;
 mod plugins;
 mod servers;
+mod tool_rail;
 mod values;
 
 pub use birchpad_preferences::{
@@ -147,6 +148,7 @@ impl Preferences {
                     | Kind::LanguageServers
                     | Kind::ExplorerMenu
                     | Kind::PluginSettings
+                    | Kind::WorkbenchTools
             ) {
                 continue;
             }
@@ -337,6 +339,11 @@ impl Render for Preferences {
                     Kind::LanguageServers => language_servers
                         .take()
                         .unwrap_or_else(|| div().into_any_element()),
+                    Kind::WorkbenchTools => self.render_workbench_tools(
+                        &settings.appearance.workbench_tools,
+                        locked,
+                        cx,
+                    ),
                     Kind::PluginSettings => plugin_settings
                         .take()
                         .unwrap_or_else(|| div().into_any_element()),

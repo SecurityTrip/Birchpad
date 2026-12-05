@@ -91,6 +91,8 @@ desktops are welcome but not required.
 
 ## Workbench
 
+- [ ] With no folder open, open Terminal from the left rail and toggle it twice. In Appearance,
+      move a tool up, unpin one and restart; the order and pins persist.
 - [ ] In Default, Dark, Birch, Forest and an imported theme, switch between Workbench and
       Classic while an unsaved Markdown file is open. Text, tab selection and stored theme
       settings stay unchanged; the preview controls do not cover the document.

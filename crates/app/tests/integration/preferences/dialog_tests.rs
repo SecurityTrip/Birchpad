@@ -372,3 +372,52 @@ fn languages_get_a_server_and_lose_it(cx: &mut TestAppContext) {
     assert!(settings(cx).lsp.servers.is_empty());
     assert!(cx.debug_bounds("server-remove-0").is_none(), "no row left");
 }
+
+#[gpui_kit::test]
+fn workbench_rail_gear_opens_appearance_and_persists_pins(cx: &mut TestAppContext) {
+    let (_, cx) = open_workspace(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    std::fs::write(&path, "# mine\n").unwrap();
+    cx.update(|_, cx| cx.global_mut::<AppState>().paths.user_settings = Some(path.clone()));
+    draw(cx);
+    click_on("workbench-tools-settings", MouseButton::Left, cx);
+    assert_eq!(
+        opened().read_with(cx, |preferences, _| sections()[preferences.section]),
+        "Appearance"
+    );
+    let click = |selector, cx: &mut VisualTestContext| {
+        draw(cx);
+        click_on(selector, MouseButton::Left, cx);
+    };
+    assert_eq!(
+        settings(cx).appearance.workbench_tools,
+        ["folders", "documents", "find", "terminal"]
+    );
+    click("workbench-tool-earlier-terminal", cx);
+    assert_eq!(
+        settings(cx).appearance.workbench_tools,
+        ["folders", "documents", "terminal", "find"]
+    );
+    click("workbench-pin-documents", cx);
+    assert_eq!(
+        settings(cx).appearance.workbench_tools,
+        ["folders", "terminal", "find"]
+    );
+    click("workbench-pin-function-list", cx);
+    assert_eq!(
+        settings(cx).appearance.workbench_tools,
+        ["folders", "terminal", "find", "function-list"]
+    );
+    let file = std::fs::read_to_string(&path).unwrap();
+    let table = file.parse::<toml::Table>().unwrap();
+    assert_eq!(
+        table["appearance"]["workbench-tools"].as_array().unwrap(),
+        &["folders", "terminal", "find", "function-list"].map(|tool| Value::String(tool.into())),
+    );
+    click("workbench-tools-reset", cx);
+    assert_eq!(
+        settings(cx).appearance.workbench_tools,
+        Settings::default().appearance.workbench_tools
+    );
+}
