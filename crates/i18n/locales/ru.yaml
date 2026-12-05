@@ -1049,6 +1049,15 @@ panels:
   document-map:
     no-document: "Нет документа"
   folder-workspace:
+    open: "Открыть"
+    open-with-system: "Открыть приложением по умолчанию"
+    copy-path: "Копировать путь"
+    copy-file-name: "Копировать имя файла"
+    find-in-files: "Найти в файлах…"
+    reveal-in-file-manager: "Показать в файловом менеджере"
+    open-terminal-here: "Открыть терминал здесь"
+    remove-folder: "Убрать из рабочего пространства"
+    remove-all-folders: "Убрать все папки из рабочего пространства"
     cannot-open-a-terminal-in: "не удалось открыть терминал в {folder}: {error}"
     copy: "Копировать"
     create: "Создать"

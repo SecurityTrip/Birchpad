@@ -1050,6 +1050,15 @@ panels:
   document-map:
     no-document: "No document"
   folder-workspace:
+    open: "Open"
+    open-with-system: "Open with Default App"
+    copy-path: "Copy Path"
+    copy-file-name: "Copy File Name"
+    find-in-files: "Find in Files…"
+    reveal-in-file-manager: "Show in File Manager"
+    open-terminal-here: "Open Terminal Here"
+    remove-folder: "Remove from Workspace"
+    remove-all-folders: "Remove All Folders from Workspace"
     cannot-open-a-terminal-in: "cannot open a terminal in {folder}: {error}"
     copy: "Copy"
     create: "Create"

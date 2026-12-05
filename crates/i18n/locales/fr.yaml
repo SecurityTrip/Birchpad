@@ -269,7 +269,7 @@ command:
     back: "Précédent"
     forward: "Suivant"
   panel:
-    commits: "Commits"
+    commits: "Commits Git"
     character-panel: "Panneau des caractères"
     clipboard-history: "Historique du presse-papiers"
     document-list: "Liste des documents"
@@ -1021,7 +1021,7 @@ vim:
   insert: "Vim · Insertion"
   visual: "Vim · Visuel"
 panel:
-  commits: "Commits"
+  commits: "Commits Git"
   csv-viewer: "Visionneuse CSV"
   character-panel: "Panneau des caractères"
   clipboard-history: "Historique du presse-papiers"
@@ -1050,6 +1050,15 @@ panels:
   document-map:
     no-document: "Aucun document"
   folder-workspace:
+    open: "Ouvrir"
+    open-with-system: "Ouvrir avec l’application par défaut"
+    copy-path: "Copier le chemin"
+    copy-file-name: "Copier le nom du fichier"
+    find-in-files: "Rechercher dans les fichiers…"
+    reveal-in-file-manager: "Afficher dans le gestionnaire de fichiers"
+    open-terminal-here: "Ouvrir le terminal ici"
+    remove-folder: "Retirer de l’espace de travail"
+    remove-all-folders: "Retirer tous les dossiers de l’espace de travail"
     cannot-open-a-terminal-in: "impossible d'ouvrir un terminal dans {folder} : {error}"
     copy: "Copier"
     create: "Créer"

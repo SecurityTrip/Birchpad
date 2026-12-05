@@ -1159,65 +1159,83 @@ impl FolderWorkspace {
             menu = menu.separator();
             if !row.is_dir {
                 let (workspace, file) = (workspace.clone(), path.clone());
-                menu = menu.item(PopupMenuItem::new("Open").on_click(move |_, window, cx| {
-                    workspace
-                        .update(cx, |workspace, cx| workspace.open_path(&file, window, cx))
-                        .ok();
-                }));
+                menu = menu.item(
+                    PopupMenuItem::new(t!("panels.folder-workspace.open")).on_click(
+                        move |_, window, cx| {
+                            workspace
+                                .update(cx, |workspace, cx| workspace.open_path(&file, window, cx))
+                                .ok();
+                        },
+                    ),
+                );
                 let file = path.clone();
                 menu = menu.item(
-                    PopupMenuItem::new("Run by System")
+                    PopupMenuItem::new(t!("panels.folder-workspace.open-with-system"))
                         .on_click(move |_, _, cx| cx.open_with_system(&file)),
                 );
                 menu = menu.separator();
             }
             menu = menu
-                .item(PopupMenuItem::new("Copy Path").on_click(copy(path.display().to_string())))
-                .item(PopupMenuItem::new("Copy File Name").on_click(copy(row.name.clone())));
+                .item(
+                    PopupMenuItem::new(t!("panels.folder-workspace.copy-path"))
+                        .on_click(copy(path.display().to_string())),
+                )
+                .item(
+                    PopupMenuItem::new(t!("panels.folder-workspace.copy-file-name"))
+                        .on_click(copy(row.name.clone())),
+                );
             if row.is_dir {
                 let (workspace, searched) = (workspace.clone(), folder.clone());
-                menu = menu
-                    .separator()
-                    .item(
-                        PopupMenuItem::new("Find in Files...").on_click(move |_, window, cx| {
+                menu = menu.separator().item(
+                    PopupMenuItem::new(t!("panels.folder-workspace.find-in-files")).on_click(
+                        move |_, window, cx| {
                             workspace
                                 .update(cx, |workspace, cx| {
                                     workspace.find_in_folder(&searched, window, cx)
                                 })
                                 .ok();
-                        }),
-                    );
+                        },
+                    ),
+                );
             }
             let (shown, terminal) = (path.clone(), folder.clone());
             let revealing = this.clone();
-            menu = menu
-                .separator()
-                .item(
-                    PopupMenuItem::new("Explorer Here").on_click(move |_, window, cx| {
-                        revealing
-                            .update(cx, |this, cx| this.reveal(&shown, window, cx))
-                            .ok();
-                    }),
-                )
-                .item(
-                    PopupMenuItem::new("Terminal Here").on_click(move |_, window, cx| {
-                        if let Err(error) = open_terminal(&terminal) {
-                            report_error(&error, window, cx);
-                        }
-                    }),
-                );
+            menu =
+                menu.separator()
+                    .item(
+                        PopupMenuItem::new(t!("panels.folder-workspace.reveal-in-file-manager"))
+                            .on_click(move |_, window, cx| {
+                                revealing
+                                    .update(cx, |this, cx| this.reveal(&shown, window, cx))
+                                    .ok();
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new(t!("panels.folder-workspace.open-terminal-here"))
+                            .on_click(move |_, window, cx| {
+                                if let Err(error) = open_terminal(&terminal) {
+                                    report_error(&error, window, cx);
+                                }
+                            }),
+                    );
             if row.is_root {
                 let (this, removed) = (this.clone(), path.clone());
                 let all = this.clone();
-                menu = menu
-                    .separator()
-                    .item(PopupMenuItem::new("Remove").on_click(move |_, _, cx| {
-                        this.update(cx, |this, cx| this.remove_root(&removed, cx))
-                            .ok();
-                    }))
-                    .item(PopupMenuItem::new("Remove All").on_click(move |_, _, cx| {
-                        all.update(cx, |this, cx| this.remove_all(cx)).ok();
-                    }));
+                menu =
+                    menu.separator()
+                        .item(
+                            PopupMenuItem::new(t!("panels.folder-workspace.remove-folder"))
+                                .on_click(move |_, _, cx| {
+                                    this.update(cx, |this, cx| this.remove_root(&removed, cx))
+                                        .ok();
+                                }),
+                        )
+                        .item(
+                            PopupMenuItem::new(t!("panels.folder-workspace.remove-all-folders"))
+                                .on_click(move |_, _, cx| {
+                                    all.update(cx, |this, cx| this.remove_all(cx)).ok();
+                                }),
+                        );
             }
             menu
         }

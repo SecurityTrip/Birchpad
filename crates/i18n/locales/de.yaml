@@ -267,7 +267,7 @@ command:
     back: "Zurück"
     forward: "Vorwärts"
   panel:
-    commits: "Commits"
+    commits: "Git-Commits"
     character-panel: "Zeichentabelle"
     clipboard-history: "Zwischenablage-Verlauf"
     document-list: "Dokumentliste"
@@ -1019,7 +1019,7 @@ vim:
   insert: "Vim · Einfügemodus"
   visual: "Vim · Auswahlmodus"
 panel:
-  commits: "Commits"
+  commits: "Git-Commits"
   csv-viewer: "CSV-Viewer"
   character-panel: "Zeichentabelle"
   clipboard-history: "Zwischenablage-Verlauf"
@@ -1048,6 +1048,15 @@ panels:
   document-map:
     no-document: "Kein Dokument"
   folder-workspace:
+    open: "Öffnen"
+    open-with-system: "Mit Standard-App öffnen"
+    copy-path: "Pfad kopieren"
+    copy-file-name: "Dateinamen kopieren"
+    find-in-files: "In Dateien suchen…"
+    reveal-in-file-manager: "In Dateiverwaltung anzeigen"
+    open-terminal-here: "Terminal hier öffnen"
+    remove-folder: "Aus Arbeitsbereich entfernen"
+    remove-all-folders: "Alle Ordner aus dem Arbeitsbereich entfernen"
     cannot-open-a-terminal-in: "in {folder} kann kein Terminal geöffnet werden: {error}"
     copy: "Kopieren"
     create: "Erstellen"
@@ -1896,7 +1905,7 @@ git:
   status-renamed: "Umbenannt"
   status-deleted: "Gelöscht"
   status-conflict: "Konflikt"
-  commit-repository: "Repository"
+  commit-repository: "Git-Repository"
   commit-refresh: "Aktualisieren"
   commit-loading: "Git-Status wird gelesen…"
   commit-no-repository: "Öffnen Sie ein Git-Repository als Arbeitsbereichsordner."
