@@ -17,7 +17,7 @@
 //! files = { pattern = "x", folder = ".", replace = "y" }           # Replace in Files
 //! [[step]]
 //! window_size = [640, 480]        # resize the normal window (logical pixels)
-//! toggle_maximize = true           # maximize/restore the window
+//! maximize = true           # maximize the window on Windows
 //! report = "after-save.json"     # the tabs, their texts, the caret, Find in Files' results
 //! ```
 //!
@@ -60,7 +60,7 @@ struct Step {
     files: Option<FilesStep>,
     report: Option<PathBuf>,
     window_size: Option<[u32; 2]>,
-    toggle_maximize: bool,
+    maximize: bool,
 }
 
 /// Find in Files, or Replace in Files with `replace`.
@@ -184,7 +184,7 @@ fn perform(
     if let Some([width, height]) = step.window_size {
         window.resize(size(px(width as f32), px(height as f32)));
     }
-    if step.toggle_maximize {
+    if step.maximize {
         window.zoom_window();
     }
     if let Some(keys) = &step.keys {
@@ -270,7 +270,11 @@ fn report(workspace: &Entity<Workspace>, errors: Vec<String>, window: &Window, c
             }
         })
         .collect();
-    let size = window.window_bounds().get_bounds().size;
+    let size = if cfg!(target_os = "macos") {
+        window.viewport_size()
+    } else {
+        window.window_bounds().get_bounds().size
+    };
     Report {
         window_size: [size.width.into(), size.height.into()],
         maximized: window.is_maximized(),

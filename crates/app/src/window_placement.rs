@@ -33,15 +33,23 @@ pub(crate) fn startup_options(
             point(px(saved.x as f32), px(saved.y as f32)),
             size(px(saved.width as f32), px(saved.height as f32)),
         );
-        let intersecting = cx
-            .displays()
-            .into_iter()
-            .find(|display| display.bounds().contains(&desired.origin))
-            .or_else(|| {
-                cx.displays()
-                    .into_iter()
-                    .find(|display| display.bounds().intersects(&desired))
-            });
+        let intersecting = if cfg!(target_os = "macos") {
+            // GPUI's AppKit coordinates are screen-local, not comparable across displays.
+            primary
+                .clone()
+                .filter(|display| display.bounds().contains(&desired.origin))
+        } else {
+            let displays = cx.displays();
+            displays
+                .iter()
+                .find(|display| display.bounds().contains(&desired.origin))
+                .or_else(|| {
+                    displays
+                        .iter()
+                        .find(|display| display.bounds().intersects(&desired))
+                })
+                .cloned()
+        };
         let had_display = intersecting.is_some();
         if let Some(display) = intersecting.or(primary) {
             let area = display.visible_bounds();
@@ -121,7 +129,11 @@ impl Workspace {
         if !cfg!(windows) && maximized {
             last.maximized = true;
         } else {
-            let next = dimensions(placement.get_bounds(), maximized);
+            let bounds = placement.get_bounds();
+            // AppKit creates its window with a content rect, but reports its outer frame.
+            #[cfg(target_os = "macos")]
+            let bounds = Bounds::new(bounds.origin, window.viewport_size());
+            let next = dimensions(bounds, maximized);
             if next.width > 0 && next.height > 0 {
                 *last = next;
             }

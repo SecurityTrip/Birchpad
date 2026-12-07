@@ -749,7 +749,7 @@ fn the_main_window_reopens_maximized_on_windows() {
         [[step]]
         window_size = [720, 520]
         [[step]]
-        toggle_maximize = true
+        maximize = true
         [[step]]
         report = "before.json"
         [[step]]
