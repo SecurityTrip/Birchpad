@@ -280,3 +280,69 @@ fn the_document_list_sorts_by_a_column_and_back(cx: &mut TestAppContext) {
         Some((Column::Name, false))
     );
 }
+
+#[gpui_kit::test]
+fn dock_widths_survive_divider_drag_reopening_and_restore(cx: &mut TestAppContext) {
+    use gpui_kit::{AppContext as _, point, px};
+
+    let (workspace, cx) = open_workspace(cx);
+    let bounds = |cx: &mut VisualTestContext| cx.debug_bounds("dock-0").unwrap();
+    let drag = |cx: &mut VisualTestContext, x: gpui_kit::Pixels| {
+        let dock = bounds(cx);
+        let start = point(dock.right(), dock.center().y);
+        let end = point(dock.left() + x, start.y);
+        cx.simulate_mouse_move(start, None, Modifiers::none());
+        cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(
+            start + point(px(7.), px(0.)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+    };
+
+    run(&workspace, PanelKind::FolderWorkspace.invocation(), cx);
+    let initial = bounds(cx).size.width;
+    assert_eq!(initial, px(300.));
+    drag(cx, px(210.));
+    assert_ne!(bounds(cx).size.width, initial);
+    assert_eq!(
+        cx.update(|_, cx| AppState::global(cx).state.panels.left_width),
+        Some(210)
+    );
+
+    run(&workspace, PanelKind::DocumentMap.invocation(), cx);
+    assert_eq!(bounds(cx).size.width, px(210.));
+    run(&workspace, PanelKind::FolderWorkspace.invocation(), cx);
+    assert!(cx.debug_bounds("dock-0").is_none());
+    run(&workspace, PanelKind::FolderWorkspace.invocation(), cx);
+    assert_eq!(bounds(cx).size.width, px(210.));
+
+    // The startup path reads the widths in addition to the list of open panels.
+    cx.update(|_, cx| {
+        AppState::update_state(cx, |state, _| {
+            state.panels.open = vec![PanelKind::FolderWorkspace.id().into()];
+            state.panels.left_width = Some(245);
+            state.panels.right_width = Some(1); // malformed/old hand-edited state
+        });
+    });
+    let other = workspace.update_in(cx, |_, _, cx| {
+        gpui_kit::open_window(Default::default(), cx, |window, cx| {
+            cx.new(|cx| {
+                let mut workspace = Workspace::new(window, cx);
+                workspace.restore_panels(window, cx);
+                workspace
+            })
+        })
+        .unwrap()
+        .0
+    });
+    cx.run_until_parked();
+    other
+        .update(cx, |_, window, cx| window.draw(cx).clear(cx))
+        .unwrap();
+    let other = VisualTestContext::from_window(other, cx);
+    assert_eq!(bounds(other.into_mut()).size.width, px(245.));
+}

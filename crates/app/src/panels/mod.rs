@@ -19,9 +19,12 @@ use std::collections::HashMap;
 use anyhow::{Result, bail};
 use birchpad_commands::Invocation;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::resizable::ResizableState;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{IconName, Sizable, h_resizable, resizable_panel};
-use gpui_kit::{AnyElement, AnyView, AppContext as _, Context, Window, div, prelude::*, px};
+use gpui_kit::{
+    AnyElement, AnyView, AppContext as _, Context, Entity, Pixels, Window, div, prelude::*, px,
+};
 use serde::Deserialize;
 
 use crate::app_state::AppState;
@@ -220,6 +223,7 @@ pub struct Docks {
     /// The panel each side shows (left, right).
     shown: [Option<PanelKind>; 2],
     pub(crate) views: HashMap<PanelKind, AnyView>,
+    widths: [Option<u16>; 2],
 }
 
 fn side_index(side: Side) -> usize {
@@ -227,6 +231,14 @@ fn side_index(side: Side) -> usize {
         Side::Left => 0,
         Side::Right => 1,
     }
+}
+
+const DOCK_DEFAULT: u16 = 300;
+const DOCK_MIN: u16 = 120;
+const DOCK_MAX: u16 = 1200;
+
+fn dock_width(width: Pixels) -> u16 {
+    f32::from(width).round().clamp(0., f32::from(DOCK_MAX)) as u16
 }
 
 impl Docks {
@@ -315,7 +327,10 @@ impl Workspace {
         if !remembers_panels(cx) {
             return;
         }
-        let ids = AppState::global(cx).state.panels.open.clone();
+        let state = &AppState::global(cx).state.panels;
+        self.docks.widths = [state.left_width, state.right_width]
+            .map(|width| width.filter(|width| (DOCK_MIN..=DOCK_MAX).contains(width)));
+        let ids = state.open.clone();
         for kind in ids.iter().filter_map(|id| PanelKind::from_id(id)) {
             self.open_panel(kind, window, cx);
         }
@@ -351,24 +366,67 @@ impl Workspace {
     }
 
     /// The documents and search results, with the docks on either side.
-    pub fn render_with_docks(&self, center: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+    pub fn render_with_docks(
+        &self,
+        center: AnyElement,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let left = self.render_dock(Side::Left, cx);
         let right = self.render_dock(Side::Right, cx);
-        if left.is_none() && right.is_none() {
+        let shown = [left.is_some(), right.is_some()];
+        if shown == [false, false] {
             return center;
         }
-        // One group per layout, so that each keeps its own sizes.
-        let id = format!("docks-{}-{}", left.is_some(), right.is_some());
-        let dock = |element: AnyElement| {
+        // Leave a usable editor on small screens, without replacing the saved widths.
+        let fraction = if shown == [true, true] { 0.4 } else { 0.7 };
+        let maximum = dock_width(window.viewport_size().width * fraction).max(1);
+        let minimum = DOCK_MIN.min(maximum);
+        let preferred = self.docks.widths.map(|width| width.unwrap_or(DOCK_DEFAULT));
+        let fitted = preferred.map(|width| width.min(maximum));
+        // On a very narrow window, discard the splitter's compressed measurement when
+        // there is room again, so the owner's preferred width is used as the basis.
+        let constrained =
+            [0, 1].map(|i| (shown[i] && fitted[i] != preferred[i]).then_some(fitted[i]));
+        let id = format!("docks-{shown:?}-{constrained:?}");
+        let dock = |element: AnyElement, i: usize| {
             resizable_panel()
-                .size(px(300.))
-                .size_range(px(120.)..px(1200.))
+                .size(px(f32::from(fitted[i])))
+                .fixed()
+                .size_range(px(f32::from(minimum))..px(f32::from(maximum)))
                 .child(element)
         };
         h_resizable(id)
-            .when_some(left, |group, left| group.child(dock(left)))
+            .when_some(left, |group, left| group.child(dock(left, 0)))
             .child(resizable_panel().child(center))
-            .when_some(right, |group, right| group.child(dock(right)))
+            .when_some(right, |group, right| group.child(dock(right, 1)))
+            .on_resize(
+                cx.listener(move |this, state: &Entity<ResizableState>, _, cx| {
+                    let sizes = state.read(cx).sizes();
+                    let indices = [
+                        shown[0].then_some(0),
+                        shown[1].then_some(sizes.len().saturating_sub(1)),
+                    ];
+                    let mut widths = this.docks.widths;
+                    for (i, index) in indices.into_iter().enumerate() {
+                        if let Some(size) = index.and_then(|index| sizes.get(index)).copied() {
+                            let width = dock_width(size);
+                            if width != fitted[i] && (DOCK_MIN..=DOCK_MAX).contains(&width) {
+                                widths[i] = Some(width);
+                            }
+                        }
+                    }
+                    if widths != this.docks.widths {
+                        this.docks.widths = widths;
+                        if remembers_panels(cx) {
+                            AppState::update_state(cx, |state, _| {
+                                [state.panels.left_width, state.panels.right_width] = widths;
+                            });
+                        }
+                        cx.notify();
+                    }
+                }),
+            )
             .into_any_element()
     }
 
@@ -409,6 +467,7 @@ impl Workspace {
         Some(
             div()
                 .id(("dock", side_index(side)))
+                .debug_selector(move || format!("dock-{}", side_index(side)))
                 .size_full()
                 .flex()
                 .flex_col()

@@ -105,7 +105,7 @@ impl Render for Workspace {
                 } else if self.modes.post_it {
                     center
                 } else {
-                    self.render_with_docks(center, cx)
+                    self.render_with_docks(center, window, cx)
                 };
                 div()
                     .relative()

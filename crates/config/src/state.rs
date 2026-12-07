@@ -115,6 +115,11 @@ pub struct PanelsState {
     pub folders: Vec<PathBuf>,
     /// The workspace file of each project panel, by its number ("1" to "3").
     pub projects: std::collections::BTreeMap<String, PathBuf>,
+    /// The left and right dock widths last chosen by dragging a divider (logical pixels).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_width: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub right_width: Option<u16>,
 }
 
 /// What the Find in Files tab remembers between runs.
