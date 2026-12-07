@@ -22,6 +22,7 @@ version's release notes from its section here.
 - The Document Map preview follows the pointer without hiding between hovered lines. It opens
   after a 50 ms delay on entry.
 - Dragging a tab onto its right-hand neighbor now moves it one position forward.
+- XML Schema validation handles malformed Unicode date and time values without panicking.
 
 ### Security
 
