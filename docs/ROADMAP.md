@@ -1238,6 +1238,7 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
 - [x] Remember the side dock widths and keep them stable on window resize.
 - [x] Reopen expanded branches in Folder as Workspace.
 - [x] Make Document Map scrolling and dragging predictable.
+- [x] Reorder tabs in both directions by dropping onto an adjacent tab.
 - [x] Release 0.9.2: update the workspace version, changelog and roadmap.
       The maintainer reviews the draft's artifacts before publishing. See
       [ADR 0079](adr/0079-persistent-window-and-panel-layout.md).
