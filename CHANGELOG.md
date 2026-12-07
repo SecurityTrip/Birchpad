@@ -23,6 +23,10 @@ version's release notes from its section here.
   after a 50 ms delay on entry.
 - Dragging a tab onto its right-hand neighbor now moves it one position forward.
 
+### Security
+
+- Updated serde_json to 1.0.157 to include upstream security fixes.
+
 ## [0.9.1] - 2026-12-05
 
 ### Added
