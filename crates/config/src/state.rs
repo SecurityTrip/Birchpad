@@ -113,6 +113,9 @@ pub struct PanelsState {
     pub open: Vec<String>,
     /// The top folders of Folder as Workspace.
     pub folders: Vec<PathBuf>,
+    /// The unfolded directories visible under each root of Folder as Workspace.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub expanded_folders: std::collections::BTreeMap<PathBuf, Vec<PathBuf>>,
     /// The workspace file of each project panel, by its number ("1" to "3").
     pub projects: std::collections::BTreeMap<String, PathBuf>,
     /// The left and right dock widths last chosen by dragging a divider (logical pixels).

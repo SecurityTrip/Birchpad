@@ -139,3 +139,23 @@ fn old_state_still_loads_and_main_window_placement_round_trips() {
     state.save(&path).unwrap();
     assert_eq!(UserState::load(&path), state);
 }
+
+#[test]
+fn folder_expansion_state_round_trips_and_old_state_stays_readable() {
+    let old = UserState::parse("[panels]\nfolders = ['/work dir']\n").unwrap();
+    assert_eq!(old.panels.folders, [Path::new("/work dir")]);
+    assert!(old.panels.expanded_folders.is_empty());
+
+    let mut state = old;
+    let root = PathBuf::from(r"C:\work dir\Проект");
+    state.panels.folders.push(root.clone());
+    state
+        .panels
+        .expanded_folders
+        .insert(root.clone(), vec![root.clone(), root.join("src")]);
+
+    let data = tempfile::tempdir().unwrap();
+    let path = data.path().join("state.toml");
+    state.save(&path).unwrap();
+    assert_eq!(UserState::load(&path), state);
+}

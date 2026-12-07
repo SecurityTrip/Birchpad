@@ -10,6 +10,7 @@ version's release notes from its section here.
 
 - The main window restores its size and maximized state when reopened. ([#97](https://github.com/SecurityTrip/Birchpad/issues/97)).
 - Side docks remember the last width set with the divider and stay stable during window resizing.
+- Folder as Workspace restores expanded branches without reopening folded folders.
 
 ## [0.9.1] - 2026-12-05
 

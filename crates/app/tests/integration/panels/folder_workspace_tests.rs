@@ -1,7 +1,7 @@
 use std::fs;
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui_kit::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext};
 
 use crate::workspace::{open_workspace, secondary, tab_names};
 use birchpad::app_state::AppState;
@@ -304,6 +304,70 @@ fn top_folders_are_remembered_added_once_and_removed(cx: &mut TestAppContext) {
     panel.update(cx, |panel, cx| panel.remove_all(cx));
     assert!(remembered(cx).is_empty());
     assert!(rows(&panel, cx).is_empty());
+}
+
+#[gpui_kit::test]
+fn the_visible_expanded_tree_survives_a_restart(cx: &mut TestAppContext) {
+    let dir = tree(&[
+        "open/deep/inside.txt",
+        "closed/hidden/hidden.txt",
+        "gone/removed.txt",
+        "untouched/other.txt",
+    ]);
+    let data = tempfile::tempdir().unwrap();
+    let paths = birchpad_config::ConfigPaths {
+        user_data: Some(data.path().to_owned()),
+        ..Default::default()
+    };
+    let (workspace, first) = open_workspace(cx);
+    first.update(|_, cx| cx.global_mut::<AppState>().paths = paths.clone());
+    add(&workspace, dir.path(), first);
+    let tree = panel(&workspace, first);
+    tree.update(first, |tree, cx| {
+        for branch in ["open", "open/deep", "closed", "closed/hidden", "gone"] {
+            tree.expand(&dir.path().join(branch), cx);
+        }
+        tree.collapse(&dir.path().join("closed"), cx);
+    });
+
+    // A folder deleted while the application was not running must not be resurrected.
+    fs::remove_dir_all(dir.path().join("gone")).unwrap();
+
+    let (window, workspace) = cx.update(|cx| {
+        cx.set_global(AppState::new(
+            birchpad_config::resolve(birchpad_config::Sources::default()),
+            paths,
+        ));
+        gpui_kit::open_window(Default::default(), cx, |window, cx| {
+            cx.new(|cx| {
+                let mut workspace = Workspace::new(window, cx);
+                workspace.restore_panels(window, cx);
+                workspace
+            })
+        })
+        .unwrap()
+    });
+    let restarted = VisualTestContext::from_window(window, cx).into_mut();
+    restarted.run_until_parked();
+
+    let restored = panel(&workspace, restarted);
+    assert_eq!(
+        rows(&restored, restarted),
+        [
+            format!("-{}", root_name(&dir)),
+            "  +closed".into(),
+            "  -open".into(),
+            "    -deep".into(),
+            "       inside.txt".into(),
+            "  +untouched".into(),
+        ]
+    );
+
+    // Removing a root clears its persisted expansion flags too.
+    restored.update(restarted, |tree, cx| tree.remove_root(dir.path(), cx));
+    let state = birchpad_config::UserState::load(&data.path().join("state.toml"));
+    assert!(state.panels.folders.is_empty());
+    assert!(state.panels.expanded_folders.is_empty());
 }
 
 #[gpui_kit::test]

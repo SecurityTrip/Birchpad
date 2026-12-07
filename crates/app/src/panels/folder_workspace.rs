@@ -1,11 +1,11 @@
 //! Folder as Workspace, as Notepad++'s: folders shown as trees, from which files open.
 //!
 //! Folders come from File > Open Folder as Workspace..., from folders dropped on the window or
-//! named on the command line, and are remembered in `state.toml`. A folder's contents are read
-//! when it is first unfolded, folders before files, each in name order without regard to
-//! case, and read again every two seconds while it is unfolded, so files that appear, go or
-//! are renamed show. A double-click or Enter opens a file; a click on a folder folds or unfolds
-//! it. The right-click menu copies paths and names, searches the folder with Find in Files,
+//! named on the command line, and are remembered with their expanded branches in `state.toml`.
+//! A folder's contents are read when it is first unfolded, folders before files, each in name
+//! order without regard to case, and read again every two seconds while it is unfolded, so
+//! changes on disk show in the tree. A double-click or Enter opens a file; a click on a folder
+//! folds or unfolds it. The right-click menu copies paths and names, searches with Find in Files,
 //! shows it in the system's file manager, opens a terminal there, or removes a top folder from
 //! the workspace.
 //!
@@ -18,6 +18,7 @@
 //! unless they have unsaved changes. Top folders are renamed but not moved, duplicated or
 //! deleted from here.
 
+use std::collections::HashSet;
 use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -115,6 +116,24 @@ impl Node {
             |name| name.to_string_lossy().into_owned(),
         );
         Self::new(path, name, true)
+    }
+
+    fn unfold(&mut self, follow_links: bool) {
+        self.expanded = true;
+        if self.children.is_none() {
+            self.set_listing(list_folder_with(&self.path, follow_links));
+        }
+    }
+
+    /// Restore only directories reached by a fresh listing of already-expanded ancestors.
+    fn restore_expanded(&mut self, expanded: &HashSet<&Path>, follow_links: bool) {
+        let mut pending = vec![self];
+        while let Some(node) = pending.pop() {
+            if node.is_dir && expanded.contains(node.path.as_path()) {
+                node.unfold(follow_links);
+                pending.extend(node.children.iter_mut().flatten());
+            }
+        }
     }
 
     /// Takes a new listing, keeping what is known of the folders that are still there.
@@ -293,13 +312,21 @@ impl Focusable for FolderWorkspace {
 
 impl FolderWorkspace {
     pub fn new(workspace: WeakEntity<Workspace>, _: &mut Window, cx: &mut Context<Self>) -> Self {
-        let roots: Vec<Node> = AppState::global(cx)
-            .state
-            .panels
+        let app = AppState::global(cx);
+        let panels = &app.state.panels;
+        let follow = app.settings.misc.follow_symlinks;
+        let roots = panels
             .folders
             .iter()
             .cloned()
-            .map(Node::root)
+            .map(|path| {
+                let mut root = Node::root(path);
+                if let Some(paths) = panels.expanded_folders.get(&root.path) {
+                    let expanded = paths.iter().map(PathBuf::as_path).collect();
+                    root.restore_expanded(&expanded, follow);
+                }
+                root
+            })
             .collect();
         let poll = cx.spawn(async move |this, cx| {
             loop {
@@ -327,7 +354,22 @@ impl FolderWorkspace {
 
     fn remember(&self, cx: &mut Context<Self>) {
         let folders = self.roots();
-        AppState::update_state(cx, |state, _| state.panels.folders = folders);
+        let expanded = self
+            .roots
+            .iter()
+            .filter_map(|root| {
+                let mut folders = Vec::new();
+                root.open_folders(&mut folders);
+                (!folders.is_empty()).then(|| (root.path.clone(), folders))
+            })
+            .collect();
+        let panels = &AppState::global(cx).state.panels;
+        if panels.folders != folders || panels.expanded_folders != expanded {
+            AppState::update_state(cx, |state, _| {
+                state.panels.folders = folders;
+                state.panels.expanded_folders = expanded;
+            });
+        }
     }
 
     /// Adds `folder` to the workspace, unfolded and selected; a folder already there is only
@@ -336,7 +378,6 @@ impl FolderWorkspace {
         let folder = std::path::absolute(&folder).unwrap_or(folder);
         if !self.roots.iter().any(|root| root.path == folder) {
             self.roots.push(Node::root(folder.clone()));
-            self.remember(cx);
         }
         self.selected = Some(folder.clone());
         self.expand(&folder, cx);
@@ -366,25 +407,27 @@ impl FolderWorkspace {
         self.roots.iter_mut().find_map(|root| root.find_mut(path))
     }
 
+    fn unfold(&mut self, path: &Path, follow_links: bool) -> bool {
+        let Some(node) = self.node_mut(path).filter(|node| node.is_dir) else {
+            return false;
+        };
+        node.unfold(follow_links);
+        true
+    }
+
     /// Unfolds the folder at `path`, reading it first if it has not been read.
     pub fn expand(&mut self, path: &Path, cx: &mut Context<Self>) {
         let follow = AppState::global(cx).settings.misc.follow_symlinks;
-        let Some(node) = self.node_mut(path) else {
-            return;
-        };
-        if !node.is_dir {
-            return;
+        if self.unfold(path, follow) {
+            self.remember(cx);
+            cx.notify();
         }
-        node.expanded = true;
-        if node.children.is_none() {
-            node.set_listing(list_folder_with(path, follow));
-        }
-        cx.notify();
     }
 
     pub fn collapse(&mut self, path: &Path, cx: &mut Context<Self>) {
         if let Some(node) = self.node_mut(path) {
             node.expanded = false;
+            self.remember(cx);
             cx.notify();
         }
     }
@@ -403,6 +446,7 @@ impl FolderWorkspace {
         for root in &mut self.roots {
             root.set_expanded_all(expanded);
         }
+        self.remember(cx);
         cx.notify();
     }
 
@@ -468,14 +512,16 @@ impl FolderWorkspace {
         else {
             return false;
         };
+        let follow = AppState::global(cx).settings.misc.follow_symlinks;
         let mut folder = root.clone();
-        self.expand(&folder, cx);
+        self.unfold(&folder, follow);
         let relative = file.strip_prefix(&root).unwrap_or(file).to_owned();
         let parts: Vec<_> = relative.components().collect();
         for part in parts.iter().take(parts.len().saturating_sub(1)) {
             folder.push(part);
-            self.expand(&folder, cx);
+            self.unfold(&folder, follow);
         }
+        self.remember(cx);
         self.selected = Some(file.to_owned());
         if let Some(index) = self.rows().iter().position(|row| row.path == file) {
             self.scroll.scroll_to_item(index, ScrollStrategy::Center);
@@ -740,6 +786,7 @@ impl FolderWorkspace {
         })?;
         let folder = path.parent().map(Path::to_owned).unwrap_or_default();
         self.reread(&folder, cx);
+        self.remember(cx);
         if self
             .selected
             .as_deref()
@@ -769,7 +816,6 @@ impl FolderWorkspace {
     fn moved(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
         if let Some(root) = self.roots.iter_mut().find(|root| root.path == from) {
             root.relocate(from, to);
-            self.remember(cx);
         } else {
             let node = self.roots.iter_mut().find_map(|root| root.take(from));
             if let Some(mut node) = node
@@ -785,6 +831,7 @@ impl FolderWorkspace {
                 self.reread(folder, cx);
             }
         }
+        self.remember(cx);
         if let Some(selected) = self
             .selected
             .as_deref()
