@@ -20,7 +20,7 @@ version's release notes from its section here.
 - Folder as Workspace restores expanded branches without reopening folded folders.
 - Dragging the Document Map no longer jumps or drifts when the map itself scrolls.
 - The Document Map preview follows the pointer without hiding between hovered lines. It opens
-  after a 100 ms delay on entry.
+  after a 50 ms delay on entry.
 - Dragging a tab onto its right-hand neighbor now moves it one position forward.
 
 ## [0.9.1] - 2026-12-05

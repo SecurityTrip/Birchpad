@@ -299,9 +299,9 @@ fn the_map_preview_follows_motion_without_restarting_its_delay(cx: &mut TestAppC
     };
 
     move_to(20, cx);
-    cx.executor().advance_clock(Duration::from_millis(60));
+    cx.executor().advance_clock(Duration::from_millis(30));
     move_to(60, cx);
-    cx.executor().advance_clock(Duration::from_millis(39));
+    cx.executor().advance_clock(Duration::from_millis(19));
     cx.run_until_parked();
     assert!(cx.debug_bounds("document-map-preview").is_none());
     cx.executor().advance_clock(Duration::from_millis(2));
