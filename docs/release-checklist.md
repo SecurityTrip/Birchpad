@@ -95,6 +95,12 @@ desktops are welcome but not required.
 
 ## Workbench
 
+- [ ] In a large Git worktree with an expanded subtree, create and delete files outside Birchpad
+      and replace a directory with a file. After a refresh, unrelated subtrees stay expanded,
+      the tree and Git badges match disk, and the editor still accepts input while polling.
+- [ ] Open Function List and Document Map with two editor panes and a long CRLF document.
+      Switch panes, drag the map while it scrolls, and hover across several rows without
+      stopping. Search, bookmark and diagnostic markers jump to the right pane and location.
 - [ ] Stage one change, edit the same file again, and roll back just the unstaged file or a
       changed editor fragment. Verify the index is untouched, cancellation works for a whole
       file, and Undo works for the editor action.
