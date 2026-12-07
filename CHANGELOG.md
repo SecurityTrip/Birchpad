@@ -26,7 +26,8 @@ version's release notes from its section here.
 
 ### Fixed
 
-- Localized all Folder as Workspace context menu actions.
+- Localized all Folder as Workspace context menu actions. Input context menus and toolkit dialog
+  buttons now follow the selected interface language.
 
 - The Workbench character table opens with enough space for all columns without making the
   navigation dock wider.

@@ -11,6 +11,9 @@
 #[macro_use]
 extern crate birchpad_i18n;
 
+// Additional translations for the toolkit widgets used by Birchpad.
+rust_i18n::i18n!("toolkit-locales");
+
 #[cfg(windows)]
 #[doc(hidden)]
 pub mod admin_file;

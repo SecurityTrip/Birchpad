@@ -648,6 +648,7 @@ dependencies = [
  "notify 9.0.0",
  "objc2-app-kit 0.3.2",
  "raw-window-handle",
+ "rust-i18n",
  "semver",
  "serde",
  "serde_json",
