@@ -130,3 +130,107 @@ fn scrolling_to_a_line_stays_inside_the_document(cx: &mut TestAppContext) {
     });
     assert!(shown.contains(&299), "the last line: {shown:?}");
 }
+
+#[gpui_kit::test]
+fn grabbing_the_map_frame_preserves_the_grab_offset(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    open_lines(&workspace, 150, cx);
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace.toggle_panel(PanelKind::DocumentMap, window, cx);
+        workspace
+            .active_view(cx)
+            .unwrap()
+            .update(cx, |view, cx| view.scroll_to_line(60, cx));
+    });
+    cx.run_until_parked();
+    let map = cx.debug_bounds("document-map").expect("drawn");
+    let at = point(map.center().x, map.top() + px(LINE_HEIGHT * 62.5));
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(first_visible(&workspace, cx), 60, "no jump on grabbing");
+
+    let one_row = point(at.x, at.y + px(LINE_HEIGHT));
+    cx.simulate_mouse_move(one_row, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(first_visible(&workspace, cx), 61, "one map row");
+
+    // A drag continues outside the panel, even if the pointer moves over the editor.
+    let outside = point(map.left() - px(2.), at.y + px(LINE_HEIGHT * 2.));
+    cx.simulate_mouse_move(outside, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(first_visible(&workspace, cx), 62, "one more row outside");
+    cx.simulate_mouse_up(outside, MouseButton::Left, Modifiers::none());
+
+    // A motion reported with a button held, but no new map press, must not resume the old drag.
+    cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        first_visible(&workspace, cx),
+        62,
+        "outside release ends the drag"
+    );
+}
+
+#[gpui_kit::test]
+fn dragging_a_long_map_does_not_scroll_again_at_the_same_position(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    open_lines(&workspace, 5000, cx);
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace.toggle_panel(PanelKind::DocumentMap, window, cx);
+        workspace
+            .active_view(cx)
+            .unwrap()
+            .update(cx, |view, cx| view.scroll_to_line(2500, cx));
+    });
+    cx.run_until_parked();
+    let panel = workspace.read_with(cx, |workspace, _| {
+        workspace
+            .docks
+            .view(PanelKind::DocumentMap)
+            .unwrap()
+            .clone()
+            .downcast::<DocumentMap>()
+            .unwrap()
+    });
+    let (map, first) = panel.read_with(cx, |map, _| map.drawn.unwrap());
+    let start = first_visible(&workspace, cx);
+    let at = point(
+        map.center().x,
+        map.top() + px(LINE_HEIGHT * ((start - first) as f32 + 3.5)),
+    );
+    let lower = point(at.x, at.y + px(LINE_HEIGHT * 4.));
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(lower, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    let scroll = first_visible(&workspace, cx);
+    assert!(scroll > start);
+    assert_ne!(panel.read_with(cx, |map, _| map.drawn.unwrap().1), first);
+
+    for _ in 0..3 {
+        cx.simulate_mouse_move(lower, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(first_visible(&workspace, cx), scroll, "no feedback drift");
+    }
+
+    cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(first_visible(&workspace, cx), start, "return to grab point");
+
+    let past_bottom = point(at.x, map.bottom() + px(1.));
+    cx.simulate_mouse_move(past_bottom, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    let visible = workspace.read_with(cx, |workspace, cx| {
+        workspace
+            .active_view(cx)
+            .unwrap()
+            .read(cx)
+            .visible_lines()
+            .unwrap()
+    });
+    assert!(visible.contains(&4999), "{visible:?}");
+    let past_top = point(at.x, map.top() - px(1.));
+    cx.simulate_mouse_move(past_top, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(first_visible(&workspace, cx), 0);
+    cx.simulate_mouse_up(past_top, MouseButton::Left, Modifiers::none());
+}

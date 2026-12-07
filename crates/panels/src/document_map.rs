@@ -4,8 +4,8 @@
 //! Each line is a strip three pixels high in which every run of characters is a bar in its
 //! syntax color, a pixel and a half per column; whitespace is left blank. A map longer than
 //! the panel scrolls along with the view, so that the frame keeps the same share of the way
-//! down. A click or a drag on the map scrolls the view to center that place; the mouse wheel
-//! scrolls the view.
+//! down. A click outside the frame centers that place; dragging holds the original point of
+//! the frame under the pointer. The mouse wheel scrolls the view.
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -14,9 +14,9 @@ use birchpad_core::Rope;
 use birchpad_core::motion::{line_count, line_range};
 use birchpad_view::cells_at;
 use gpui_kit::{
-    App, Bounds, Context, Entity, FocusHandle, Focusable, Hsla, MouseButton, MouseDownEvent,
-    MouseMoveEvent, Pixels, ScrollEvent, Window, canvas, div, fill, point, prelude::*, px, rgb,
-    size,
+    App, Bounds, Context, DispatchPhase, Entity, EntityId, FocusHandle, Focusable, Hsla,
+    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, ScrollEvent, Window, canvas, div, fill,
+    point, prelude::*, px, rgb, size,
 };
 
 use crate::FollowView;
@@ -91,7 +91,26 @@ struct MapPaint {
     first: usize,
     lines: Vec<Vec<(Range<usize>, u32)>>,
     /// The view's lines, as rows of the map from `first`.
-    frame: Range<f32>,
+    frame: Range<usize>,
+    visible: Range<usize>,
+    total: usize,
+}
+
+struct MapDrag {
+    view: EntityId,
+    /// The viewport and map keep moving during the drag. Resolve each pointer position relative
+    /// to the same grab point so moving the map never moves the target of an ongoing gesture.
+    origin_y: Pixels,
+    origin_line: usize,
+    lines_per_pixel: f64,
+    last_line: usize,
+}
+
+impl MapDrag {
+    fn line_at(&self, y: Pixels) -> usize {
+        let delta = f64::from(f32::from(y - self.origin_y));
+        (self.origin_line as f64 + delta * self.lines_per_pixel).round() as usize
+    }
 }
 
 pub struct DocumentMap {
@@ -99,7 +118,8 @@ pub struct DocumentMap {
     follow: FollowView,
     /// Where the map was drawn, and the first line it showed.
     pub drawn: Option<(Bounds<Pixels>, usize)>,
-    dragging: bool,
+    drag: Option<MapDrag>,
+    rendered: Option<(EntityId, Range<usize>, usize)>,
     focus_handle: FocusHandle,
 }
 
@@ -115,7 +135,8 @@ impl DocumentMap {
             host,
             follow: FollowView::default(),
             drawn: None,
-            dragging: false,
+            drag: None,
+            rendered: None,
             focus_handle: cx.focus_handle(),
         }
     }
@@ -173,22 +194,87 @@ impl DocumentMap {
         MapPaint {
             first,
             lines,
-            frame: visible.start.saturating_sub(first) as f32
-                ..visible.end.saturating_sub(first) as f32,
+            frame: visible.start.saturating_sub(first)..visible.end.saturating_sub(first),
+            visible,
+            total,
         }
     }
 
-    /// Scrolls the view so that the line under `y` (window coordinates) is in its middle.
-    pub fn scroll_to(&mut self, y: Pixels, cx: &mut Context<Self>) {
-        let (Some((bounds, first)), Some(view)) = (self.drawn, self.active_view(cx)) else {
+    fn begin_drag(&mut self, y: Pixels, cx: &mut Context<Self>) {
+        self.drag = None;
+        let (Some((bounds, first)), Some((painted, visible, total)), Some(view)) =
+            (self.drawn, &self.rendered, self.active_view(cx))
+        else {
             return;
         };
+        if *painted != view.entity_id() {
+            return;
+        }
         let row = (f32::from(y - bounds.top()) / LINE_HEIGHT).max(0.) as usize;
-        let line = first + row;
-        view.update(cx, |view, cx| {
-            let shown = view.visible_lines().map_or(1, |lines| lines.len());
-            view.scroll_to_line(line.saturating_sub(shown / 2), cx);
+        let line = first.saturating_add(row);
+        let shown = visible.len().min(*total);
+        let origin_line = if visible.contains(&line) {
+            // Grabbing the frame must not recenter the editor on mouse-down.
+            visible.start
+        } else {
+            let target = line.saturating_sub(shown / 2).min(total.saturating_sub(1));
+            view.update(cx, |view, cx| view.scroll_to_line(target, cx));
+            target
+        };
+
+        // For long documents the map scrolls too, compressing frame travel. Use the inverse
+        // of that scale rather than looking up a different map row on every move.
+        let map_lines = (f32::from(bounds.size.height) / LINE_HEIGHT)
+            .floor()
+            .max(1.) as usize;
+        let travel = (*total).min(map_lines).saturating_sub(shown);
+        let row_height = f64::from(LINE_HEIGHT);
+        let lines_per_pixel = if travel > 0 {
+            total.saturating_sub(shown) as f64 / (travel as f64 * row_height)
+        } else {
+            1. / row_height
+        };
+        self.drag = Some(MapDrag {
+            view: view.entity_id(),
+            origin_y: y,
+            origin_line,
+            lines_per_pixel,
+            last_line: origin_line,
         });
+    }
+
+    fn move_drag(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
+        let Some(mut drag) = self.drag.take() else {
+            return false;
+        };
+        if event.pressed_button != Some(MouseButton::Left) {
+            return false;
+        }
+        let Some(view) = self
+            .active_view(cx)
+            .filter(|view| view.entity_id() == drag.view)
+        else {
+            return false;
+        };
+        if let Some((bounds, _)) = self.drawn {
+            let total = line_count(view.read(cx).buffer.read(cx).doc().text());
+            let last = total.saturating_sub(1);
+            let y = event.position.y;
+            let target = if y < bounds.top() {
+                0
+            } else if y >= bounds.bottom() {
+                last
+            } else {
+                drag.line_at(y).min(last)
+            };
+            // Multiple motion events may point to the same line. Don't redraw on each of them.
+            if target != drag.last_line {
+                view.update(cx, |view, cx| view.scroll_to_line(target, cx));
+                drag.last_line = target;
+            }
+        }
+        self.drag = Some(drag);
+        true
     }
 }
 
@@ -197,6 +283,9 @@ impl Render for DocumentMap {
         let view = self.active_view(cx);
         self.follow.follow(view.as_ref(), cx);
         let Some(view) = view else {
+            self.drag = None;
+            self.drawn = None;
+            self.rendered = None;
             return div()
                 .p_2()
                 .text_color(theme::paint(theme::ui().muted))
@@ -205,6 +294,7 @@ impl Render for DocumentMap {
         };
         let this = cx.entity().downgrade();
         let painted = view.clone();
+        let drag_target = this.clone();
         div()
             .id("document-map")
             .debug_selector(|| "document-map".into())
@@ -215,20 +305,16 @@ impl Render for DocumentMap {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                    this.dragging = true;
-                    this.scroll_to(event.position.y, cx);
+                    this.begin_drag(event.position.y, cx);
                 }),
             )
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                if this.dragging && event.pressed_button == Some(MouseButton::Left) {
-                    this.scroll_to(event.position.y, cx);
-                } else {
-                    this.dragging = false;
-                }
-            }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| this.dragging = false),
+                cx.listener(|this, _, _, _| this.drag = None),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.drag = None),
             )
             .on_scroll(cx.listener(move |_, event: &ScrollEvent, window, cx| {
                 let line_height = window.line_height();
@@ -240,11 +326,28 @@ impl Render for DocumentMap {
                     move |bounds, _, cx| {
                         let data =
                             Self::paint_data(&painted, bounds.size.height, bounds.size.width, cx);
-                        this.update(cx, |this, _| this.drawn = Some((bounds, data.first)))
-                            .ok();
+                        this.update(cx, |this, _| {
+                            this.drawn = Some((bounds, data.first));
+                            this.rendered =
+                                Some((painted.entity_id(), data.visible.clone(), data.total));
+                        })
+                        .ok();
                         data
                     },
-                    |bounds, data, window, _| {
+                    move |bounds, data, window, _| {
+                        // A drag started on the map continues if the pointer leaves the panel.
+                        window.on_mouse_event({
+                            let target = drag_target.clone();
+                            move |event: &MouseMoveEvent, phase, _, cx| {
+                                if phase == DispatchPhase::Capture
+                                    && target
+                                        .update(cx, |this, cx| this.move_drag(event, cx))
+                                        .unwrap_or(false)
+                                {
+                                    cx.stop_propagation();
+                                }
+                            }
+                        });
                         for (row, bars) in data.lines.iter().enumerate() {
                             let y = bounds.top() + px(row as f32 * LINE_HEIGHT);
                             for (columns, color) in bars {
@@ -257,8 +360,8 @@ impl Render for DocumentMap {
                                 ));
                             }
                         }
-                        let top = bounds.top() + px(data.frame.start * LINE_HEIGHT);
-                        let height = px((data.frame.end - data.frame.start).max(1.) * LINE_HEIGHT);
+                        let top = bounds.top() + px(data.frame.start as f32 * LINE_HEIGHT);
+                        let height = px(data.frame.len().max(1) as f32 * LINE_HEIGHT);
                         let frame =
                             Bounds::new(point(bounds.left(), top), size(bounds.size.width, height));
                         window.paint_quad(
