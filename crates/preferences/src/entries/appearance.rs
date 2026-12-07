@@ -126,4 +126,10 @@ pub(super) const ENTRIES: &[Entry] = &[
         "Show the status bar",
         Kind::Bool,
     ),
+    entry(
+        "Appearance",
+        "appearance.document-map-width",
+        "Document Map width (px)",
+        Kind::Number { min: 64, max: 240 },
+    ),
 ];

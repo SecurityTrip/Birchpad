@@ -1232,6 +1232,19 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
 - [x] Release 0.9.1: the workspace version, changelog and roadmap updated.
       The maintainer checks the draft's artifacts before publishing.
 
+### Release 0.9.2: window and panel stability
+
+- [x] Restore the main window's dimensions and maximized state on restart.
+- [x] Remember the side dock widths and keep them stable on window resize.
+- [x] Reopen expanded branches in Folder as Workspace.
+- [x] Make Document Map scrolling and dragging predictable.
+- [x] Reorder tabs in both directions by dropping onto an adjacent tab.
+- [x] Add an inline Document Map with hover previews and a full-document overview stripe
+      ([ADR 0080](adr/0080-inline-document-map.md)).
+- [x] Release 0.9.2: update the workspace version, changelog and roadmap.
+      The maintainer reviews the draft's artifacts before publishing. See
+      [ADR 0079](adr/0079-persistent-window-and-panel-layout.md).
+
 ### Release 1.0.0
 
 - [ ] 7.12 Collaborative editing of a document by several users

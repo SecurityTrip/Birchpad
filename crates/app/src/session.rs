@@ -368,6 +368,11 @@ impl Workspace {
         if std::mem::replace(&mut self.session_state.saved_for_quit, true) {
             return;
         }
+        if let Some(placement) = self.window_placement
+            && AppState::global(cx).state.main_window != Some(placement)
+        {
+            AppState::update_state(cx, |state, _| state.main_window = Some(placement));
+        }
         let state = AppState::global(cx);
         if state.backs_up_unsaved() {
             self.write_snapshot_now(cx);

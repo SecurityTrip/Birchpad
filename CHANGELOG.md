@@ -6,6 +6,28 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-07
+
+### Added
+
+- The Document Map sits beside the active editor, with a width preference, a hover
+  preview and clickable marks for search matches, bookmarks and language-server diagnostics.
+
+### Fixed
+
+- The main window restores its size and maximized state when reopened ([#97](https://github.com/SecurityTrip/Birchpad/issues/97)).
+- Side docks remember the last width set with the divider and stay stable during window resizing.
+- Folder as Workspace restores expanded branches without reopening folded folders.
+- Dragging the Document Map no longer jumps or drifts when the map itself scrolls.
+- The Document Map preview follows the pointer without hiding between hovered lines. It opens
+  after a 50 ms delay on entry.
+- Dragging a tab onto its right-hand neighbor now moves it one position forward.
+- XML Schema validation handles malformed Unicode date and time values without panicking.
+
+### Security
+
+- Updated serde_json to 1.0.157 to include upstream security fixes.
+
 ## [0.9.1] - 2026-12-05
 
 ### Added
@@ -1126,7 +1148,8 @@ The first release: a Notepad++-like editor for Windows, Linux and macOS.
   entirely (`updates.mode = "off"`).
 - Nightly builds of `main` on the nightly channel.
 
-[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.2...HEAD
+[0.9.2]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/SecurityTrip/Birchpad/compare/v0.8.3...v0.9.0
 [0.8.3]: https://github.com/SecurityTrip/Birchpad/compare/v0.8.2...v0.8.3

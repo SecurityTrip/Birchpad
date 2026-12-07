@@ -140,11 +140,12 @@ pub(super) fn strip_timezone(value: &str) -> &str {
         return value;
     }
     // `+hh:mm` or `-hh:mm` at the end.
-    if value.len() > 6 {
-        let (head, zone) = value.split_at(value.len() - 6);
-        if zone.starts_with(['+', '-']) && zone.as_bytes()[3] == b':' {
-            return head;
-        }
+    if value.len() > 6
+        && let Some((head, zone)) = value.split_at_checked(value.len() - 6)
+        && zone.starts_with(['+', '-'])
+        && zone.as_bytes()[3] == b':'
+    {
+        return head;
     }
     value
 }

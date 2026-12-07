@@ -515,6 +515,44 @@ fn the_close_button_can_be_hidden(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn dropping_on_an_adjacent_tab_moves_it_in_both_directions(cx: &mut TestAppContext) {
+    let (workspace, cx) = documents(4, cx);
+
+    // In a four-tab row, dragging the second directly onto the third should swap them.
+    drag(tab_bounds(1, cx).center(), tab_bounds(2, cx).center(), cx);
+    assert_eq!(
+        tab_names(&workspace, cx),
+        ["new 1", "new 3", "new 2", "new 4"]
+    );
+    assert_eq!(active_name(&workspace, cx), "new 2");
+    drag(tab_bounds(2, cx).center(), tab_bounds(1, cx).center(), cx);
+    assert_eq!(
+        tab_names(&workspace, cx),
+        ["new 1", "new 2", "new 3", "new 4"]
+    );
+
+    // Dropping on oneself is a no-op, and the last tab is a valid target.
+    drag(tab_bounds(1, cx).center(), tab_bounds(1, cx).center(), cx);
+    assert_eq!(
+        tab_names(&workspace, cx),
+        ["new 1", "new 2", "new 3", "new 4"]
+    );
+    drag(tab_bounds(1, cx).center(), tab_bounds(3, cx).center(), cx);
+    assert_eq!(
+        tab_names(&workspace, cx),
+        ["new 1", "new 3", "new 4", "new 2"]
+    );
+
+    // The logical forward direction is also respected with vertical tabs.
+    tab_settings(&workspace, cx, |tabs| tabs.vertical = true);
+    drag(tab_bounds(0, cx).center(), tab_bounds(1, cx).center(), cx);
+    assert_eq!(
+        tab_names(&workspace, cx),
+        ["new 3", "new 1", "new 4", "new 2"]
+    );
+}
+
+#[gpui_kit::test]
 fn locked_tabs_are_not_dragged(cx: &mut TestAppContext) {
     let (workspace, cx) = documents(3, cx);
     drag(tab_bounds(2, cx).center(), tab_bounds(0, cx).center(), cx);

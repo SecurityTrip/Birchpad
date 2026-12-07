@@ -11,5 +11,8 @@ mod clipboard_history;
 #[path = "document_map_tests.rs"]
 mod document_map;
 
+#[path = "document_map_marks_tests.rs"]
+mod document_map_marks;
+
 #[path = "function_list_tests.rs"]
 mod function_list;

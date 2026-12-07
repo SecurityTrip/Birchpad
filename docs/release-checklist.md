@@ -82,6 +82,10 @@ desktops are welcome but not required.
 
 ## Displays
 
+- [ ] Turn off the tray icon. Maximize the main window, resize its side docks and expand
+      nested folders. After closing and reopening, verify window, dock and tree state, then
+      grab the Document Map frame in a long file and drag it without a jump.
+
 - [ ] Windows at 100 %, 150 % and 200 % scaling, and a window moved between monitors of
       different scaling: text, margins, tabs and panels stay sharp and in proportion
 - [ ] macOS on a Retina display and on a non-Retina external one; Linux with fractional scaling

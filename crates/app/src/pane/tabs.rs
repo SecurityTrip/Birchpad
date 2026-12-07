@@ -301,10 +301,13 @@ impl Pane {
                 };
                 tab.on_drag(dragged, |tab, _, _, cx| cx.new(|_| tab.clone()))
                     .drag_over::<DraggedTab>(|style, _, _, _| style.bg(paint(ui().selected)))
-                    .on_drop(cx.listener(move |_, tab: &DraggedTab, window, cx| {
+                    .on_drop(cx.listener(move |this, tab: &DraggedTab, window, cx| {
+                        // Move into the hovered tab's position: after it if going forward,
+                        // before it if going backward. Cross-pane drops still insert before it.
+                        let after = this.index_of(&tab.view).is_some_and(|from| from < index);
                         cx.emit(PaneEvent::Dropped {
                             view: tab.view.clone(),
-                            index,
+                            index: index + usize::from(after),
                             clone: window.modifiers().secondary(cx),
                         });
                     }))

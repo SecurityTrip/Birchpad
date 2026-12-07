@@ -695,3 +695,105 @@ fn a_document_is_exported_to_html() {
     assert!(html.contains("<html"), "{html}");
     assert!(html.contains("main"), "{html}");
 }
+
+#[test]
+fn the_main_window_reopens_at_the_last_size() {
+    let install =
+        Install::with_settings("[misc]\nminimize-to-tray = false\nclose-to-tray = \"close\"\n");
+    let first = install.run(
+        &[],
+        r#"
+        [[step]]
+        window_size = [720, 520]
+        [[step]]
+        report = "before.json"
+        [[step]]
+        command = "file.exit"
+        "#,
+    );
+    let before = first.get("before.json");
+    let stored = window_placement(&install);
+    assert!(!stored.maximized);
+    assert!(stored.width.abs_diff(720) <= 2, "{stored:?}");
+    assert!(stored.height.abs_diff(520) <= 2, "{stored:?}");
+
+    let after = install.run(&[], WINDOW_REPORT).get("reopened.json");
+    assert_window_size_matches(&after, &before);
+
+    // An unplugged monitor can leave those coordinates far outside every display. Keep the
+    // custom dimensions while bringing the window back onto a connected screen.
+    let path = install
+        .path(birchpad_config::PORTABLE_DATA_DIR)
+        .join("state.toml");
+    let mut state = birchpad_config::UserState::load(&path);
+    state.main_window = Some(birchpad_config::WindowPlacement {
+        x: -100_000,
+        y: -100_000,
+        ..stored
+    });
+    state.save(&path).unwrap();
+    let moved = install.run(&[], WINDOW_REPORT).get("reopened.json");
+    assert_window_size_matches(&moved, &before);
+    assert!(window_placement(&install).x > -100_000);
+    assert!(window_placement(&install).y > -100_000);
+}
+
+#[cfg(windows)]
+#[test]
+fn the_main_window_reopens_maximized_on_windows() {
+    let install =
+        Install::with_settings("[misc]\nminimize-to-tray = false\nclose-to-tray = \"close\"\n");
+    let first = install.run(
+        &[],
+        r#"
+        [[step]]
+        window_size = [720, 520]
+        [[step]]
+        maximize = true
+        [[step]]
+        report = "before.json"
+        [[step]]
+        command = "file.exit"
+        "#,
+    );
+    let before = first.get("before.json");
+    assert_eq!(before["maximized"], true);
+    let stored = window_placement(&install);
+    assert!(stored.maximized);
+
+    // An explicit one-time position opens a normal window, without replacing the last
+    // maximized state or the dimensions the OS uses on Restore.
+    let positioned = install
+        .run(&["-x40", "-y40"], WINDOW_REPORT)
+        .get("reopened.json");
+    assert_eq!(positioned["maximized"], false);
+    assert_eq!(window_placement(&install), stored);
+
+    let after = install.run(&[], WINDOW_REPORT).get("reopened.json");
+    assert_eq!(after["maximized"], true);
+    assert_window_size_matches(&after, &before);
+}
+
+const WINDOW_REPORT: &str = r#"
+    [[step]]
+    report = "reopened.json"
+    [[step]]
+    command = "file.exit"
+"#;
+
+fn window_placement(install: &Install) -> birchpad_config::WindowPlacement {
+    let path = install
+        .path(birchpad_config::PORTABLE_DATA_DIR)
+        .join("state.toml");
+    birchpad_config::UserState::load(&path)
+        .main_window
+        .expect("quit should save the main window")
+}
+
+fn assert_window_size_matches(actual: &Value, before: &Value) {
+    for index in 0..2 {
+        let got = actual["window_size"][index].as_f64().unwrap();
+        let wanted = before["window_size"][index].as_f64().unwrap();
+        assert!((got - wanted).abs() <= 2., "expected {wanted}, got {got}");
+    }
+}

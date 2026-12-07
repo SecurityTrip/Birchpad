@@ -82,6 +82,7 @@ pub struct Workspace {
     pub toolbar_checked: Vec<String>,
     /// Its window, where what happens later (a language server's failure) is told.
     window: Option<gpui_kit::AnyWindowHandle>,
+    pub(crate) window_placement: Option<birchpad_config::WindowPlacement>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -137,6 +138,7 @@ impl Workspace {
             modes: Default::default(),
             toolbar_checked: Vec::new(),
             window: Some(window.window_handle()),
+            window_placement: None,
             _subscriptions: subscriptions,
         };
         // Back in front: files may have changed meanwhile.
@@ -164,6 +166,7 @@ impl Workspace {
         window.on_window_should_close(cx, move |window, cx| {
             workspace
                 .update(cx, |workspace, cx| {
+                    workspace.capture_window_placement(window);
                     if !workspace.close_requested(window, cx) {
                         return false;
                     }
