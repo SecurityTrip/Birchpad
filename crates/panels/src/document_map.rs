@@ -112,7 +112,6 @@ struct MapPaint {
     total: usize,
 }
 
-#[derive(Clone, PartialEq, Eq)]
 struct PreviewTarget {
     view: EntityId,
     revision: RevisionId,
@@ -121,6 +120,10 @@ struct PreviewTarget {
 }
 
 impl PreviewTarget {
+    fn same_viewport(&self, next: &Self) -> bool {
+        self.view == next.view && self.revision == next.revision && self.visible == next.visible
+    }
+
     fn still_matches(&self, view: &Entity<EditorView>, cx: &App) -> bool {
         let editor = view.read(cx);
         self.view == view.entity_id()
@@ -276,20 +279,33 @@ impl DocumentMap {
     }
 
     fn schedule_preview(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        let next = self.preview_target(event, cx);
-        if next == self.hover {
+        let Some(next) = self.preview_target(event, cx) else {
+            self.clear_preview(cx);
+            return;
+        };
+        if let Some(current) = &mut self.hover
+            && current.same_viewport(&next)
+        {
+            if current.line != next.line {
+                current.line = next.line;
+                if self.preview_ready {
+                    cx.notify();
+                }
+            }
             return;
         }
+
+        // Wait only on entry into a new hover. The pointer can change lines while
+        // waiting, and a visible preview follows it without closing or restarting.
         self.clear_preview(cx);
-        let Some(next) = next else { return };
-        self.hover = Some(next.clone());
+        self.hover = Some(next);
         self.hover_timer = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(PREVIEW_DELAY).await;
             let _ = this.update(cx, |this, cx| {
-                if this.hover.as_ref() == Some(&next)
+                if let Some(hover) = &this.hover
                     && this
                         .active_view(cx)
-                        .is_some_and(|view| next.still_matches(&view, cx))
+                        .is_some_and(|view| hover.still_matches(&view, cx))
                 {
                     this.preview_ready = true;
                     cx.notify();
@@ -575,7 +591,16 @@ impl Render for DocumentMap {
                             move |event: &MouseMoveEvent, phase, _, cx| {
                                 if phase == DispatchPhase::Capture
                                     && target
-                                        .update(cx, |this, cx| this.move_drag(event, cx))
+                                        .update(cx, |this, cx| {
+                                            // A move over the editor can be intercepted by its
+                                            // hitbox before a regular hover-exit is delivered.
+                                            if this.hover.is_some()
+                                                && !bounds.contains(&event.position)
+                                            {
+                                                this.clear_preview(cx);
+                                            }
+                                            this.move_drag(event, cx)
+                                        })
                                         .unwrap_or(false)
                                 {
                                     cx.stop_propagation();

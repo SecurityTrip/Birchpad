@@ -279,6 +279,57 @@ fn the_map_previews_source_lines_without_scrolling_or_stealing_focus(cx: &mut Te
 }
 
 #[gpui_kit::test]
+fn the_map_preview_follows_motion_without_restarting_its_delay(cx: &mut TestAppContext) {
+    use std::time::Duration;
+
+    let (workspace, cx) = open_workspace(cx);
+    open_lines(&workspace, 125, cx);
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace.toggle_panel(PanelKind::DocumentMap, window, cx);
+    });
+    cx.run_until_parked();
+    let map = cx.debug_bounds("document-map").expect("drawn");
+    let move_to = |line: usize, cx: &mut VisualTestContext| {
+        let at = point(
+            map.center().x,
+            map.top() + px(LINE_HEIGHT * (line as f32 + 0.5)),
+        );
+        cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::none());
+        cx.run_until_parked();
+    };
+
+    move_to(20, cx);
+    cx.executor().advance_clock(Duration::from_millis(150));
+    move_to(60, cx);
+    assert!(cx.debug_bounds("document-map-preview").is_none());
+    cx.executor().advance_clock(Duration::from_millis(110));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("document-map-preview-line-61").is_some());
+
+    // Once shown, shift directly to the new lines without another timer.
+    for (line, selector) in [
+        (100, "document-map-preview-line-101"),
+        (5, "document-map-preview-line-6"),
+    ] {
+        move_to(line, cx);
+        assert!(cx.debug_bounds(selector).is_some());
+    }
+    assert!(cx.debug_bounds("document-map-preview-line-101").is_none());
+    assert_eq!(first_visible(&workspace, cx), 0);
+
+    // Re-entering from outside is a fresh hover, not a held-open popup.
+    cx.simulate_mouse_move(
+        point(map.left() - px(2.), map.center().y),
+        None::<MouseButton>,
+        Modifiers::none(),
+    );
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("document-map-preview").is_none());
+    move_to(20, cx);
+    assert!(cx.debug_bounds("document-map-preview").is_none());
+}
+
+#[gpui_kit::test]
 fn map_preview_clears_on_wheel_drag_and_active_tab_change(cx: &mut TestAppContext) {
     let (workspace, cx) = open_workspace(cx);
     open_lines(&workspace, 125, cx);
