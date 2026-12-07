@@ -1232,6 +1232,14 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
 - [x] Release 0.9.1: the workspace version, changelog and roadmap updated.
       The maintainer checks the draft's artifacts before publishing.
 
+### Release 0.9.2: window and panel stability
+
+- [ ] Restore the main window's dimensions and maximized state on restart.
+- [ ] Remember the side dock widths and keep them stable on window resize.
+- [ ] Reopen expanded branches in Folder as Workspace.
+- [ ] Make Document Map scrolling and dragging predictable.
+- [ ] Release 0.9.2: update the changelog and review the release draft.
+
 ### Release 1.0.0
 
 - [ ] 7.12 Collaborative editing of a document by several users
