@@ -33,7 +33,7 @@ pub const LINE_HEIGHT: f32 = 3.;
 const BAR_HEIGHT: f32 = 2.;
 /// Width of a column.
 const COLUMN_WIDTH: f32 = 1.5;
-const PREVIEW_DELAY: Duration = Duration::from_millis(250);
+const PREVIEW_DELAY: Duration = Duration::from_millis(100);
 const PREVIEW_CONTEXT: usize = 2;
 const PREVIEW_BYTES: usize = 400;
 

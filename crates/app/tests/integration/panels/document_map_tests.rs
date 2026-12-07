@@ -299,10 +299,12 @@ fn the_map_preview_follows_motion_without_restarting_its_delay(cx: &mut TestAppC
     };
 
     move_to(20, cx);
-    cx.executor().advance_clock(Duration::from_millis(150));
+    cx.executor().advance_clock(Duration::from_millis(60));
     move_to(60, cx);
+    cx.executor().advance_clock(Duration::from_millis(39));
+    cx.run_until_parked();
     assert!(cx.debug_bounds("document-map-preview").is_none());
-    cx.executor().advance_clock(Duration::from_millis(110));
+    cx.executor().advance_clock(Duration::from_millis(2));
     cx.run_until_parked();
     assert!(cx.debug_bounds("document-map-preview-line-61").is_some());
 
