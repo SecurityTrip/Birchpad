@@ -91,6 +91,51 @@ fn a_new_listing_keeps_what_is_known_of_folders_still_there() {
     assert!(root.find_mut(Path::new("/elsewhere")).is_none());
 }
 
+#[test]
+fn unchanged_listings_leave_expanded_children_in_place() {
+    let dir = tree(&["keep/nested/child.txt", "a.txt", "z.txt"]);
+    let mut root = Node::root(dir.path().to_owned());
+    assert!(root.set_listing(list_folder(dir.path())));
+    let path = dir.path().join("keep");
+    let keep = root.find_mut(&path).unwrap();
+    keep.expanded = true;
+    assert!(keep.set_listing(list_folder(&path)));
+    assert!(!root.set_listing(list_folder(dir.path())));
+    let keep = root.find_mut(&path).unwrap();
+    assert!(keep.expanded);
+    assert!(keep.find_mut(&path.join("nested")).is_some());
+}
+
+#[test]
+fn replacement_and_error_recovery_clear_only_obsolete_listing_state() {
+    let dir = tree(&["replace/old.txt", "keep/stays.txt"]);
+    let path = dir.path().join("replace");
+    let kept = dir.path().join("keep");
+    let mut root = Node::root(dir.path().to_owned());
+    assert!(root.set_listing(list_folder(dir.path())));
+    for child in [&path, &kept] {
+        let node = root.find_mut(child).unwrap();
+        node.expanded = true;
+        node.set_listing(list_folder(child));
+    }
+    fs::remove_dir_all(&path).unwrap();
+    fs::write(&path, "now a file").unwrap();
+    assert!(root.set_listing(list_folder(dir.path())));
+    let replaced = root.find_mut(&path).unwrap();
+    assert!(!replaced.expanded);
+    assert!(replaced.children.is_none());
+    assert!(root.find_mut(&kept).unwrap().expanded);
+    assert!(root.find_mut(&path.join("old.txt")).is_none());
+
+    let error = || Err(io::Error::other("transient read failure"));
+    assert!(root.set_listing(error()));
+    assert!(!root.set_listing(error()));
+    assert!(root.error.is_some());
+    assert!(root.set_listing(list_folder(dir.path())));
+    assert!(root.error.is_none());
+    assert!(root.find_mut(&path).is_some());
+}
+
 // --- In the window -------------------------------------------------------------------------
 
 fn panel(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Entity<FolderWorkspace> {

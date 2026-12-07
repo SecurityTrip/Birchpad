@@ -31,6 +31,11 @@ version's release notes from its section here.
 - The Workbench character table opens with enough space for all columns without making the
   navigation dock wider.
 
+### Performance
+
+- Folder as Workspace skips rebuilding unchanged listings and reconciles changed folders
+  without repeatedly scanning their previous entries.
+
 ## [0.9.2] - 2026-12-07
 
 ### Added

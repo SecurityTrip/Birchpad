@@ -138,30 +138,57 @@ impl Node {
         }
     }
 
-    /// Takes a new listing, keeping what is known of the folders that are still there.
-    pub fn set_listing(&mut self, listing: io::Result<Vec<Entry>>) {
+    /// Reconciles a listing without losing the children of unchanged directories.
+    /// Returns whether the displayed contents or error changed.
+    pub fn set_listing(&mut self, listing: io::Result<Vec<Entry>>) -> bool {
         match listing {
             Ok(entries) => {
-                let mut old: Vec<Node> = self.children.take().unwrap_or_default();
+                if self.error.is_none()
+                    && self.children.as_ref().is_some_and(|children| {
+                        children.len() == entries.len()
+                            && children.iter().zip(&entries).all(|(node, entry)| {
+                                node.name == entry.name && node.is_dir == entry.is_dir
+                            })
+                    })
+                {
+                    return false;
+                }
+
+                // Preserve opened subtrees by name and kind. On a changed listing,
+                // look up each old node once instead of scanning the remaining siblings.
+                let mut old: HashMap<_, _> = self
+                    .children
+                    .take()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|mut node| ((std::mem::take(&mut node.name), node.is_dir), node))
+                    .collect();
                 let children = entries
                     .into_iter()
                     .map(|entry| {
-                        let path = self.path.join(&entry.name);
-                        match old
-                            .iter()
-                            .position(|node| node.path == path && node.is_dir == entry.is_dir)
-                        {
-                            Some(index) => old.swap_remove(index),
-                            None => Node::new(path, entry.name, entry.is_dir),
+                        let key = (entry.name, entry.is_dir);
+                        if let Some(mut node) = old.remove(&key) {
+                            node.name = key.0;
+                            node
+                        } else {
+                            Node::new(self.path.join(&key.0), key.0, key.1)
                         }
                     })
                     .collect();
                 self.children = Some(children);
                 self.error = None;
+                true
             }
             Err(error) => {
+                let message = error.to_string();
+                if self.error.as_deref() == Some(&message)
+                    && self.children.as_ref().is_some_and(Vec::is_empty)
+                {
+                    return false;
+                }
                 self.children = Some(Vec::new());
-                self.error = Some(error.to_string());
+                self.error = Some(message);
+                true
             }
         }
     }
@@ -495,21 +522,7 @@ impl FolderWorkspace {
                     let Some(node) = this.node_mut(&folder) else {
                         continue;
                     };
-                    let before: Vec<(PathBuf, bool)> = node
-                        .children
-                        .iter()
-                        .flatten()
-                        .map(|child| (child.path.clone(), child.is_dir))
-                        .collect();
-                    let error = node.error.clone();
-                    node.set_listing(listing);
-                    let after: Vec<(PathBuf, bool)> = node
-                        .children
-                        .iter()
-                        .flatten()
-                        .map(|child| (child.path.clone(), child.is_dir))
-                        .collect();
-                    changed |= before != after || error != node.error;
+                    changed |= node.set_listing(listing);
                 }
                 if changed {
                     cx.notify();
