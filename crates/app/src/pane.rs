@@ -234,13 +234,58 @@ impl Pane {
         true
     }
 
+    /// The compact map shares the active text editor's edge, never the outer tool dock.
+    fn render_text_with_map(&self, item: Entity<EditorView>, cx: &App) -> AnyElement {
+        let map = self.workspace.upgrade().and_then(|workspace| {
+            let workspace = workspace.read(cx);
+            let kind = crate::panels::PanelKind::DocumentMap;
+            if workspace.active_pane != self.index
+                || workspace.modes.text_only()
+                || !workspace.docks.is_open(kind)
+            {
+                return None;
+            }
+            Some((
+                workspace.docks.view(kind)?.clone(),
+                workspace.docks.document_map_marks.clone(),
+            ))
+        });
+        let Some((map, marks)) = map else {
+            return item.into_any_element();
+        };
+        let width = AppState::global(cx)
+            .settings
+            .appearance
+            .document_map_width
+            .clamp(64, 240);
+        div()
+            .flex()
+            .size_full()
+            .child(div().flex_1().min_w(px(0.)).h_full().child(item))
+            .child(
+                div()
+                    .debug_selector(|| "editor-minimap".into())
+                    .flex()
+                    .h_full()
+                    .w(px(f32::from(width)))
+                    .max_w(relative(0.33))
+                    .flex_shrink_0()
+                    .overflow_hidden()
+                    .border_l_1()
+                    .border_color(paint(ui().border))
+                    .child(div().flex_1().min_w(px(0.)).h_full().child(map))
+                    .children(marks),
+            )
+            .into_any_element()
+    }
+
     /// The active document: its text, with its preview beside it or in its place.
     fn render_item(&mut self, item: Entity<EditorView>, cx: &mut Context<Self>) -> AnyElement {
         if let Some(hex) = self.hex_editors.get(&item.entity_id()) {
             return hex.clone().into_any_element();
         }
         let Some(preview) = self.preview(&item, cx) else {
-            return item.into_any_element();
+            return self.render_text_with_map(item, cx);
         };
         let mode = preview.read(cx).mode;
         let in_rail = crate::workbench::enabled(cx) && !self.tabs_hidden;
@@ -255,13 +300,13 @@ impl Pane {
             }
         });
         let body = match mode {
-            PreviewMode::Editor => item.into_any_element(),
+            PreviewMode::Editor => self.render_text_with_map(item, cx),
             PreviewMode::Preview => preview.into_any_element(),
             PreviewMode::Split => h_resizable(SharedString::from(format!(
                 "preview-split-{}",
                 item.entity_id()
             )))
-            .child(resizable_panel().child(item))
+            .child(resizable_panel().child(self.render_text_with_map(item, cx)))
             .child(resizable_panel().child(preview))
             .into_any_element(),
         };

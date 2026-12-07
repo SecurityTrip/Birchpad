@@ -6,7 +6,7 @@ English · [Русский](README.ru.md)
 
 A fast, extensible, cross-platform text editor in the spirit of Notepad++, written in Rust.
 
-> **Status: beta (0.8).** A Notepad++-like editor: tabs and split views, encodings, syntax
+> **Development version: 0.9.5.** A Notepad++-like editor: tabs and split views, encodings, syntax
 > highlighting for 50 languages with folding, multi-cursor and column editing, bookmarks,
 > sessions that keep unsaved work, Find in Files, macros, themes, an interface in English,
 > German, Spanish, French and Russian, plugins as WebAssembly components and scripts in Rhai, with Compare, JSON and XML
@@ -67,7 +67,7 @@ with > Change All.
 To uninstall, use Installed apps in Windows Settings for the installer and the MSI, or delete the
 folder of a portable copy.
 
-Nightly builds of the next version's branch (such as `v0.9.5`) are published as
+Nightly builds of the next version's branch are published as
 pre-releases; set `updates.channel = "nightly"` to get them as updates.
 
 ## Large and remote files (0.9.0)
@@ -92,6 +92,13 @@ optional, and the layout works with existing themes.
 **Preferences > Preview** sets the font family and base size for Markdown prose and default
 PlantUML labels, without changing the editor. Leave the family empty or set the size to 0
 to keep the original default; custom sizes are 4–72.
+
+## Document Map and workspace (0.9.2)
+
+The Document Map sits beside the active editor. Hover for a live preview, or click a
+marker to jump to a search match, bookmark or language-server diagnostic. The map width
+is configurable. Birchpad also remembers the window size and maximized state, dock
+widths and expanded folders in the workspace.
 
 ## Code signing policy
 

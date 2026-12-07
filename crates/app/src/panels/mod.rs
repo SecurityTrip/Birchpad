@@ -4,8 +4,8 @@
 //!
 //! Each side is a dock beside the documents, with a splitter. A dock with several open panels
 //! shows them as tabs; the close button closes the panel shown. The View and Edit menus open
-//! and close each panel, with a check mark on those open. The open panels are remembered in
-//! `state.toml` and come back on the next start.
+//! and close each panel, with a check mark on those open. Document Map is embedded in the
+//! active text pane, not a dock tab. Open panels are remembered in `state.toml`.
 
 mod commits;
 pub mod folder_workspace;
@@ -20,9 +20,12 @@ use std::collections::HashMap;
 use anyhow::{Result, bail};
 use birchpad_commands::Invocation;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::resizable::ResizableState;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{IconName, Sizable, h_resizable, resizable_panel};
-use gpui_kit::{AnyElement, AnyView, AppContext as _, Context, Window, div, prelude::*, px};
+use gpui_kit::{
+    AnyElement, AnyView, AppContext as _, Context, Entity, Pixels, Window, div, prelude::*, px,
+};
 use serde::Deserialize;
 
 use crate::app_state::AppState;
@@ -226,6 +229,8 @@ pub struct Docks {
     /// The panel each side shows (left, right).
     shown: [Option<PanelKind>; 2],
     pub(crate) views: HashMap<PanelKind, AnyView>,
+    widths: [Option<u16>; 2],
+    pub(crate) document_map_marks: Option<Entity<birchpad_panels::DocumentMapMarks>>,
 }
 
 fn side_index(side: Side) -> usize {
@@ -235,17 +240,25 @@ fn side_index(side: Side) -> usize {
     }
 }
 
+const DOCK_DEFAULT: u16 = 300;
+const DOCK_MIN: u16 = 120;
+const DOCK_MAX: u16 = 1200;
+
+fn dock_width(width: Pixels) -> u16 {
+    f32::from(width).round().clamp(0., f32::from(DOCK_MAX)) as u16
+}
+
 impl Docks {
     pub fn is_open(&self, kind: PanelKind) -> bool {
         self.open.contains(&kind)
     }
 
-    /// The open panels of `side`, in the order they were opened.
+    /// The dock tabs of `side`, in the order they were opened.
     pub fn on_side(&self, side: Side) -> Vec<PanelKind> {
         self.open
             .iter()
             .copied()
-            .filter(|kind| kind.side() == side)
+            .filter(|kind| *kind != PanelKind::DocumentMap && kind.side() == side)
             .collect()
     }
 
@@ -273,11 +286,18 @@ impl Workspace {
         if !self.docks.views.contains_key(&kind) {
             let view = self.new_panel(kind, window, cx);
             self.docks.views.insert(kind, view);
+            if kind == PanelKind::DocumentMap {
+                let host = std::rc::Rc::new(WindowHost(cx.entity().downgrade()));
+                self.docks.document_map_marks =
+                    Some(cx.new(|cx| birchpad_panels::DocumentMapMarks::new(host, cx)));
+            }
         }
         if !self.docks.is_open(kind) {
             self.docks.open.push(kind);
         }
-        self.docks.shown[side_index(kind.side())] = Some(kind);
+        if kind != PanelKind::DocumentMap {
+            self.docks.shown[side_index(kind.side())] = Some(kind);
+        }
         self.panels_changed(cx);
         if kind == PanelKind::Commits {
             self.refresh_commits(cx);
@@ -289,6 +309,13 @@ impl Workspace {
             return;
         }
         self.docks.open.retain(|open| *open != kind);
+        if kind == PanelKind::DocumentMap {
+            // Drop ephemeral pointer/preview state rather than restoring an old hover on open.
+            self.docks.views.remove(&kind);
+            self.docks.document_map_marks = None;
+            self.panels_changed(cx);
+            return;
+        }
         let side = kind.side();
         if self.docks.shown(side) == Some(kind) {
             // The panel opened last on that side takes its place.
@@ -299,7 +326,7 @@ impl Workspace {
 
     /// Shows `kind` in its dock: a click on its tab.
     pub fn show_panel(&mut self, kind: PanelKind, cx: &mut Context<Self>) {
-        if self.docks.is_open(kind) {
+        if kind != PanelKind::DocumentMap && self.docks.is_open(kind) {
             self.docks.shown[side_index(kind.side())] = Some(kind);
             if kind == PanelKind::Commits {
                 self.refresh_commits(cx);
@@ -327,7 +354,10 @@ impl Workspace {
         if !remembers_panels(cx) {
             return;
         }
-        let ids = AppState::global(cx).state.panels.open.clone();
+        let state = &AppState::global(cx).state.panels;
+        self.docks.widths = [state.left_width, state.right_width]
+            .map(|width| width.filter(|width| (DOCK_MIN..=DOCK_MAX).contains(width)));
+        let ids = state.open.clone();
         for kind in ids.iter().filter_map(|id| PanelKind::from_id(id)) {
             self.open_panel(kind, window, cx);
         }
@@ -370,39 +400,72 @@ impl Workspace {
         &self,
         center: AnyElement,
         workbench: bool,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let left = self.render_dock(Side::Left, workbench, cx);
         let right = self.render_dock(Side::Right, workbench, cx);
-        if left.is_none() && right.is_none() {
+        let shown = [left.is_some(), right.is_some()];
+        if shown == [false, false] {
             return center;
         }
-        // A character table needs all six columns on first open. Keep its saved
-        // width separate so switching back to navigation restores the compact dock.
-        let wide_left =
-            workbench && self.docks.shown(Side::Left) == Some(PanelKind::CharacterPanel);
-        let wide_right =
-            workbench && self.docks.shown(Side::Right) == Some(PanelKind::CharacterPanel);
-        let id = format!(
-            "docks-{}-{}-{workbench}-{wide_left}-{wide_right}",
-            left.is_some(),
-            right.is_some(),
-        );
-        let dock = |element: AnyElement, wide: bool| {
-            let width = match (workbench, wide) {
-                (true, true) => 312.,
-                (true, false) => 236.,
-                (false, _) => 300.,
-            };
+        // Leave a usable editor on small screens, without replacing the saved widths.
+        let fraction = if shown == [true, true] { 0.4 } else { 0.7 };
+        let maximum = dock_width(window.viewport_size().width * fraction).max(1);
+        let minimum = DOCK_MIN.min(maximum);
+        let wide = [Side::Left, Side::Right]
+            .map(|side| workbench && self.docks.shown(side) == Some(PanelKind::CharacterPanel));
+        let preferred = [0, 1].map(|i| {
+            self.docks.widths[i].unwrap_or(match (workbench, wide[i]) {
+                (true, true) => 312,
+                (true, false) => 236,
+                (false, _) => DOCK_DEFAULT,
+            })
+        });
+        let fitted = preferred.map(|width| width.min(maximum));
+        // On a very narrow window, discard the splitter's compressed measurement when
+        // there is room again, so the owner's preferred width is used as the basis.
+        let constrained =
+            [0, 1].map(|i| (shown[i] && fitted[i] != preferred[i]).then_some(fitted[i]));
+        let id = format!("docks-{shown:?}-{constrained:?}-{workbench}-{wide:?}");
+        let dock = |element: AnyElement, i: usize| {
             resizable_panel()
-                .size(px(width))
-                .size_range(px(120.)..px(1200.))
+                .size(px(f32::from(fitted[i])))
+                .fixed()
+                .size_range(px(f32::from(minimum))..px(f32::from(maximum)))
                 .child(element)
         };
         h_resizable(id)
-            .when_some(left, |group, left| group.child(dock(left, wide_left)))
+            .when_some(left, |group, left| group.child(dock(left, 0)))
             .child(resizable_panel().child(center))
-            .when_some(right, |group, right| group.child(dock(right, wide_right)))
+            .when_some(right, |group, right| group.child(dock(right, 1)))
+            .on_resize(
+                cx.listener(move |this, state: &Entity<ResizableState>, _, cx| {
+                    let sizes = state.read(cx).sizes();
+                    let indices = [
+                        shown[0].then_some(0),
+                        shown[1].then_some(sizes.len().saturating_sub(1)),
+                    ];
+                    let mut widths = this.docks.widths;
+                    for (i, index) in indices.into_iter().enumerate() {
+                        if let Some(size) = index.and_then(|index| sizes.get(index)).copied() {
+                            let width = dock_width(size);
+                            if width != fitted[i] && (DOCK_MIN..=DOCK_MAX).contains(&width) {
+                                widths[i] = Some(width);
+                            }
+                        }
+                    }
+                    if widths != this.docks.widths {
+                        this.docks.widths = widths;
+                        if remembers_panels(cx) {
+                            AppState::update_state(cx, |state, _| {
+                                [state.panels.left_width, state.panels.right_width] = widths;
+                            });
+                        }
+                        cx.notify();
+                    }
+                }),
+            )
             .into_any_element()
     }
 
@@ -449,10 +512,11 @@ impl Workspace {
             crate::workbench::surface()
                 .debug_selector(move || format!("workbench-dock-{}", side_index(side)))
         } else {
-            match side {
+            let frame = match side {
                 Side::Left => div().border_r_1().border_color(border),
                 Side::Right => div().border_l_1().border_color(border),
-            }
+            };
+            frame.debug_selector(move || format!("dock-{}", side_index(side)))
         };
         let dock = frame
             .id(("dock", side_index(side)))
@@ -550,6 +614,19 @@ fn remembers_panels(cx: &gpui_kit::App) -> bool {
 struct WindowHost(gpui_kit::WeakEntity<Workspace>);
 
 impl birchpad_panels::Host for WindowHost {
+    fn diagnostic_message(
+        &self,
+        buffer: gpui_kit::EntityId,
+        at: usize,
+        level: birchpad_editor::DiagnosticLevel,
+        cx: &gpui_kit::App,
+    ) -> Option<String> {
+        crate::language_servers::diagnostics(buffer, cx)
+            .into_iter()
+            .find(|diagnostic| diagnostic.level == level && diagnostic.range.start == at)
+            .map(|diagnostic| diagnostic.message)
+    }
+
     fn active_view(
         &self,
         cx: &gpui_kit::App,

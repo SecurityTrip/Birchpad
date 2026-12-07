@@ -1049,6 +1049,11 @@ panels:
     path: "Path"
   document-map:
     no-document: "No document"
+  map-marks:
+    search: "Search match · line {line}"
+    bookmark: "Bookmark · line {line}"
+    error: "Error · line {line}"
+    warning: "Warning · line {line}"
   folder-workspace:
     open: "Open"
     open-with-system: "Open with Default App"
@@ -1448,6 +1453,7 @@ preferences:
   show-the-menu-bar-hidden-alt-or-f10-shows-it: "Show the menu bar (hidden, Alt or F10 shows it)"
   show-the-pin-button-only-on-pinned-tabs: "Show the pin button only on pinned tabs"
   show-the-start-of-a-document-on-hover: "Show the start of a document on hover"
+  document-map-width-px: "Document Map width (px)"
   show-the-status-bar: "Show the status bar"
   show-the-toolbar: "Show the toolbar"
   simple: "Simple"

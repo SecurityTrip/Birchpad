@@ -35,6 +35,8 @@ pub struct AppearanceSettings {
     pub menu_bar: bool,
     /// The status bar shows ("Status Bar > Hide" off).
     pub status_bar: bool,
+    /// Preferred width of the inline Document Map, in logical pixels (64–240).
+    pub document_map_width: u16,
 }
 
 /// Notepad++'s Dark Mode tones: a hint of color in the dark interface's surfaces.
@@ -167,6 +169,7 @@ impl Default for AppearanceSettings {
             dark_tone_colors: DarkToneColors::default(),
             menu_bar: true,
             status_bar: true,
+            document_map_width: 112,
         }
     }
 }

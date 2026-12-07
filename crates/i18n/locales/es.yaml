@@ -1048,6 +1048,11 @@ panels:
     path: "Ruta"
   document-map:
     no-document: "No hay documento"
+  map-marks:
+    search: "Coincidencia de búsqueda · línea {line}"
+    bookmark: "Marcador · línea {line}"
+    error: "Error · línea {line}"
+    warning: "Advertencia · línea {line}"
   folder-workspace:
     open: "Abrir"
     open-with-system: "Abrir con la aplicación predeterminada"
@@ -1460,6 +1465,7 @@ preferences:
   show-the-menu-bar-hidden-alt-or-f10-shows-it: "Mostrar la barra de menú (oculta, Alt o F10 la muestra)"
   show-the-pin-button-only-on-pinned-tabs: "Mostrar solo el botón de clavar en las pestañas clavadas"
   show-the-start-of-a-document-on-hover: "Mostrar el inicio del documento al pasar el cursor"
+  document-map-width-px: "Anchura del mapa del documento (px)"
   show-the-status-bar: "Mostrar la barra de estado"
   show-the-toolbar: "Mostrar la barra de herramientas"
   simple: "Sencillo"

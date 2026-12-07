@@ -49,6 +49,6 @@ pub use settings::{
 };
 pub use state::{
     FindInFilesState, MAX_RECENT_COMMANDS, MAX_RECENT_FILES, PanelsState, PreviewMode,
-    SearchResultsState, SpellCheckState, SplitOrientation, UpdateState, UserState,
+    SearchResultsState, SpellCheckState, SplitOrientation, UpdateState, UserState, WindowPlacement,
 };
 pub use write::{SettingError, check_setting, edit_settings, write_setting};

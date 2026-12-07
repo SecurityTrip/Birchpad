@@ -15,6 +15,7 @@ pub mod clipboard_history;
 pub mod csv_viewer;
 pub mod document_list;
 pub mod document_map;
+pub mod document_map_marks;
 pub mod function_list;
 pub mod json_viewer;
 
@@ -23,6 +24,7 @@ pub use clipboard_history::ClipboardHistory;
 pub use csv_viewer::CsvViewer;
 pub use document_list::DocumentList;
 pub use document_map::DocumentMap;
+pub use document_map_marks::DocumentMapMarks;
 pub use function_list::FunctionList;
 pub use json_viewer::JsonViewer;
 
@@ -35,6 +37,16 @@ pub trait Host {
     fn active_view(&self, cx: &App) -> Option<Entity<EditorView>>;
     /// The tab the document peeker shows in the Document Map, while it shows one.
     fn peeked(&self, cx: &App) -> Option<Entity<EditorView>>;
+    /// Optional explanatory text from the language server, fetched only for a tooltip.
+    fn diagnostic_message(
+        &self,
+        _buffer: gpui_kit::EntityId,
+        _at: usize,
+        _level: birchpad_editor::DiagnosticLevel,
+        _cx: &App,
+    ) -> Option<String> {
+        None
+    }
     /// Every view open, in the order of the tabs, each with whether it is in the second view.
     fn views(&self, cx: &App) -> Vec<(Entity<EditorView>, bool)>;
     /// Shows `view` in its pane.

@@ -73,6 +73,7 @@ pub mod user_languages;
 pub mod view_extras;
 pub mod window_menu;
 pub mod window_modes;
+pub(crate) mod window_placement;
 mod workbench;
 pub mod workspace;
 
@@ -92,9 +93,7 @@ use std::fmt::Write as _;
 
 use birchpad_cli::{Address, CommandLine, Instance};
 use futures::StreamExt as _;
-use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Entity, WindowBounds, WindowOptions, px, size,
-};
+use gpui_kit::{AnyWindowHandle, App, AppContext as _, Entity};
 
 use crate::app_state::AppState;
 use crate::workspace::Workspace;
@@ -268,23 +267,23 @@ pub fn run() {
             })
             .detach();
 
-            let mut bounds = Bounds::centered(None, size(px(1100.), px(760.)), cx);
-            // `-x` and `-y`: where the window opens.
-            if let Some(x) = command_line.x {
-                bounds.origin.x = px(x as f32);
-            }
-            if let Some(y) = command_line.y {
-                bounds.origin.y = px(y as f32);
-            }
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                // Linux desktops match it to io.github.securitytrip.birchpad.desktop and its icon.
-                app_id: Some(APP_ID.to_owned()),
-                ..WindowOptions::default()
-            };
+            let remember_window = !admin_editor && !command_line.quick_print;
+            let saved = remember_window
+                .then(|| AppState::global(cx).state.main_window)
+                .flatten();
+            let options = window_placement::startup_options(saved, &command_line, cx);
+            // Launch-only coordinates do not replace the ordinary placement on disk.
+            let track_window =
+                remember_window && command_line.x.is_none() && command_line.y.is_none();
+            let initial_placement = options
+                .window_bounds
+                .expect("main window options have bounds");
             let opened = gpui_kit::open_window(options, cx, |window, cx| {
                 cx.new(|cx| {
                     let mut workspace = Workspace::new(window, cx);
+                    if track_window {
+                        workspace.track_window_placement(initial_placement, window, cx);
+                    }
                     workspace.admin_editor = admin_editor;
                     workspace.title_add = if admin_editor {
                         Some(t!("file-ops.administrator-window"))

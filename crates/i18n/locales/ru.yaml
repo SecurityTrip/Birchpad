@@ -1048,6 +1048,11 @@ panels:
     path: "Путь"
   document-map:
     no-document: "Нет документа"
+  map-marks:
+    search: "Совпадение поиска · строка {line}"
+    bookmark: "Закладка · строка {line}"
+    error: "Ошибка · строка {line}"
+    warning: "Предупреждение · строка {line}"
   folder-workspace:
     open: "Открыть"
     open-with-system: "Открыть приложением по умолчанию"
@@ -1460,6 +1465,7 @@ preferences:
   show-the-menu-bar-hidden-alt-or-f10-shows-it: "Показывать строку меню (скрытую показывают Alt или F10)"
   show-the-pin-button-only-on-pinned-tabs: "Кнопка закрепления только на закреплённых вкладках"
   show-the-start-of-a-document-on-hover: "Показывать начало документа при наведении"
+  document-map-width-px: "Ширина карты документа (пикс.)"
   show-the-status-bar: "Показывать строку состояния"
   show-the-toolbar: "Показывать панель инструментов"
   simple: "Простой"

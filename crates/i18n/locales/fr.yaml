@@ -1049,6 +1049,11 @@ panels:
     path: "Chemin"
   document-map:
     no-document: "Aucun document"
+  map-marks:
+    search: "Résultat de recherche · ligne {line}"
+    bookmark: "Signet · ligne {line}"
+    error: "Erreur · ligne {line}"
+    warning: "Avertissement · ligne {line}"
   folder-workspace:
     open: "Ouvrir"
     open-with-system: "Ouvrir avec l’application par défaut"
@@ -1448,6 +1453,7 @@ preferences:
   show-the-menu-bar-hidden-alt-or-f10-shows-it: "Afficher la barre de menus (masquée, Alt ou F10 l'affiche)"
   show-the-pin-button-only-on-pinned-tabs: "N'afficher le bouton d'épinglage que sur les onglets épinglés"
   show-the-start-of-a-document-on-hover: "Afficher le début d'un document au survol"
+  document-map-width-px: "Largeur de la carte du document (px)"
   show-the-status-bar: "Afficher la barre d'état"
   show-the-toolbar: "Afficher la barre d'outils"
   simple: "Simple"

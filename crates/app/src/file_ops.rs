@@ -416,6 +416,7 @@ impl Workspace {
     /// Gets ready to quit: asks about unsaved changes unless they are backed up, then saves
     /// the session. Resolves to `false` if the user cancelled.
     pub fn prepare_to_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Task<bool> {
+        self.capture_window_placement(window);
         if self.can_quit_now(cx) {
             self.save_session_for_quit(cx);
             return Task::ready(true);
