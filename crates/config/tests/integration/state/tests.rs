@@ -120,3 +120,22 @@ fn the_install_id_is_written_only_when_there_is_one() {
         Some("")
     );
 }
+
+#[test]
+fn old_state_still_loads_and_main_window_placement_round_trips() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.toml");
+    fs::write(&path, "zoom = 2").unwrap();
+    let mut state = UserState::load(&path);
+    assert_eq!(state.zoom, 2);
+    assert_eq!(state.main_window, None);
+    state.main_window = Some(WindowPlacement {
+        x: -660,
+        y: 30,
+        width: 900,
+        height: 640,
+        maximized: true,
+    });
+    state.save(&path).unwrap();
+    assert_eq!(UserState::load(&path), state);
+}

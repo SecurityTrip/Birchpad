@@ -16,6 +16,8 @@
 //! [[step]]
 //! files = { pattern = "x", folder = ".", replace = "y" }           # Replace in Files
 //! [[step]]
+//! window_size = [640, 480]        # resize the normal window (logical pixels)
+//! toggle_maximize = true           # maximize/restore the window
 //! report = "after-save.json"     # the tabs, their texts, the caret, Find in Files' results
 //! ```
 //!
@@ -30,7 +32,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail};
 use birchpad_commands::{Invocation, Keystroke as KeymapKeystroke};
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, Keystroke, Modifiers, Window,
+    AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, Keystroke, Modifiers, Window, px, size,
 };
 use serde::{Deserialize, Serialize};
 
@@ -57,6 +59,8 @@ struct Step {
     wait: Option<u64>,
     files: Option<FilesStep>,
     report: Option<PathBuf>,
+    window_size: Option<[u32; 2]>,
+    toggle_maximize: bool,
 }
 
 /// Find in Files, or Replace in Files with `replace`.
@@ -73,6 +77,8 @@ struct FilesStep {
 /// What the window shows, for the test to check.
 #[derive(Debug, Serialize)]
 struct Report {
+    window_size: [f32; 2],
+    maximized: bool,
     tabs: Vec<Tab>,
     /// The index in `tabs` of the active one.
     active: Option<usize>,
@@ -128,7 +134,9 @@ async fn run(
         }
         if let Some(report_path) = &step.report {
             let errors = std::mem::take(&mut errors);
-            let report = cx.update_window(window, |_, _, cx| report(workspace, errors, cx))?;
+            let report = cx.update_window(window, |_, window, cx| {
+                report(workspace, errors, window, cx)
+            })?;
             let json = serde_json::to_string_pretty(&report)?;
             std::fs::write(dir.join(report_path), json).context("writing the report")?;
             continue;
@@ -173,6 +181,12 @@ fn perform(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<()> {
+    if let Some([width, height]) = step.window_size {
+        window.resize(size(px(width as f32), px(height as f32)));
+    }
+    if step.toggle_maximize {
+        window.zoom_window();
+    }
     if let Some(keys) = &step.keys {
         let platform = birchpad_commands::Platform::current();
         for keystroke in KeymapKeystroke::parse_sequence(keys, platform)? {
@@ -237,7 +251,7 @@ fn perform(
     Ok(())
 }
 
-fn report(workspace: &Entity<Workspace>, errors: Vec<String>, cx: &App) -> Report {
+fn report(workspace: &Entity<Workspace>, errors: Vec<String>, window: &Window, cx: &App) -> Report {
     let workspace = workspace.read(cx);
     let active = workspace.active_view(cx);
     let views = workspace.all_views(cx);
@@ -256,7 +270,10 @@ fn report(workspace: &Entity<Workspace>, errors: Vec<String>, cx: &App) -> Repor
             }
         })
         .collect();
+    let size = window.window_bounds().get_bounds().size;
     Report {
+        window_size: [size.width.into(), size.height.into()],
+        maximized: window.is_maximized(),
         tabs,
         active: active.and_then(|active| views.iter().position(|view| *view == active)),
         errors,

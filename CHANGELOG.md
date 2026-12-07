@@ -6,6 +6,10 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
+### Fixed
+
+- The main window restores its size and maximized state when reopened. ([#97](https://github.com/SecurityTrip/Birchpad/issues/97)).
+
 ## [0.9.1] - 2026-12-05
 
 ### Added

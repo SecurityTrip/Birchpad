@@ -46,6 +46,9 @@ pub struct UserState {
     pub updates: UpdateState,
     /// The fields and options of Find in Files as last used.
     pub find_in_files: FindInFilesState,
+    /// Last main-window placement in logical pixels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub main_window: Option<WindowPlacement>,
     /// The side panels.
     pub panels: PanelsState,
     /// Plugins > Spell Checker.
@@ -67,6 +70,17 @@ pub struct UserState {
     /// as JSON (`{"command":"file.save"}`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub recent_commands: Vec<String>,
+}
+
+/// The main window's restore bounds and whether it was maximized.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct WindowPlacement {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub maximized: bool,
 }
 
 /// The search results' context menu switches.
