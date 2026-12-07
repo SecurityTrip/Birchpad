@@ -399,6 +399,8 @@ fn the_inline_map_coexists_with_the_function_dock_and_has_its_own_width(cx: &mut
 #[gpui_kit::test]
 fn the_inline_map_follows_the_focused_text_pane(cx: &mut TestAppContext) {
     let (workspace, cx) = open_workspace(cx);
+    run(&workspace, PanelKind::FunctionList.invocation(), cx);
+    let function_bounds = cx.debug_bounds("workbench-dock-1").expect("Function List");
     run(&workspace, PanelKind::DocumentMap.invocation(), cx);
     cx.simulate_keystrokes(&secondary("n"));
     run(&workspace, Invocation::new("view.move-to-other-view"), cx);
@@ -414,6 +416,10 @@ fn the_inline_map_follows_the_focused_text_pane(cx: &mut TestAppContext) {
     let first = cx.debug_bounds("pane-content-0").expect("First pane");
     assert!(first.contains(&bounds(cx)));
     assert!(!second.contains(&bounds(cx)));
+    assert_eq!(cx.debug_bounds("workbench-dock-1"), Some(function_bounds));
+    run(&workspace, Invocation::new("view.focus-other-view"), cx);
+    assert!(second.contains(&bounds(cx)));
+    assert_eq!(cx.debug_bounds("workbench-dock-1"), Some(function_bounds));
 }
 
 #[gpui_kit::test]

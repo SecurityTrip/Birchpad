@@ -943,7 +943,13 @@ fn the_folder_tree_marks_git_changes_and_refreshes_external_adds(cx: &mut TestAp
     if git.run(Path::new("."), &["--version"], None).is_err() {
         return;
     }
-    let dir = tree(&[".gitignore", "sub/kept.txt", "sub/gone.txt", "modified.txt"]);
+    let dir = tree(&[
+        ".gitignore",
+        "sub/kept.txt",
+        "sub/gone.txt",
+        "modified.txt",
+        "swap/old.txt",
+    ]);
     let root = dir.path();
     let run = |args: &[&str]| git.run(root, args, None).unwrap();
     fs::write(root.join(".gitignore"), "ignored.txt\n").unwrap();
@@ -987,6 +993,25 @@ fn the_folder_tree_marks_git_changes_and_refreshes_external_adds(cx: &mut TestAp
     cx.executor().advance_clock(POLL);
     cx.run_until_parked();
     assert_eq!(statuses(cx)[new_index].git_status, Some(FileStatus::Added));
+
+    // Refresh both the filesystem listing and Git state while an unrelated subtree is open.
+    panel.update(cx, |panel, cx| panel.expand(&root.join("sub"), cx));
+    assert!(statuses(cx).iter().any(|row| row.name == "kept.txt"));
+    fs::remove_dir_all(root.join("swap")).unwrap();
+    fs::write(root.join("swap"), "now a file").unwrap();
+    fs::write(root.join("sub/fresh.txt"), "new").unwrap();
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
+    let refreshed = statuses(cx);
+    let at = |path: &str| refreshed.iter().find(|row| row.path == root.join(path));
+    assert!(at("sub").unwrap().expanded);
+    assert!(at("sub/kept.txt").is_some());
+    assert_eq!(
+        at("sub/fresh.txt").unwrap().git_status,
+        Some(FileStatus::Untracked)
+    );
+    assert!(!at("swap").unwrap().is_dir);
+    assert!(at("swap/old.txt").is_none());
 
     cx.update(|_, cx| cx.global_mut::<AppState>().settings.git.enabled = false);
     cx.executor().advance_clock(POLL);
