@@ -20,7 +20,7 @@ birchpad-diagrams = { path = "crates/diagrams", version = "0.9.1" }
 birchpad-editor = { path = "crates/editor", version = "0.9.0" }
 birchpad-find-bar = { path = "crates/find-bar", version = "0.9.0" }
 birchpad-hex-editor = { path = "crates/hex-editor", version = "0.9.0" }
-birchpad-i18n = { path = "crates/i18n", version = "0.9.1" }
+birchpad-i18n = { path = "crates/i18n", version = "0.9.2" }
 birchpad-git = { path = "crates/git", version = "0.8.0" }
 birchpad-io = { path = "crates/io", version = "0.9.0" }
 birchpad-language-servers = { path = "crates/language-servers", version = "0.9.0" }
@@ -28,7 +28,7 @@ birchpad-lsp = { path = "crates/lsp", version = "0.8.3" }
 birchpad-menu-bar = { path = "crates/menu-bar", version = "0.9.0" }
 birchpad-panels = { path = "crates/panels", version = "0.9.2" }
 birchpad-plugin = { path = "crates/plugin", version = "0.9.1" }
-birchpad-preferences = { path = "crates/preferences", version = "0.9.1" }
+birchpad-preferences = { path = "crates/preferences", version = "0.9.2" }
 birchpad-print-dialog = { path = "crates/print-dialog", version = "0.7.5" }
 birchpad-quick-pick = { path = "crates/quick-pick", version = "0.9.0" }
 birchpad-search-results = { path = "crates/search-results", version = "0.9.0" }

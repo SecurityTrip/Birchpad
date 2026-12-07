@@ -474,6 +474,17 @@ fn diagnostics_are_underlined_followed_and_listed(cx: &mut TestAppContext) {
     let drawn = cx.update(|_, cx| underlined(buffer, cx));
     assert_eq!(drawn.len(), 3);
 
+    run(&setup.workspace, Invocation::new("panel.document-map"), cx).unwrap();
+    assert!(
+        cx.debug_bounds("document-map-mark-2-0").is_some(),
+        "error mark"
+    );
+    assert!(
+        cx.debug_bounds("document-map-mark-2-1").is_some(),
+        "warning mark"
+    );
+    run(&setup.workspace, Invocation::new("panel.document-map"), cx).unwrap();
+
     // Next and Previous go around, with the message in the call tip.
     run(&setup.workspace, Invocation::new("lsp.next-diagnostic"), cx).unwrap();
     assert_eq!(selected(&setup.workspace, cx), "ё");

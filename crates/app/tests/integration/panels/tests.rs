@@ -313,7 +313,7 @@ fn dock_widths_survive_divider_drag_reopening_and_restore(cx: &mut TestAppContex
         Some(210)
     );
 
-    run(&workspace, PanelKind::DocumentMap.invocation(), cx);
+    run(&workspace, PanelKind::FunctionList.invocation(), cx);
     assert_eq!(bounds(cx).size.width, px(210.));
     run(&workspace, PanelKind::FolderWorkspace.invocation(), cx);
     assert!(cx.debug_bounds("dock-0").is_none());
@@ -345,4 +345,127 @@ fn dock_widths_survive_divider_drag_reopening_and_restore(cx: &mut TestAppContex
         .unwrap();
     let other = VisualTestContext::from_window(other, cx);
     assert_eq!(bounds(other.into_mut()).size.width, px(245.));
+}
+
+#[gpui_kit::test]
+fn the_inline_map_coexists_with_the_function_dock_and_has_its_own_width(cx: &mut TestAppContext) {
+    use gpui_kit::px;
+
+    let (workspace, cx) = open_workspace(cx);
+    assert!(cx.debug_bounds("editor-minimap").is_none());
+    run(&workspace, PanelKind::FunctionList.invocation(), cx);
+    let dock = cx.debug_bounds("dock-1").expect("Function List dock");
+    run(&workspace, PanelKind::DocumentMap.invocation(), cx);
+
+    let map = cx.debug_bounds("editor-minimap").expect("Inline map");
+    assert_eq!(map.size.width, px(112.));
+    assert!(map.right() <= dock.left());
+    assert_eq!(cx.debug_bounds("dock-1"), Some(dock));
+    assert_eq!(docks(&workspace, cx).2, Some(PanelKind::FunctionList));
+    assert!(remembered(cx).contains(&PanelKind::DocumentMap.id().to_owned()));
+    assert_eq!(
+        workspace.read_with(cx, |workspace, _| is_checked(
+            &workspace.docks,
+            &PanelKind::DocumentMap.invocation(),
+        )),
+        Some(true)
+    );
+
+    cx.update(|_, cx| {
+        cx.global_mut::<AppState>()
+            .settings
+            .appearance
+            .document_map_width = 160;
+        cx.refresh_windows();
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        cx.debug_bounds("editor-minimap").unwrap().size.width,
+        px(160.)
+    );
+
+    run(&workspace, PanelKind::DocumentMap.invocation(), cx);
+    assert!(cx.debug_bounds("editor-minimap").is_none());
+    assert_eq!(cx.debug_bounds("dock-1"), Some(dock));
+    assert!(!remembered(cx).contains(&PanelKind::DocumentMap.id().to_owned()));
+}
+
+#[gpui_kit::test]
+fn the_inline_map_follows_the_focused_text_pane(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    run(&workspace, PanelKind::DocumentMap.invocation(), cx);
+    cx.simulate_keystrokes(&secondary("n"));
+    run(&workspace, Invocation::new("view.move-to-other-view"), cx);
+    let bounds = |cx: &mut VisualTestContext| {
+        cx.debug_bounds("editor-minimap")
+            .expect("Inline map")
+            .center()
+    };
+    let second = cx.debug_bounds("pane-content-1").expect("Second pane");
+    assert!(second.contains(&bounds(cx)));
+
+    run(&workspace, Invocation::new("view.focus-other-view"), cx);
+    let first = cx.debug_bounds("pane-content-0").expect("First pane");
+    assert!(first.contains(&bounds(cx)));
+    assert!(!second.contains(&bounds(cx)));
+}
+
+#[gpui_kit::test]
+fn the_inline_map_marks_keep_their_places_and_jump_to_the_document(cx: &mut TestAppContext) {
+    use birchpad_core::{Document, Rope, motion::line_range};
+
+    let (workspace, cx) = open_workspace(cx);
+    let text = Rope::from("first\n".repeat(150));
+    let search = line_range(&text, 70);
+    let bookmark = line_range(&text, 120).start;
+    let hit = search.start..search.start + 5;
+    let view = workspace.update_in(cx, |workspace, window, cx| {
+        workspace.open_document(Document::from_text(text), window, cx);
+        workspace.active_view(cx).unwrap()
+    });
+    let buffer = view.read_with(cx, |view, _| view.buffer.clone());
+    buffer.update(cx, |buffer, cx| {
+        buffer.update_marks(cx, |marks, text| {
+            marks.bookmarks.set_lines(text, vec![120]);
+            marks.found.insert(hit.clone(), ());
+        });
+    });
+    run(&workspace, PanelKind::DocumentMap.invocation(), cx);
+    let found = || "document-map-mark-0-70";
+    let bookmarked = || "document-map-mark-1-120";
+    let search_bounds = cx.debug_bounds(found()).expect("search mark");
+    let bookmark_bounds = cx.debug_bounds(bookmarked()).expect("bookmark");
+    assert!(search_bounds.top() < bookmark_bounds.top());
+
+    view.update(cx, |view, cx| view.scroll_to_line(30, cx));
+    cx.run_until_parked();
+    assert_eq!(cx.debug_bounds(found()), Some(search_bounds));
+    assert_eq!(cx.debug_bounds(bookmarked()), Some(bookmark_bounds));
+
+    cx.simulate_click(search_bounds.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |view, _| view.selection.primary().to()),
+        hit.end
+    );
+    assert_eq!(
+        view.read_with(cx, |view, _| view.selection.primary().from()),
+        hit.start
+    );
+
+    cx.simulate_click(bookmark_bounds.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |view, _| view.selection.primary().head),
+        bookmark,
+    );
+    buffer.update(cx, |buffer, cx| {
+        buffer.update_marks(cx, |marks, text| {
+            marks.bookmarks.set_lines(text, Vec::new());
+            marks.found.clear();
+        });
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds(found()).is_none());
+    assert!(cx.debug_bounds(bookmarked()).is_none());
 }

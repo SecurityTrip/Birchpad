@@ -4,8 +4,8 @@
 //!
 //! Each side is a dock beside the documents, with a splitter. A dock with several open panels
 //! shows them as tabs; the close button closes the panel shown. The View and Edit menus open
-//! and close each panel, with a check mark on those open. The open panels are remembered in
-//! `state.toml` and come back on the next start.
+//! and close each panel, with a check mark on those open. Document Map is embedded in the
+//! active text pane, not a dock tab. Open panels are remembered in `state.toml`.
 
 pub mod folder_workspace;
 // Open Containing Folder > Terminal; tests only note it (`file_commands::Shell`).
@@ -224,6 +224,7 @@ pub struct Docks {
     shown: [Option<PanelKind>; 2],
     pub(crate) views: HashMap<PanelKind, AnyView>,
     widths: [Option<u16>; 2],
+    pub(crate) document_map_marks: Option<Entity<birchpad_panels::DocumentMapMarks>>,
 }
 
 fn side_index(side: Side) -> usize {
@@ -246,12 +247,12 @@ impl Docks {
         self.open.contains(&kind)
     }
 
-    /// The open panels of `side`, in the order they were opened.
+    /// The dock tabs of `side`, in the order they were opened.
     pub fn on_side(&self, side: Side) -> Vec<PanelKind> {
         self.open
             .iter()
             .copied()
-            .filter(|kind| kind.side() == side)
+            .filter(|kind| *kind != PanelKind::DocumentMap && kind.side() == side)
             .collect()
     }
 
@@ -279,11 +280,18 @@ impl Workspace {
         if !self.docks.views.contains_key(&kind) {
             let view = self.new_panel(kind, window, cx);
             self.docks.views.insert(kind, view);
+            if kind == PanelKind::DocumentMap {
+                let host = std::rc::Rc::new(WindowHost(cx.entity().downgrade()));
+                self.docks.document_map_marks =
+                    Some(cx.new(|cx| birchpad_panels::DocumentMapMarks::new(host, cx)));
+            }
         }
         if !self.docks.is_open(kind) {
             self.docks.open.push(kind);
         }
-        self.docks.shown[side_index(kind.side())] = Some(kind);
+        if kind != PanelKind::DocumentMap {
+            self.docks.shown[side_index(kind.side())] = Some(kind);
+        }
         self.panels_changed(cx);
     }
 
@@ -292,6 +300,13 @@ impl Workspace {
             return;
         }
         self.docks.open.retain(|open| *open != kind);
+        if kind == PanelKind::DocumentMap {
+            // Drop ephemeral pointer/preview state rather than restoring an old hover on open.
+            self.docks.views.remove(&kind);
+            self.docks.document_map_marks = None;
+            self.panels_changed(cx);
+            return;
+        }
         let side = kind.side();
         if self.docks.shown(side) == Some(kind) {
             // The panel opened last on that side takes its place.
@@ -302,7 +317,7 @@ impl Workspace {
 
     /// Shows `kind` in its dock: a click on its tab.
     pub fn show_panel(&mut self, kind: PanelKind, cx: &mut Context<Self>) {
-        if self.docks.is_open(kind) {
+        if kind != PanelKind::DocumentMap && self.docks.is_open(kind) {
             self.docks.shown[side_index(kind.side())] = Some(kind);
             cx.notify();
         }
@@ -558,6 +573,19 @@ fn remembers_panels(cx: &gpui_kit::App) -> bool {
 struct WindowHost(gpui_kit::WeakEntity<Workspace>);
 
 impl birchpad_panels::Host for WindowHost {
+    fn diagnostic_message(
+        &self,
+        buffer: gpui_kit::EntityId,
+        at: usize,
+        level: birchpad_editor::DiagnosticLevel,
+        cx: &gpui_kit::App,
+    ) -> Option<String> {
+        crate::language_servers::diagnostics(buffer, cx)
+            .into_iter()
+            .find(|diagnostic| diagnostic.level == level && diagnostic.range.start == at)
+            .map(|diagnostic| diagnostic.message)
+    }
+
     fn active_view(
         &self,
         cx: &gpui_kit::App,

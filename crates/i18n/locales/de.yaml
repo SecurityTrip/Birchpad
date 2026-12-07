@@ -1045,6 +1045,11 @@ panels:
     path: "Pfad"
   document-map:
     no-document: "Kein Dokument"
+  map-marks:
+    search: "Suchtreffer · Zeile {line}"
+    bookmark: "Lesezeichen · Zeile {line}"
+    error: "Fehler · Zeile {line}"
+    warning: "Warnung · Zeile {line}"
   folder-workspace:
     cannot-open-a-terminal-in: "in {folder} kann kein Terminal geöffnet werden: {error}"
     copy: "Kopieren"
@@ -1430,6 +1435,7 @@ preferences:
   show-the-menu-bar-hidden-alt-or-f10-shows-it: "Menüleiste anzeigen (verborgen zeigt Alt oder F10 sie)"
   show-the-pin-button-only-on-pinned-tabs: "Anheften-Knopf nur an angehefteten Registern"
   show-the-start-of-a-document-on-hover: "Beim Überfahren den Anfang eines Dokuments zeigen"
+  document-map-width-px: "Breite der Dokumentkarte (px)"
   show-the-status-bar: "Statusleiste anzeigen"
   show-the-toolbar: "Werkzeugleiste anzeigen"
   simple: "Einfach"

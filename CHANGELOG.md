@@ -8,6 +8,11 @@ version's release notes from its section here.
 
 ## [0.9.2] - 2026-12-07
 
+### Added
+
+- The Document Map sits beside the active editor, with a width preference, a hover
+  preview and clickable marks for search matches, bookmarks and language-server diagnostics.
+
 ### Fixed
 
 - The main window restores its size and maximized state when reopened ([#97](https://github.com/SecurityTrip/Birchpad/issues/97)).

@@ -234,3 +234,160 @@ fn dragging_a_long_map_does_not_scroll_again_at_the_same_position(cx: &mut TestA
     assert_eq!(first_visible(&workspace, cx), 0);
     cx.simulate_mouse_up(past_top, MouseButton::Left, Modifiers::none());
 }
+
+fn rest_on_map(at: gpui_kit::Point<Pixels>, cx: &mut VisualTestContext) {
+    cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::none());
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn the_map_previews_source_lines_without_scrolling_or_stealing_focus(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    open_lines(&workspace, 125, cx);
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace.toggle_panel(PanelKind::DocumentMap, window, cx);
+    });
+    cx.run_until_parked();
+    let map = cx.debug_bounds("document-map").expect("drawn");
+    let at = point(map.center().x, map.top() + px(LINE_HEIGHT * 103.5));
+    cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("document-map-preview").is_none(), "not yet");
+
+    rest_on_map(at, cx);
+    let popup = cx.debug_bounds("document-map-preview").expect("preview");
+    assert!(popup.right() < map.left(), "do not cover the map");
+    assert!(cx.debug_bounds("document-map-preview-line-104").is_some());
+    assert_eq!(first_visible(&workspace, cx), 0);
+    // Keystrokes still go to the editor while the passive preview is visible.
+    cx.simulate_input("?");
+    let changed = workspace.read_with(cx, |workspace, cx| {
+        workspace
+            .active_view(cx)
+            .unwrap()
+            .read(cx)
+            .buffer
+            .read(cx)
+            .doc()
+            .text()
+            .to_string()
+    });
+    assert!(changed.contains('?'), "the editor retained focus");
+}
+
+#[gpui_kit::test]
+fn map_preview_clears_on_wheel_drag_and_active_tab_change(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    open_lines(&workspace, 125, cx);
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace.toggle_panel(PanelKind::DocumentMap, window, cx);
+    });
+    cx.run_until_parked();
+    let map = cx.debug_bounds("document-map").expect("drawn");
+    let at = point(map.center().x, map.top() + px(LINE_HEIGHT * 40.5));
+    rest_on_map(at, cx);
+    assert!(cx.debug_bounds("document-map-preview-line-41").is_some());
+    cx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Lines(point(0., -3.)),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("document-map-preview").is_none(), "wheel");
+
+    rest_on_map(at, cx);
+    assert!(cx.debug_bounds("document-map-preview").is_some());
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+    let drag_to = point(at.x, at.y + px(LINE_HEIGHT));
+    cx.simulate_mouse_move(drag_to, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(300));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("document-map-preview").is_none(), "drag");
+    cx.simulate_mouse_up(drag_to, MouseButton::Left, Modifiers::none());
+
+    rest_on_map(at, cx);
+    assert!(cx.debug_bounds("document-map-preview").is_some());
+    open_lines(&workspace, 125, cx);
+    assert!(cx.debug_bounds("document-map-preview").is_none(), "tab");
+}
+
+#[gpui_kit::test]
+fn map_preview_targets_source_rows_with_wrapping_and_stops_at_the_end(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    workspace.update_in(cx, |workspace, window, cx| {
+        let text = format!("{}\nsecond\nlast 日本", "very long line ".repeat(120));
+        let doc = birchpad_core::Document::from_text(Rope::from_str(&text));
+        workspace.open_document(doc, window, cx);
+        workspace
+            .dispatch(
+                &birchpad_commands::Invocation::new("view.word-wrap"),
+                window,
+                cx,
+            )
+            .unwrap();
+        workspace.toggle_panel(PanelKind::DocumentMap, window, cx);
+    });
+    cx.run_until_parked();
+    let map = cx.debug_bounds("document-map").expect("drawn");
+    // All wrapped rows in the first source line share the first map row, not many map rows.
+    let at = |row: f32| point(map.center().x, map.top() + px(LINE_HEIGHT * row));
+    rest_on_map(at(0.5), cx);
+    assert!(cx.debug_bounds("document-map-preview-line-1").is_some());
+    rest_on_map(at(2.5), cx);
+    assert!(cx.debug_bounds("document-map-preview-line-3").is_some());
+    rest_on_map(at(3.5), cx);
+    assert!(
+        cx.debug_bounds("document-map-preview").is_none(),
+        "blank map"
+    );
+}
+
+#[gpui_kit::test]
+fn the_map_can_preview_folded_source_lines_without_unfolding(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    cx.simulate_input("fn main() {\n    println!(\"hi\");\n}\n");
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace
+            .dispatch(
+                &birchpad_commands::Invocation::with_args(
+                    "language.set",
+                    serde_json::json!({ "language": "rust" }),
+                ),
+                window,
+                cx,
+            )
+            .unwrap();
+    });
+    cx.run_until_parked();
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace
+            .dispatch(
+                &birchpad_commands::Invocation::new("view.fold-all"),
+                window,
+                cx,
+            )
+            .unwrap();
+        workspace.toggle_panel(PanelKind::DocumentMap, window, cx);
+    });
+    cx.run_until_parked();
+    let collapsed = |cx: &mut VisualTestContext| {
+        workspace.read_with(cx, |workspace, cx| {
+            workspace
+                .active_view(cx)
+                .unwrap()
+                .read(cx)
+                .collapsed_lines(cx)
+        })
+    };
+    let before = collapsed(cx);
+    assert_eq!(before, [0]);
+    let map = cx.debug_bounds("document-map").expect("drawn");
+    rest_on_map(point(map.center().x, map.top() + px(LINE_HEIGHT * 1.5)), cx);
+    assert!(cx.debug_bounds("document-map-preview-line-2").is_some());
+    assert_eq!(collapsed(cx), before, "preview never unfolds source");
+}
