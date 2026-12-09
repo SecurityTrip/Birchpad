@@ -21,6 +21,16 @@ Birchpad connects to the network for updates, project notifications, and the ope
   device. Turn receiving off in **Preferences → Updates → Receive Birchpad notifications**,
   or with `network.online-features = false`. Update checks remain separately controlled.
 
+- **Notification statistics**: on by default. Birchpad sends batches to
+  `POST https://api.birchpad.ru/v1/announcements/events` when a notice enters the
+  inbox, is shown in the center while unread, or its project link is clicked.
+  Each entry contains only the notice ID, event type and a random per-event ID
+  reused on retries; no installation ID, text, URL, or user ID. The connection
+  exposes the usual network address. Disable sending in **Preferences → Updates →
+  Send notification statistics**; unsent entries are discarded. Turning off
+  notification reception or online features also stops sending. Debug notices
+  are excluded. This is separate from install statistics.
+
 - **Checking for updates**: once a day while Birchpad runs, and when you pick Help > Check for
   Updates, it asks Birchpad's update service for the update manifest:
   `POST https://api.birchpad.ru/v1/updates/check`, with the

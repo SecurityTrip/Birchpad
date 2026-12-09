@@ -42,7 +42,6 @@ fn refresh_delivers_once_reuses_validator_and_recovers_after_a_failure(test: &mu
     let visual = window(test);
     visual.update(|window, cx| {
         assert!(badge(cx).is_none());
-        show(window, cx);
         check_with(window, cx, true, |proxy, tag| {
             assert!(proxy.is_empty());
             assert!(tag.is_none());
@@ -78,7 +77,7 @@ fn refresh_delivers_once_reuses_validator_and_recovers_after_a_failure(test: &mu
         assert_eq!(cx.global::<Delivery>().failures, 1);
         assert!(cx.global::<Delivery>().retry_at.is_some());
         assert_eq!(AppState::global(cx).state.announcements.unread(), 1);
-        change(cx, |inbox| inbox.mark_read("test-notice"));
+        show(window, cx);
         cx.global_mut::<Delivery>().last_started = None;
         check_with(window, cx, true, |_, tag| {
             assert_eq!(tag.as_deref(), Some("new-tag"));
@@ -164,13 +163,23 @@ fn active_project_links_are_explicit_and_clearing_archive_keeps_current_cards(
     assert!(visual.debug_bounds("notice-link-expired").is_none());
     click(visual, "notice-link-test-notice");
     assert_eq!(visual.opened_url().as_deref(), Some(Action::Releases.url()));
-    click(visual, "notice-read-test-notice");
     click(visual, "notification-clear-history");
     visual.update(|_, cx| {
         let inbox = &AppState::global(cx).state.announcements;
         assert_eq!(inbox.entries().len(), 1);
         assert!(inbox.entries()[0].read);
         assert!(badge(cx).is_none());
+        let events = AppState::global(cx)
+            .state
+            .notification_metrics
+            .pending(now());
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event.kind == EventKind::Clicked)
+                .count(),
+            1
+        );
     });
 }
 
@@ -202,9 +211,8 @@ fn debug_channel_reloads_file_and_leaves_the_saved_inbox_untouched(test: &mut Te
     click(visual, "notification-refresh");
     visual.update(|_, cx| {
         assert_eq!(inbox(cx).entries()[0].notice.id, "test-notice");
-        assert_eq!(inbox(cx).unread(), 1);
+        assert_eq!(inbox(cx).unread(), 0);
     });
-    click(visual, "notification-read-all");
 
     std::fs::write(&path, "{ invalid JSON").unwrap();
     click(visual, "notification-refresh");
@@ -221,11 +229,126 @@ fn debug_channel_reloads_file_and_leaves_the_saved_inbox_untouched(test: &mut Te
     visual.update(|_, cx| {
         assert_eq!(cx.global::<Delivery>().failures, 0);
         assert_eq!(inbox(cx).entries().len(), 2);
-        assert_eq!(inbox(cx).unread(), 1);
+        assert_eq!(inbox(cx).unread(), 0);
         let saved = &AppState::global(cx).state.announcements;
         assert_eq!(saved.entries().len(), 1);
         assert_eq!(saved.entries()[0].notice.id, "existing-project-notice");
         assert_eq!(saved.unread(), 1);
         assert_eq!(saved.last_attempt, None);
+        assert!(AppState::global(cx).state.notification_metrics.is_empty());
+    });
+}
+
+#[gpui_kit::test]
+fn opening_from_the_badge_clears_the_counter_and_project_toast(test: &mut TestAppContext) {
+    let visual = window(test);
+    visual.update(|window, cx| {
+        let mut feed = fresh(1);
+        let mut second = feed.announcements[0].clone();
+        second.id = "second".into();
+        feed.announcements.push(second);
+        complete(Ok(Some((feed, None))), window, cx);
+        assert_eq!(inbox(cx).unread(), 2);
+    });
+    visual.run_until_parked();
+    click(visual, "notification-center-badge");
+    visual.update(|window, cx| {
+        assert!(window.has_active_dialog(cx));
+        assert_eq!(inbox(cx).unread(), 0);
+        assert_eq!(inbox(cx).entries().len(), 2);
+        let events = AppState::global(cx)
+            .state
+            .notification_metrics
+            .pending(now());
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| e.kind == EventKind::Delivered)
+                .count(),
+            2
+        );
+        assert_eq!(
+            events.iter().filter(|e| e.kind == EventKind::Shown).count(),
+            2
+        );
+    });
+    visual.executor().advance_clock(Duration::from_secs(1));
+    visual.run_until_parked();
+    assert!(visual.debug_bounds("notification-center-badge").is_none());
+    assert!(visual.debug_bounds("open-notifications").is_none());
+}
+
+#[gpui_kit::test]
+fn failed_metrics_retry_with_original_id_and_opt_out_discards_unsent_events(
+    test: &mut TestAppContext,
+) {
+    let visual = window(test);
+    let id = visual.update(|window, cx| {
+        metrics::record(
+            cx,
+            EventKind::Delivered,
+            vec![("test-notice".into(), now() + 1800)],
+        );
+        let id = AppState::global(cx)
+            .state
+            .notification_metrics
+            .pending(now())[0]
+            .event_id;
+        metrics::flush_with(window, cx, move |_, events| {
+            assert_eq!(events[0].event_id, id);
+            false
+        });
+        id
+    });
+    visual.run_until_parked();
+    visual.update(|window, cx| {
+        assert!(cx.global::<Delivery>().metrics_retry_at.is_some());
+        assert_eq!(
+            AppState::global(cx)
+                .state
+                .notification_metrics
+                .pending(now())[0]
+                .event_id,
+            id
+        );
+        metrics::flush_with(window, cx, |_, _| panic!("retry interval ignored"));
+        cx.global_mut::<Delivery>().metrics_retry_at = None;
+        metrics::flush_with(window, cx, move |_, events| {
+            assert_eq!(events[0].event_id, id);
+            true
+        });
+    });
+    visual.run_until_parked();
+    visual.update(|window, cx| {
+        assert!(
+            AppState::global(cx)
+                .state
+                .notification_metrics
+                .pending(now())
+                .is_empty()
+        );
+        metrics::record(
+            cx,
+            EventKind::Shown,
+            vec![("test-notice".into(), now() + 1800)],
+        );
+        cx.global_mut::<AppState>()
+            .settings
+            .network
+            .announcement_metrics = false;
+        notification_settings_changed(cx);
+        metrics::record(
+            cx,
+            EventKind::Clicked,
+            vec![("test-notice".into(), now() + 1800)],
+        );
+        metrics::flush_with(window, cx, |_, _| panic!("opt-out still sent data"));
+        assert!(
+            AppState::global(cx)
+                .state
+                .notification_metrics
+                .pending(now())
+                .is_empty()
+        );
     });
 }

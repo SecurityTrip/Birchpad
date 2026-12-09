@@ -11,6 +11,12 @@ pub(super) const ENTRIES: &[Entry] = &[
     ),
     entry(
         "Updates",
+        "network.announcement-metrics",
+        "Send notification statistics",
+        Kind::Bool,
+    ),
+    entry(
+        "Updates",
         "network.catalog",
         "Online list of plugins and dictionaries",
         Kind::Text,

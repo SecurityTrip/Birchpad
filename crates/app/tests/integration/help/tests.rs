@@ -196,11 +196,8 @@ fn notification_center_opens_from_help_while_receiving_is_disabled(cx: &mut Test
     run(&workspace, "help.notifications", cx);
     assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
     cx.update(|_, cx| {
-        assert_eq!(AppState::global(cx).state.announcements.unread(), 1);
-    });
-    crate::workspace::click_on("notification-read-all", gpui_kit::MouseButton::Left, cx);
-    cx.run_until_parked();
-    cx.update(|_, cx| {
-        assert_eq!(AppState::global(cx).state.announcements.unread(), 0);
+        let inbox = &AppState::global(cx).state.announcements;
+        assert_eq!(inbox.unread(), 0);
+        assert_eq!(inbox.entries().len(), 1);
     });
 }

@@ -185,3 +185,17 @@ fn announcement_state_survives_restart_and_old_state_still_loads() {
     let saved = toml::to_string(&state).unwrap();
     assert_eq!(toml::from_str::<UserState>(&saved).unwrap(), state);
 }
+
+#[test]
+fn unsent_notification_receipts_keep_their_ids_across_restart() {
+    use birchpad_notifications::EventKind;
+
+    let mut state = UserState::default();
+    state
+        .notification_metrics
+        .record("test", EventKind::Shown, 150, 100);
+    let pending = state.notification_metrics.pending(100);
+    let saved = toml::to_string(&state).unwrap();
+    let restored: UserState = toml::from_str(&saved).unwrap();
+    assert_eq!(restored.notification_metrics.pending(101), pending);
+}

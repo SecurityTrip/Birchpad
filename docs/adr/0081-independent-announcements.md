@@ -11,8 +11,7 @@ notifications.
 
 A shared anonymous HTTPS feed is polled approximately every 15 minutes while online
 delivery is enabled; the user can also check from **Help → Birchpad Notifications**.
-Matching by release version, OS and build channel happens locally. The server
-does not learn whether an announcement was seen or opened. The setting
+Matching by release version, OS and build channel happens locally. The GET request carries no delivery or viewing information. The setting
 `network.announcements` and the existing OnlineFeatures policy control the network
 request, not access to saved history.
 
@@ -28,3 +27,10 @@ through the separate HTTP route. See the [contract and runbook](../../packaging/
 Debug development builds can opt into a local JSON fixture at launch, reload it
 from the same center, and exercise an in-memory inbox without signing keys or
 production requests. Optimized release builds do not compile that source.
+
+
+Opening the center marks the inbox read and dismisses its toast. New entries
+shown in the active center are read automatically. A separate POST accepts
+delivery, shown and project-link events. This setting defaults on, can be
+disabled independently, and sends no installation ID. Retries reuse their
+per-event UUID. Debug notifications do not enter the statistics outbox.

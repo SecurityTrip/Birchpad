@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use birchpad_notifications::{
-    self as notices, Action, Channel, Client, Feed, Level, Platform, Response,
+    self as notices, Action, Channel, Client, EventKind, Feed, Level, Platform, Response,
 };
 use birchpad_update::{HttpTransport, manifest};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -21,6 +21,7 @@ use crate::updates::now;
 
 #[cfg(debug_assertions)]
 mod debug;
+mod metrics;
 
 #[derive(Default)]
 struct Delivery {
@@ -31,6 +32,9 @@ struct Delivery {
     retry_at: Option<Instant>,
     failures: u32,
     checking: bool,
+    center: Option<AnyWindowHandle>,
+    metrics_sending: bool,
+    metrics_retry_at: Option<Instant>,
 }
 impl Global for Delivery {}
 
@@ -71,7 +75,10 @@ pub(crate) fn start(window: AnyWindowHandle, cx: &mut App) {
             .await;
         loop {
             if cx
-                .update_window(window, |_, window, cx| check(window, cx, false))
+                .update_window(window, |_, window, cx| {
+                    check(window, cx, false);
+                    metrics::flush(window, cx);
+                })
                 .is_err()
             {
                 break;
@@ -193,17 +200,34 @@ fn complete(result: FetchResult, window: &mut Window, cx: &mut App) {
         }
     }
     // A cached, still valid signed feed also advances schedules while the server is offline.
-    let mut inbox = AppState::global(cx).state.announcements.clone();
+    let previous = &AppState::global(cx).state.announcements;
+    let mut inbox = previous.clone();
     let at = now();
     let added = cx
         .global::<Delivery>()
         .cached
         .as_ref()
         .map_or(0, |(feed, _)| inbox.apply(feed, &current_client(), at));
-    if inbox != AppState::global(cx).state.announcements {
+    if inbox != *previous {
+        let delivered = if added > 0 && metrics::allowed(cx) {
+            let known = previous.entries();
+            inbox
+                .entries()
+                .into_iter()
+                .filter(|entry| !known.iter().any(|old| entry.notice.id == old.notice.id))
+                .map(|entry| (entry.notice.id.clone(), entry.notice.expires))
+                .collect()
+        } else {
+            Vec::new()
+        };
         AppState::update_state(cx, |state, _| state.announcements = inbox);
+        metrics::record(cx, EventKind::Delivered, delivered);
     }
     present_new(added, window, cx);
+}
+
+pub(crate) fn notification_settings_changed(cx: &mut App) {
+    metrics::disabled_changed(cx);
 }
 
 fn current_client() -> Client {
@@ -214,16 +238,49 @@ fn current_client() -> Client {
     }
 }
 
+struct ProjectNoticeToast;
+
+fn center_visible(window: &mut Window, cx: &mut App) -> bool {
+    cx.try_global::<Delivery>()
+        .and_then(|delivery| delivery.center)
+        == Some(window.window_handle())
+        && window.has_active_dialog(cx)
+}
+
+fn acknowledge(window: &mut Window, cx: &mut App) {
+    if inbox(cx).unread() > 0 {
+        let shown = if metrics::allowed(cx) {
+            inbox(cx)
+                .entries()
+                .into_iter()
+                .filter(|entry| !entry.read)
+                .map(|entry| (entry.notice.id.clone(), entry.notice.expires))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        change(cx, notices::Inbox::mark_all_read);
+        metrics::record(cx, EventKind::Shown, shown);
+    }
+    window.remove_notification::<ProjectNoticeToast>(cx);
+}
+
 fn present_new(added: usize, window: &mut Window, cx: &mut App) {
-    if added > 0 && window.is_window_active() {
+    if window.is_window_active() && center_visible(window, cx) {
+        acknowledge(window, cx);
+    } else if inbox(cx).unread() == 0 {
+        window.remove_notification::<ProjectNoticeToast>(cx);
+    } else if added > 0 && window.is_window_active() {
         window.push_notification(
             Notification::new()
+                .id::<ProjectNoticeToast>()
                 .title(t!("announcements.title"))
                 .delivery(NotificationDelivery::InApp)
                 .placement(Anchor::BottomRight)
-                .message(t!("announcements.arrived", count = added))
+                .message(t!("announcements.arrived"))
                 .action(|_, _, _| {
                     Button::new("open-notifications")
+                        .debug_selector(|| "open-notifications".into())
                         .label(t!("announcements.open"))
                         .on_click(|_, window, cx| show(window, cx))
                 }),
@@ -278,6 +335,13 @@ fn action_label(action: Action) -> String {
 }
 
 fn show(window: &mut Window, cx: &mut App) {
+    acknowledge(window, cx);
+    if center_visible(window, cx) {
+        return;
+    }
+    if cx.try_global::<Delivery>().is_some() {
+        cx.global_mut::<Delivery>().center = Some(window.window_handle());
+    }
     window.open_dialog(cx, |dialog, _, cx| {
         let language = birchpad_i18n::language();
         let inbox = inbox(cx);
@@ -309,9 +373,8 @@ fn show(window: &mut Window, cx: &mut App) {
             .into_iter()
             .filter_map(|entry| {
                 let copy = entry.notice.localized(&language)?;
-                let id = entry.notice.id.clone();
                 let at = now();
-                let mut rows = div()
+                let rows = div()
                     .flex()
                     .flex_col()
                     .gap_1()
@@ -328,43 +391,41 @@ fn show(window: &mut Window, cx: &mut App) {
                         div()
                             .text_sm()
                             .text_color(muted)
-                            .child(if entry.read {
-                                t!("announcements.read")
-                            } else {
-                                t!("announcements.new")
-                            })
                             .when(entry.notice.level == Level::Important, |row| {
-                                row.child(" · ").child(t!("announcements.important"))
+                                row.child(t!("announcements.important"))
                             })
                             .when(entry.notice.expires <= at, |row| {
-                                row.child(" · ").child(t!("announcements.archived"))
+                                row.when(entry.notice.level == Level::Important, |row| {
+                                    row.child(" · ")
+                                })
+                                .child(t!("announcements.archived"))
                             }),
                     )
                     .child(div().min_w_0().child(copy.body.clone()));
-                let mark = (!entry.read).then(|| {
-                    let selector = format!("notice-read-{id}");
-                    Button::new(selector.clone())
-                        .debug_selector(move || selector)
-                        .xsmall()
-                        .label(t!("announcements.mark-read"))
-                        .on_click(move |_, _, cx| change(cx, |inbox| inbox.mark_read(&id)))
-                });
                 let link = entry
                     .notice
                     .action
                     .filter(|_| entry.notice.is_active(at))
                     .map(|action| {
-                        let selector = format!("notice-link-{}", entry.notice.id);
+                        let id = entry.notice.id.clone();
+                        let expires = entry.notice.expires;
+                        let selector = format!("notice-link-{id}");
                         Button::new(selector.clone())
                             .debug_selector(move || selector)
                             .xsmall()
                             .label(action_label(action))
-                            .on_click(move |_, _, cx| cx.open_url(action.url()))
+                            .on_click(move |_, _, cx| {
+                                if now() < expires {
+                                    metrics::record(
+                                        cx,
+                                        EventKind::Clicked,
+                                        vec![(id.clone(), expires)],
+                                    );
+                                    cx.open_url(action.url());
+                                }
+                            })
                     });
-                if mark.is_some() || link.is_some() {
-                    rows = rows.child(div().flex().gap_2().children(mark).children(link));
-                }
-                Some(rows)
+                Some(rows.children(link.map(|link| div().flex().child(link))))
             })
             .collect::<Vec<_>>();
         let has_archive = inbox
@@ -397,14 +458,6 @@ fn show(window: &mut Window, cx: &mut App) {
                                     .label(t!("announcements.refresh"))
                                     .disabled(!can_fetch || busy)
                                     .on_click(|_, window, cx| check(window, cx, true)),
-                            )
-                            .child(
-                                Button::new("notification-read-all")
-                                    .debug_selector(|| "notification-read-all".into())
-                                    .xsmall()
-                                    .label(t!("announcements.mark-all-read"))
-                                    .disabled(inbox.unread() == 0)
-                                    .on_click(|_, _, cx| change(cx, notices::Inbox::mark_all_read)),
                             )
                             .when(has_archive, |row| {
                                 row.child(
@@ -440,6 +493,15 @@ fn show(window: &mut Window, cx: &mut App) {
                 )),
             )
             .on_ok(|_, _, _| true)
+            .on_close(|_, window, cx| {
+                if cx
+                    .try_global::<Delivery>()
+                    .and_then(|delivery| delivery.center)
+                    == Some(window.window_handle())
+                {
+                    cx.global_mut::<Delivery>().center = None;
+                }
+            })
     });
 }
 

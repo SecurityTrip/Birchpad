@@ -94,3 +94,19 @@ fn announcement_preference_is_independent_of_updates_and_statistics() {
     assert!(check_setting("network.announcements", &toml::Value::Boolean(false)).is_ok());
     assert!(check_setting("network.announcements", &toml::Value::Integer(0)).is_err());
 }
+
+#[test]
+fn notification_statistics_default_on_and_can_be_disabled_independently() {
+    assert!(
+        resolve(Sources::default())
+            .settings
+            .network
+            .announcement_metrics
+    );
+    let resolved = resolve(Sources {
+        user: table("network.announcement-metrics = false"),
+        ..Sources::default()
+    });
+    assert!(resolved.settings.network.announcements);
+    assert!(!resolved.settings.network.announcement_metrics);
+}

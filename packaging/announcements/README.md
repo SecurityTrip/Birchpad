@@ -80,3 +80,21 @@ This source is only compiled into builds with debug assertions and is selected
 only for the development build channel. Normal release builds ignore the
 environment variable and use only the signed HTTPS feed. The local test mode
 does not contact that feed or write test notices to the real inbox.
+
+## Notification statistics
+
+`POST /v1/announcements/events` accepts a JSON object with an `events` array
+(1–32 entries). Each event contains only `event_id` (random UUIDv4 per event),
+`notification_id`, and `kind` (`delivered`, `shown`, or `clicked`). Delivery
+means it entered the local inbox; shown means an unread notice was included in
+the opened center; clicked means the user used the notice's project link.
+
+Count unique event IDs by notice and kind. Treat each request as a batch:
+validate it before counting anything, make retries idempotent for at least seven
+days, and return empty `204` even for already-counted valid events. Non-204 or
+transport failures are retried with the same IDs for up to seven days. Do not
+retain IP addresses or raw request logs for analytics. No installation ID or
+client fingerprint is sent; counts are estimates, not verified unique users.
+
+Statistics are on by default and independent from installation statistics.
+Turning them off discards the pending queue. The local debug channel sends none.

@@ -1,6 +1,11 @@
 //! Signed, anonymous delivery of project notices. No UI, updater, or telemetry dependencies.
 
 mod inbox;
+mod metrics;
+
+#[cfg(any(feature = "http", test))]
+pub use metrics::submit;
+pub use metrics::{Event, EventKind, Metrics};
 
 pub use inbox::{Inbox, InboxEntry};
 
@@ -14,6 +19,7 @@ use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 
 pub const URL: &str = "https://api.birchpad.ru/v1/announcements";
+pub const EVENTS_URL: &str = "https://api.birchpad.ru/v1/announcements/events";
 pub const MAX_FEED_BYTES: u64 = 128 * 1024;
 const DOMAIN: &[u8] = b"birchpad-announcements-v2\0";
 pub const POLL_SECONDS: u64 = 15 * 60;
