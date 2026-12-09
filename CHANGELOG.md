@@ -28,6 +28,8 @@ version's release notes from its section here.
 
 ### Fixed
 
+- Replace keeps the text around regex matches available to lookaround assertions.
+
 - Localized all Folder as Workspace context menu actions. Input context menus and toolkit dialog
   buttons now follow the selected interface language.
 
