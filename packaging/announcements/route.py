@@ -4,7 +4,7 @@ import hashlib
 from pathlib import Path
 
 PATH = "/v1/announcements"
-MAX_BYTES = 64 * 1024
+MAX_BYTES = 128 * 1024
 
 
 def make_handler(feed_path, downstream):

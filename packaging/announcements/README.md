@@ -1,42 +1,56 @@
-# Birchpad announcements, v1
+# Birchpad notification delivery
 
-The existing update service can expose an independent HTTPS route:
-`GET https://api.birchpad.ru/v1/announcements`. Do not send it to the update
-statistics handler. It has no request body, installation ID, cookie or
-authentication. The only optional request header for this feature is
-`If-None-Match`. Do not add analytics or retain per-request logs for this route.
+Mount `GET https://api.birchpad.ru/v1/announcements` separately from the
+update and statistics routes. The application sends no installation ID,
+version, locale, cookie, request body or receipt. Audience filtering and
+read state are local. Do not retain access logs or add analytics to this route.
 
 Serve the exact bytes of an offline-signed JSON envelope with
 `Content-Type: application/json`, a content-based `ETag` and
 `Cache-Control: public, max-age=60`. Return an empty `304 Not Modified` for
-a matching validator, and `503` if no valid-sized feed is installed. No redirect
-or GitHub fallback. The dependency-free WSGI adapter in `route.py` is a reference
-implementation. It passes other routes, including `POST /v1/updates/check`, through.
-If the service is not WSGI, mount the same static response contract in its router.
-Keep the signing keys off the server.
+a matching validator, and `503` if no bounded feed is present. Never redirect.
+The dependency-free WSGI adapter in `route.py` leaves other routes (including
+`POST /v1/updates/check`) unchanged. For another server stack, mirror the
+same static response contract. Keep signing keys off the server.
 
-## Prepare and publish a notice
+## Author a feed
 
-1. Copy `thanks-100.example.json` and set `starts` and `expires` to actual Unix
-   timestamps in UTC. The example uses 1–8 January 2030 as placeholders. Use an
-   English fallback and translations where available. Confirm that the count is of
-   installations registered by Birchpad, not GitHub package downloads.
-2. On the maintainer's machine, sign the feed with one or more existing trusted key
-   files (base64 Ed25519 seed, same input format as the update signer):
+- `schema`: **2** (the v1 URL is the HTTP routing contract, not the signed payload version).
+- `revision`: positive, strictly increasing integer on every published change,
+  including expiry extension and withdrawal. Never reuse a revision for different content.
+- `expires`: UTC Unix seconds; the feed is invalid at or after this timestamp.
+- `announcements`: up to 32 live or scheduled notices. Each has a stable `id`,
+  `starts` (inclusive), `expires` (exclusive) and a `text` map keyed by
+  `en`, `ru`, `de`, `es`, or `fr`. English is required as a fallback.
+  Each translation has a title (96 characters) and plain-text body (1200 characters).
+  `level` is `info` (default) or `important`. Optional `action` is one of
+  `releases`, `discussions`, or `homepage`. The client supplies the destination
+  and opens it only on a click; a feed cannot supply a URL or run a command.
+- Optional `audience`: `version` (a SemVer requirement on the numeric release base),
+  `platforms` (`windows`, `macos`, `linux`), and `channels` (`stable`, `beta`,
+  `nightly`, `development`). Omitted or empty selectors don't restrict delivery.
+  All configured dimensions must match; values in an array are alternatives. For example:
+  `"audience": {"version": ">=0.9.3, <0.9.4", "platforms": ["windows"], "channels": ["stable"]}`.
+- Optional `withdrawn`: up to 128 IDs to remove from local history after the next
+  successful check. Do not also list an ID as active. Keep revoked IDs in subsequent
+  revisions long enough for offline installations to return. Omission or expiry
+  alone does not erase delivered history. Editing a delivered ID does not mark it unread.
+
+## Sign and publish
+
+1. Copy [the 100-install example](thanks-100.example.json) and replace its placeholder dates.
+   Check that the source measures installations, not GitHub package downloads.
+   For an initial staging feed, use an empty `announcements` array.
+2. On the maintainer's machine, use one or more trusted key files (the same base64
+   Ed25519 seed file format as the update signer; signatures have a separate domain):
    ```sh
    cargo run --locked -p birchpad-release-tool --example sign-announcements -- \
      feed.json announcements.next.json /path/to/private-key
    ```
-   The signature is domain-separated from update signatures. No private key,
-   signing service, or arbitrary-message endpoint needs to be deployed.
-3. Deploy the signed envelope to the update service as `announcements.json`
-   (replace atomically on the same filesystem). Test the response with ordinary
-   and conditional GETs, and verify an update check is unchanged. For staging or
-   before first publication, serve a signed feed with an empty `announcements`
-   array instead. Never reuse an ID for a different notice.
-
-The client accepts at most 64 KiB, up to 32 entries, and at most 300 characters
-of plain text per translation. An entry's time range must be contained in the
-feed's validity and uses an exclusive expiry. Notices are not executable and
-cannot initiate a download, open a page or run a command. An invalid, expired or
-unreachable feed is ignored.
+   Signing validates the complete feed, including the 128 KiB envelope limit, and
+   refuses to overwrite an existing output.
+3. Transfer only the signed envelope to the service; replace the production file
+   atomically on the same filesystem. Check that the unchanged route returns
+   `304`, an independent update check still works, and Birchpad shows a matching
+   notice under **Help → Birchpad Notifications**. Leave an empty signed feed in
+   place if there is nothing to announce.

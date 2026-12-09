@@ -11,7 +11,6 @@
 //!
 //! [`check`] never touches the network when `updates.mode` is `off`.
 
-pub mod announcements;
 pub mod catalog;
 pub mod component;
 pub mod install;
@@ -343,6 +342,11 @@ impl HttpTransport {
             .build();
         let agent = ureq::Agent::new_with_config(config);
         Self { agent, stall }
+    }
+
+    /// Clone the configured HTTPS agent for services with their own request protocol.
+    pub fn https_agent(&self) -> ureq::Agent {
+        self.agent.clone()
     }
 
     /// A failed read of a body, said as a stall when nothing arrived in time.

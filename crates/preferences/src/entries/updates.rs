@@ -6,7 +6,7 @@ pub(super) const ENTRIES: &[Entry] = &[
     entry(
         "Updates",
         "network.announcements",
-        "Show Birchpad announcements",
+        "Receive Birchpad notifications",
         Kind::Bool,
     ),
     entry(

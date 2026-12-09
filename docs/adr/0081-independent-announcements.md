@@ -1,17 +1,26 @@
-# ADR 0081: Independent project announcements
+# ADR 0081: An independent notification center
 
-- Status: accepted
-- Date: 2026-12-09
+## Decision
 
-Project notices can change without a new release. They use a separate HTTPS GET
-on the update service, with a content validator, never the statistics endpoint.
-They use a domain-separated Ed25519 envelope signed offline. A compromised web
-server cannot create notices, and a notice signature cannot sign an update.
+Birchpad 0.9.3 adds a first-class notification center for news, known issues and
+milestones. `birchpad-notifications` owns the signed wire format, delivery,
+audience rules and the bounded local inbox. It has no GUI or updater dependency.
+The app uses the existing HTTPS/proxy setup and trusted public keys, but verifies a
+separate signature domain. It never uses the update or statistics request to receive
+notifications.
 
-The main window waits 30–90 seconds on launch, then polls every 15 minutes plus
-jitter without blocking the UI. A recent attempt survives restarts; transient
-errors back off up to two hours. Only one currently valid unseen notice is
-shown per poll, as plain text with a dismiss button. The ID is remembered
-locally. Neither update mode nor install-statistics settings govern announcements;
-the independent preference and the global online-features setting do.
-See the [server contract](../../packaging/announcements/README.md).
+A shared anonymous HTTPS feed is polled approximately every 15 minutes while online
+delivery is enabled; the user can also check from **Help → Birchpad Notifications**.
+Matching by release version, OS and build channel happens locally. The server
+does not learn whether an announcement was seen or opened. The setting
+`network.announcements` and the existing OnlineFeatures policy control the network
+request, not access to saved history.
+
+The inbox retains at most 128 notices after restart, distinguishes read and unread,
+retains delivered notices after expiry, and supports explicit withdrawal and manual
+archive clearing. The application shows an unread count and, if its window is active,
+an in-app prompt when new items arrive. Plain-text notices may offer only fixed
+project links, with no executable actions, web content or OS push notifications.
+
+Maintainers author a versioned feed, sign it offline, and publish the result
+through the separate HTTP route. See the [contract and runbook](../../packaging/announcements/README.md).

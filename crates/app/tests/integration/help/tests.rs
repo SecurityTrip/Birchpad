@@ -170,3 +170,37 @@ fn a_proxy_set_by_policy_cannot_be_changed(cx: &mut TestAppContext) {
     let error = proxy_dialog().read_with(cx, |dialog, _| dialog.error.clone());
     assert!(error.is_some(), "the dialog says why");
 }
+
+#[gpui_kit::test]
+fn notification_center_opens_from_help_while_receiving_is_disabled(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    cx.update(|_, cx| {
+        let state = cx.global_mut::<AppState>();
+        state.settings.network.announcements = false;
+        let feed = serde_json::from_str(
+            r#"{
+            "schema":2,"revision":1,"expires":200,"announcements":[{
+                "id":"thanks-100","starts":100,"expires":150,
+                "text":{"en":{"title":"Milestone","body":"Thank you!"}}
+            }]
+        }"#,
+        )
+        .unwrap();
+        let client = birchpad_notifications::Client {
+            version: None,
+            platform: None,
+            channel: None,
+        };
+        assert_eq!(state.state.announcements.apply(&feed, &client, 100), 1);
+    });
+    run(&workspace, "help.notifications", cx);
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+    cx.update(|_, cx| {
+        assert_eq!(AppState::global(cx).state.announcements.unread(), 1);
+    });
+    crate::workspace::click_on("notification-read-all", gpui_kit::MouseButton::Left, cx);
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        assert_eq!(AppState::global(cx).state.announcements.unread(), 0);
+    });
+}

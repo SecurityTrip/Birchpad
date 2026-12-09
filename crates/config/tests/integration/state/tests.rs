@@ -164,12 +164,24 @@ fn folder_expansion_state_round_trips_and_old_state_stays_readable() {
 fn announcement_state_survives_restart_and_old_state_still_loads() {
     let mut state: UserState = toml::from_str("zoom = 1").unwrap();
     assert_eq!(state.announcements.last_attempt, None);
-    assert!(state.announcements.seen.is_empty());
+    assert!(state.announcements.entries().is_empty());
     state.announcements.last_attempt = Some(42);
-    state
-        .announcements
-        .seen
-        .insert("thanks-100".to_owned(), 100);
+    let feed = serde_json::from_str(
+        r#"{
+        "schema":2,"revision":3,"expires":200,"announcements":[{
+            "id":"thanks-100","starts":100,"expires":150,
+            "text":{"en":{"title":"Hi","body":"Thank you!"}}
+        }]
+    }"#,
+    )
+    .unwrap();
+    let client = birchpad_notifications::Client {
+        version: None,
+        platform: None,
+        channel: None,
+    };
+    assert_eq!(state.announcements.apply(&feed, &client, 100), 1);
+    state.announcements.mark_all_read();
     let saved = toml::to_string(&state).unwrap();
     assert_eq!(toml::from_str::<UserState>(&saved).unwrap(), state);
 }

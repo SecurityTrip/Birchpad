@@ -15,10 +15,11 @@ A fast, extensible, cross-platform text editor in the spirit of Notepad++, writt
 > with Notepad++ comes next. Expect rough edges. See the [roadmap](docs/ROADMAP.md) and the
 > [changelog](CHANGELOG.md).
 
-## Project announcements (0.9.3)
+## Notification center (0.9.3)
 
-Birchpad can show a short in-app notice from the project, even with update checks disabled.
-Turn off **Preferences → Updates → Show Birchpad announcements** if you prefer not to receive them.
+Open **Help → Birchpad Notifications** to see new notices and saved history, mark
+them read, or check now. It works independently of update checks. Stop receiving
+new notices in **Preferences → Updates → Receive Birchpad notifications**.
 See the [privacy policy](PRIVACY.md#network-requests) for what the request sends.
 
 ## Goals

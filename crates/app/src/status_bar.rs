@@ -135,6 +135,7 @@ pub fn render<V: 'static>(
         .filter(|download| download.in_status_bar())
         .cloned()
         .map(|download| section(crate::updates::status_bar_item(download)));
+    let badge = crate::announcements::badge(cx).map(section);
     let Some(info) = info else {
         return bar
             .child(
@@ -143,7 +144,8 @@ pub fn render<V: 'static>(
                     .flex_1()
                     .child(t!("status-bar.normal-text-file")),
             )
-            .children(update);
+            .children(update)
+            .children(badge);
     };
     bar = bar.child(
         div().px_3().flex_1().child(
@@ -156,6 +158,7 @@ pub fn render<V: 'static>(
     let format = info.format;
     bar = bar
         .children(update)
+        .children(badge)
         .child(section(length))
         .child(section(position))
         .child(section(selection))

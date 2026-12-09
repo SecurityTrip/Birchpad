@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "expires": 1894060800,
   "announcements": [
     {
@@ -7,12 +7,29 @@
       "starts": 1893456000,
       "expires": 1894060800,
       "text": {
-        "en": "Birchpad has passed 100 installations. Thanks for using the editor and helping make it better! 💚",
-        "ru": "У Birchpad уже больше 100 установок! Спасибо, что пользуетесь редактором и помогаете делать его лучше 💚",
-        "de": "Birchpad wurde über 100 Mal installiert. Danke, dass ihr den Editor nutzt und ihn mit uns verbessert! 💚",
-        "es": "Birchpad ya supera las 100 instalaciones. ¡Gracias por usar el editor y ayudarnos a mejorarlo! 💚",
-        "fr": "Birchpad a dépassé les 100 installations. Merci d’utiliser l’éditeur et de nous aider à l’améliorer ! 💚"
-      }
+        "en": {
+          "title": "100+ installations",
+          "body": "Birchpad has passed 100 installations. Thanks for using the editor and helping make it better! 💚"
+        },
+        "ru": {
+          "title": "Больше 100 установок",
+          "body": "У Birchpad уже больше 100 установок! Спасибо, что пользуетесь редактором и помогаете делать его лучше 💚"
+        },
+        "de": {
+          "title": "Über 100 Installationen",
+          "body": "Birchpad wurde über 100 Mal installiert. Danke, dass ihr den Editor nutzt und ihn mit uns verbessert! 💚"
+        },
+        "es": {
+          "title": "Más de 100 instalaciones",
+          "body": "Birchpad ya supera las 100 instalaciones. ¡Gracias por usar el editor y ayudarnos a mejorarlo! 💚"
+        },
+        "fr": {
+          "title": "Plus de 100 installations",
+          "body": "Birchpad a dépassé les 100 installations. Merci d’utiliser l’éditeur et de nous aider à l’améliorer ! 💚"
+        }
+      },
+      "level": "info"
     }
-  ]
+  ],
+  "revision": 1
 }

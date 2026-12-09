@@ -8,7 +8,7 @@ version's release notes from its section here.
 
 ### Added
 
-- Optional, signed project announcements delivered separately from updates and install statistics.
+- Notification center with read state, local history and an unread badge. Signed notices can target versions, platforms and build channels without sending that information to the server.
 
 ## [0.9.2] - 2026-12-07
 

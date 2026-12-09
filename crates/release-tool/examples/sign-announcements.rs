@@ -2,7 +2,8 @@
 use std::{env, fs, path::PathBuf};
 
 use anyhow::{Context as _, Result, ensure};
-use birchpad_update::{announcements, manifest};
+use birchpad_notifications as announcements;
+use birchpad_update::manifest;
 
 fn main() -> Result<()> {
     let args = env::args_os()

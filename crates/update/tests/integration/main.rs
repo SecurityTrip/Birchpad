@@ -22,6 +22,3 @@ mod statistics;
 
 #[path = "tests.rs"]
 mod lib_tests;
-
-#[path = "announcements/tests.rs"]
-mod announcements;

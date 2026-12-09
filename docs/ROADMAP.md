@@ -1245,10 +1245,11 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
       The maintainer reviews the draft's artifacts before publishing. See
       [ADR 0079](adr/0079-persistent-window-and-panel-layout.md).
 
-### Release 0.9.3: project announcements
+### Release 0.9.3: notification center
 
-- [x] Optional signed announcements through a separate endpoint, offline signing,
-      local deduplication and automated client and route tests ([ADR 0081](adr/0081-independent-announcements.md)).
+- [x] Local inbox with unread count, archive and a separate receiving setting.
+- [x] Signed feed with version, platform and channel targeting, offline publishing tools
+      and automated contract tests ([ADR 0081](adr/0081-independent-announcements.md)).
 - [ ] Integrate the route into the production update service and verify before release.
 - [ ] Release 0.9.3.
 

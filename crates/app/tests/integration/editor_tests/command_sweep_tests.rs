@@ -41,6 +41,7 @@ const SKIPPED: &[&str] = &[
     "edit.column-editor",
     "search.go-to",
     "help.check-updates",
+    "help.notifications",
     "help.update-now",
     "help.restart-to-update",
     "help.about",

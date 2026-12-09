@@ -1204,7 +1204,7 @@ pub fn terminal_output(data: &[u8]) -> bool {
 /// Random network envelopes and decoded feed data never panic. The structurally valid subset
 /// can be signed, verified, selected and rendered as plain text again.
 pub fn announcements(data: &[u8]) -> bool {
-    use birchpad_update::announcements::{Feed, sign, verify};
+    use birchpad_notifications::{Feed, sign, verify};
     let key = SigningKey::from_bytes(&[5; 32]);
     let keys = [key.verifying_key()];
     let served = verify(data, &keys, 0).is_ok();
