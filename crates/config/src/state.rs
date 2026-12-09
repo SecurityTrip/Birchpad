@@ -44,6 +44,7 @@ pub struct UserState {
     pub split: SplitOrientation,
     /// What update checks remember.
     pub updates: UpdateState,
+    pub announcements: AnnouncementState,
     /// The fields and options of Find in Files as last used.
     pub find_in_files: FindInFilesState,
     /// Last main-window placement in logical pixels.
@@ -249,4 +250,12 @@ impl UserState {
         self.recent_commands
             .truncate(limit.min(MAX_RECENT_COMMANDS));
     }
+}
+
+/// Announcement state stays on this device and is not reported to the update service.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct AnnouncementState {
+    pub last_attempt: Option<u64>,
+    pub seen: std::collections::BTreeMap<String, u64>,
 }

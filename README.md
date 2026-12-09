@@ -6,7 +6,7 @@ English · [Русский](README.ru.md)
 
 A fast, extensible, cross-platform text editor in the spirit of Notepad++, written in Rust.
 
-> **Version: 0.9.2.** A Notepad++-like editor: tabs and split views, encodings, syntax
+> **Version: 0.9.3.** A Notepad++-like editor: tabs and split views, encodings, syntax
 > highlighting for 50 languages with folding, multi-cursor and column editing, bookmarks,
 > sessions that keep unsaved work, Find in Files, macros, themes, an interface in English,
 > German, Spanish, French and Russian, plugins as WebAssembly components and scripts in Rhai, with Compare, JSON and XML
@@ -14,6 +14,12 @@ A fast, extensible, cross-platform text editor in the spirit of Notepad++, writt
 > language servers, Git's changes in the margin and a terminal. Full parity
 > with Notepad++ comes next. Expect rough edges. See the [roadmap](docs/ROADMAP.md) and the
 > [changelog](CHANGELOG.md).
+
+## Project announcements (0.9.3)
+
+Birchpad can show a short in-app notice from the project, even with update checks disabled.
+Turn off **Preferences → Updates → Show Birchpad announcements** if you prefer not to receive them.
+See the [privacy policy](PRIVACY.md#network-requests) for what the request sends.
 
 ## Goals
 

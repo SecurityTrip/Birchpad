@@ -1433,6 +1433,7 @@ preferences:
   search-results-one-entry-per-line: "Результаты поиска: одна запись на строку"
   searching: "Поиск"
   selected-text-in-its-own-color: "Выделенный текст своим цветом"
+  show-birchpad-announcements: "Показывать объявления Birchpad"
   send-install-statistics: "Отправлять статистику установок"
   server-command-line: "Командная строка"
   servers-by-language: "Серверы по языкам"
@@ -2053,3 +2054,6 @@ sftp:
   online-disabled: "Удалённое редактирование отключено политикой OnlineFeatures."
   inexact-decoding: "Не удалось точно декодировать удалённый файл. Правки не внесены."
   saving: "Удалённое сохранение уже выполняется."
+
+announcements:
+  title: "Новости Birchpad"

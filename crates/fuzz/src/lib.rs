@@ -44,6 +44,7 @@ pub const TARGETS: &[(&str, Check)] = &[
     ("command_line", command_line),
     ("instance_message", instance_message),
     ("manifest", manifest),
+    ("announcements", announcements),
     ("plugin_manifest", plugin_manifest),
     ("catalog", catalog),
     ("json", json),
@@ -1198,4 +1199,27 @@ pub fn terminal_output(data: &[u8]) -> bool {
     emulator.scroll_to_bottom();
     check(&emulator, 7, 3);
     !data.is_empty()
+}
+
+/// Random network envelopes and decoded feed data never panic. The structurally valid subset
+/// can be signed, verified, selected and rendered as plain text again.
+pub fn announcements(data: &[u8]) -> bool {
+    use birchpad_update::announcements::{Feed, sign, verify};
+    let key = SigningKey::from_bytes(&[5; 32]);
+    let keys = [key.verifying_key()];
+    let served = verify(data, &keys, 0).is_ok();
+    let Ok(feed) = serde_json::from_slice::<Feed>(data) else {
+        return served;
+    };
+    let Ok(bytes) = sign(&feed, &[key]) else {
+        return served;
+    };
+    if feed.expires > 0 {
+        let read = verify(&bytes, &keys, 0).expect("a signed valid feed reads back");
+        assert_eq!(
+            serde_json::to_value(read).expect("feed serializes"),
+            serde_json::to_value(feed).expect("feed serializes")
+        );
+    }
+    true
 }

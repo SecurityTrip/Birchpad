@@ -1421,6 +1421,7 @@ preferences:
   search-results-one-entry-per-line: "Résultats de recherche : une entrée par ligne"
   searching: "Recherche"
   selected-text-in-its-own-color: "Texte sélectionné dans sa propre couleur"
+  show-birchpad-announcements: "Afficher les annonces de Birchpad"
   send-install-statistics: "Envoyer des statistiques d'installation"
   server-command-line: "Ligne de commande"
   servers-by-language: "Serveurs par langage"
@@ -2041,3 +2042,6 @@ sftp:
   online-disabled: "La stratégie OnlineFeatures désactive la modification à distance."
   inexact-decoding: "Impossible de décoder exactement le fichier distant. Aucune modification effectuée."
   saving: "Un enregistrement à distance est déjà en cours."
+
+announcements:
+  title: "Actualités de Birchpad"

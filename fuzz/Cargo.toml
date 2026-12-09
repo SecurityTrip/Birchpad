@@ -244,3 +244,10 @@ path = "fuzz_targets/terminal_output.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "announcements"
+path = "fuzz_targets/announcements.rs"
+test = false
+doc = false
+bench = false

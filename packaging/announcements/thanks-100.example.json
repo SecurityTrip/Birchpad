@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "expires": 1894060800,
+  "announcements": [
+    {
+      "id": "thanks-100",
+      "starts": 1893456000,
+      "expires": 1894060800,
+      "text": {
+        "en": "Birchpad has passed 100 installations. Thanks for using the editor and helping make it better! 💚",
+        "ru": "У Birchpad уже больше 100 установок! Спасибо, что пользуетесь редактором и помогаете делать его лучше 💚",
+        "de": "Birchpad wurde über 100 Mal installiert. Danke, dass ihr den Editor nutzt und ihn mit uns verbessert! 💚",
+        "es": "Birchpad ya supera las 100 instalaciones. ¡Gracias por usar el editor y ayudarnos a mejorarlo! 💚",
+        "fr": "Birchpad a dépassé les 100 installations. Merci d’utiliser l’éditeur et de nous aider à l’améliorer ! 💚"
+      }
+    }
+  ]
+}

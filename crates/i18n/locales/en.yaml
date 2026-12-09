@@ -1421,6 +1421,7 @@ preferences:
   search-results-one-entry-per-line: "Search results: one entry per line"
   searching: "Searching"
   selected-text-in-its-own-color: "Selected text in its own color"
+  show-birchpad-announcements: "Show Birchpad announcements"
   send-install-statistics: "Send install statistics"
   server-command-line: "Command line"
   servers-by-language: "Servers by language"
@@ -2041,3 +2042,6 @@ sftp:
   online-disabled: "Remote editing is disabled by the OnlineFeatures policy."
   inexact-decoding: "The remote file cannot be decoded exactly. No edits were made."
   saving: "A remote save is already in progress."
+
+announcements:
+  title: "Birchpad news"

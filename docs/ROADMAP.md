@@ -1245,6 +1245,13 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
       The maintainer reviews the draft's artifacts before publishing. See
       [ADR 0079](adr/0079-persistent-window-and-panel-layout.md).
 
+### Release 0.9.3: project announcements
+
+- [x] Optional signed announcements through a separate endpoint, offline signing,
+      local deduplication and automated client and route tests ([ADR 0081](adr/0081-independent-announcements.md)).
+- [ ] Integrate the route into the production update service and verify before release.
+- [ ] Release 0.9.3.
+
 ### Release 1.0.0
 
 - [ ] 7.12 Collaborative editing of a document by several users

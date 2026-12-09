@@ -1419,6 +1419,7 @@ preferences:
   search-results-one-entry-per-line: "Suchergebnisse: ein Eintrag pro Zeile"
   searching: "Suchen"
   selected-text-in-its-own-color: "Ausgewählter Text in eigener Farbe"
+  show-birchpad-announcements: "Birchpad-Ankündigungen anzeigen"
   send-install-statistics: "Installationsstatistik senden"
   server-command-line: "Befehlszeile"
   servers-by-language: "Server nach Sprache"
@@ -2039,3 +2040,6 @@ sftp:
   online-disabled: "Die Richtlinie OnlineFeatures deaktiviert die Fernbearbeitung."
   inexact-decoding: "Die entfernte Datei lässt sich nicht exakt dekodieren. Es wurde nichts geändert."
   saving: "Ein Speichervorgang auf dem Server läuft bereits."
+
+announcements:
+  title: "Neuigkeiten von Birchpad"

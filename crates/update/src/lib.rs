@@ -11,6 +11,7 @@
 //!
 //! [`check`] never touches the network when `updates.mode` is `off`.
 
+pub mod announcements;
 pub mod catalog;
 pub mod component;
 pub mod install;

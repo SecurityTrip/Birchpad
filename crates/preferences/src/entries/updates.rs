@@ -5,6 +5,12 @@ use crate::{Entry, Kind, entry};
 pub(super) const ENTRIES: &[Entry] = &[
     entry(
         "Updates",
+        "network.announcements",
+        "Show Birchpad announcements",
+        Kind::Bool,
+    ),
+    entry(
+        "Updates",
         "network.catalog",
         "Online list of plugins and dictionaries",
         Kind::Text,

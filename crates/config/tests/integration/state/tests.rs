@@ -159,3 +159,17 @@ fn folder_expansion_state_round_trips_and_old_state_stays_readable() {
     state.save(&path).unwrap();
     assert_eq!(UserState::load(&path), state);
 }
+
+#[test]
+fn announcement_state_survives_restart_and_old_state_still_loads() {
+    let mut state: UserState = toml::from_str("zoom = 1").unwrap();
+    assert_eq!(state.announcements.last_attempt, None);
+    assert!(state.announcements.seen.is_empty());
+    state.announcements.last_attempt = Some(42);
+    state
+        .announcements
+        .seen
+        .insert("thanks-100".to_owned(), 100);
+    let saved = toml::to_string(&state).unwrap();
+    assert_eq!(toml::from_str::<UserState>(&saved).unwrap(), state);
+}
