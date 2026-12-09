@@ -20,6 +20,10 @@ actions move below the fields when the window is narrow. Operating-system file, 
 confirmation dialogs remain native. On Linux, GPUI's in-window confirmation fallback uses
 Workbench colors when that layout is on. Classic keeps GPUI's original fallback.
 
+The notification center uses the shared dialog frame, theme-based history cards, and a
+wrapping action group. The status bar shows a bell only while there are unread notices.
+Neither layout changes read state, filtering, or notification statistics.
+
 ## Why
 
 Grouping related surfaces gives the workspace a clearer structure without adding translucent

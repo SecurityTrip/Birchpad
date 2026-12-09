@@ -24,6 +24,8 @@ version's release notes from its section here.
 - Roll back unstaged Git changes from the context menu of a tracked file or changed editor
   lines. The editor action is undoable, and both actions preserve the Git index.
 
+- The notification center follows the Workbench layout, with grouped controls and cards.
+
 ### Fixed
 
 - Localized all Folder as Workspace context menu actions. Input context menus and toolkit dialog

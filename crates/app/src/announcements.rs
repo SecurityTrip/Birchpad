@@ -9,7 +9,7 @@ use birchpad_update::HttpTransport;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::notification::{Notification, NotificationDelivery};
-use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _};
+use gpui_kit::component::{Disableable as _, Icon, Sizable as _, WindowExt as _};
 use gpui_kit::{
     Anchor, AnyWindowHandle, App, AppContext as _, Global, Window, div, prelude::*, px,
 };
@@ -311,6 +311,9 @@ pub(crate) fn badge(cx: &App) -> Option<Button> {
             .ghost()
             .xsmall()
             .label(t!("announcements.unread", count = unread))
+            .when(crate::workbench::enabled(cx), |button| {
+                button.icon(Icon::default().path("icons/bell-dot.svg"))
+            })
             .on_click(|_, window, cx| show(window, cx))
     })
 }
@@ -344,7 +347,19 @@ fn show(window: &mut Window, cx: &mut App) {
     if cx.try_global::<Delivery>().is_some() {
         cx.global_mut::<Delivery>().center = Some(window.window_handle());
     }
-    window.open_dialog(cx, |dialog, _, cx| {
+    birchpad_ui::open_dialog(window, cx, |dialog, window, cx| {
+        let workbench = crate::workbench::enabled(cx);
+        let viewport = window.viewport_size();
+        let width = if workbench {
+            px(620.).min((viewport.width - px(32.)).max(px(1.)))
+        } else {
+            px(620.)
+        };
+        let list_height = if workbench {
+            px(420.).min((viewport.height - px(216.)).max(px(64.)))
+        } else {
+            px(420.)
+        };
         let language = birchpad_i18n::language();
         let inbox = inbox(cx);
         let entries = inbox.entries();
@@ -374,14 +389,17 @@ fn show(window: &mut Window, cx: &mut App) {
             .filter_map(|entry| {
                 let copy = entry.notice.localized(&language)?;
                 let at = now();
-                let rows = div()
+                let card = if workbench {
+                    crate::workbench::group().px_3()
+                } else {
+                    div().px_1().border_b_1().border_color(border)
+                };
+                let rows = card
+                    .debug_selector(|| "notification-center-card".into())
                     .flex()
                     .flex_col()
                     .gap_1()
                     .py_2()
-                    .px_1()
-                    .border_b_1()
-                    .border_color(border)
                     .child(
                         div()
                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
@@ -432,9 +450,17 @@ fn show(window: &mut Window, cx: &mut App) {
             .entries()
             .iter()
             .any(|entry| !entry.notice.is_active(now()));
+        let actions = if workbench {
+            crate::workbench::group()
+                .debug_selector(|| "workbench-notification-actions".into())
+                .p_2()
+                .flex_wrap()
+        } else {
+            div()
+        };
         dialog
             .title(t!("announcements.title"))
-            .w(px(620.))
+            .w(width)
             .child(
                 div()
                     .flex()
@@ -448,7 +474,7 @@ fn show(window: &mut Window, cx: &mut App) {
                         )
                     })
                     .child(
-                        div()
+                        actions
                             .flex()
                             .gap_2()
                             .child(
@@ -478,16 +504,18 @@ fn show(window: &mut Window, cx: &mut App) {
                     .child(
                         div()
                             .id("notification-center-list")
-                            .max_h(px(420.))
+                            .max_h(list_height)
                             .overflow_y_scroll()
                             .flex()
                             .flex_col()
+                            .when(workbench, |list| list.gap_2())
                             .children(rows),
                     ),
             )
             .footer(
                 DialogFooter::new().child(crate::workspace::dialog_action(
                     Button::new("notification-close")
+                        .debug_selector(|| "notification-close".into())
                         .primary()
                         .label(t!("common.ok")),
                 )),
