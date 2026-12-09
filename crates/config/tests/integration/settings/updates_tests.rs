@@ -76,3 +76,37 @@ fn the_statistics_policy_is_a_dword_of_updates_statistics() {
         );
     }
 }
+
+#[test]
+fn announcement_preference_is_independent_of_updates_and_statistics() {
+    let resolved = resolve(Sources {
+        user: table("updates.mode = 'off'\nupdates.statistics = false"),
+        ..Sources::default()
+    });
+    assert!(resolved.settings.network.announcements);
+    let resolved = resolve(Sources {
+        user: table("network.announcements = false"),
+        ..Sources::default()
+    });
+    assert!(!resolved.settings.network.announcements);
+    assert_eq!(resolved.settings.updates.mode, UpdateMode::Auto);
+    assert!(resolved.settings.updates.statistics);
+    assert!(check_setting("network.announcements", &toml::Value::Boolean(false)).is_ok());
+    assert!(check_setting("network.announcements", &toml::Value::Integer(0)).is_err());
+}
+
+#[test]
+fn notification_statistics_default_on_and_can_be_disabled_independently() {
+    assert!(
+        resolve(Sources::default())
+            .settings
+            .network
+            .announcement_metrics
+    );
+    let resolved = resolve(Sources {
+        user: table("network.announcement-metrics = false"),
+        ..Sources::default()
+    });
+    assert!(resolved.settings.network.announcements);
+    assert!(!resolved.settings.network.announcement_metrics);
+}

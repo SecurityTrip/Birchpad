@@ -11,7 +11,25 @@ say which copy of Birchpad asks and nothing about you; they are described
 
 ## Network requests
 
-Birchpad connects to the network for updates, and for the following operations you request:
+Birchpad connects to the network for updates, project notifications, and the operations below.
+
+- **Project notifications**: when enabled, `GET https://api.birchpad.ru/v1/announcements`
+  runs approximately every 15 minutes while Birchpad is open and on a manual check. It
+  sends a generic Birchpad User-Agent and, when available, a cache validator for the public feed.
+  It does not send an installation ID, version, OS, locale, receipt, or request body.
+  The connection exposes the usual network address. The inbox and read state remain on this
+  device. Turn receiving off in **Preferences → Updates → Receive Birchpad notifications**,
+  or with `network.online-features = false`. Update checks remain separately controlled.
+
+- **Notification statistics**: on by default. Birchpad sends batches to
+  `POST https://api.birchpad.ru/v1/announcements/events` when a notice enters the
+  inbox, is shown in the center while unread, or its project link is clicked.
+  Each entry contains only the notice ID, event type and a random per-event ID
+  reused on retries; no installation ID, text, URL, or user ID. The connection
+  exposes the usual network address. Disable sending in **Preferences → Updates →
+  Send notification statistics**; unsent entries are discarded. Turning off
+  notification reception or online features also stops sending. Debug notices
+  are excluded. This is separate from install statistics.
 
 - **Checking for updates**: once a day while Birchpad runs, and when you pick Help > Check for
   Updates, it asks Birchpad's update service for the update manifest:

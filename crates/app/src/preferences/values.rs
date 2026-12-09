@@ -43,6 +43,7 @@ pub fn set(key: &str, value: Option<Value>, cx: &mut App) -> Result<()> {
     cx.global_mut::<AppState>().set_settings(resolved);
     // Preferences > Updates > Send install statistics.
     crate::updates::forget_install_id_when_off(cx);
+    crate::announcements::notification_settings_changed(cx);
     crate::i18n::apply(cx);
     // Preferences > Appearance > Interface.
     crate::themes::reapply(cx);

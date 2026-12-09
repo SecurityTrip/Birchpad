@@ -20,6 +20,7 @@ pub mod admin_file;
 #[cfg(windows)]
 #[doc(hidden)]
 pub mod admin_session;
+mod announcements;
 pub mod app_state;
 pub mod close_to_tray;
 pub mod commands;
@@ -374,6 +375,7 @@ pub fn run() {
             .detach();
             if !admin_editor {
                 updates::start_background_checks(window, workspace.downgrade(), cx);
+                announcements::start(window, cx);
                 window
                     .update(cx, |_, window, cx| default_app::offer(window, cx))
                     .ok();

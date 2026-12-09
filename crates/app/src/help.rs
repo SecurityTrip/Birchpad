@@ -58,6 +58,7 @@ pub fn register_commands(registry: &mut CommandRegistry) {
         Ok(())
     });
     crate::updates::register_commands(registry);
+    crate::announcements::register_commands(registry);
 }
 
 /// Help > Command Line Arguments...: the options, each with what it does.

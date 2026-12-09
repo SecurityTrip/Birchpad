@@ -15,6 +15,13 @@ A fast, extensible, cross-platform text editor in the spirit of Notepad++, writt
 > with Notepad++ comes next. Expect rough edges. See the [roadmap](docs/ROADMAP.md) and the
 > [changelog](CHANGELOG.md).
 
+## Notification center (0.9.3)
+
+Open **Help → Birchpad Notifications** to see new notices and saved history, mark
+them read by opening the center, or check now. It works independently of update checks. Stop receiving
+new notices in **Preferences → Updates → Receive Birchpad notifications**.
+See the [privacy policy](PRIVACY.md#network-requests) for what the request sends.
+
 ## Goals
 
 - **Feature parity with Notepad++ first**: tabs and split views, multi-cursor and column

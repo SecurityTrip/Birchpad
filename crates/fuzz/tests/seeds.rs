@@ -342,6 +342,7 @@ fuzz_tests!(
     command_line,
     instance_message,
     manifest,
+    announcements,
     plugin_manifest,
     catalog,
     json,
