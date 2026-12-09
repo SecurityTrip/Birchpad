@@ -279,7 +279,7 @@ fn show(window: &mut Window, cx: &mut App) {
                 let mark = (!entry.read).then(|| {
                     let selector = format!("notice-read-{id}");
                     Button::new(selector.clone())
-                        .debug_selector(move || selector.clone().into())
+                        .debug_selector(move || selector)
                         .xsmall()
                         .label(t!("announcements.mark-read"))
                         .on_click(move |_, _, cx| change(cx, |inbox| inbox.mark_read(&id)))
@@ -291,7 +291,7 @@ fn show(window: &mut Window, cx: &mut App) {
                     .map(|action| {
                         let selector = format!("notice-link-{}", entry.notice.id);
                         Button::new(selector.clone())
-                            .debug_selector(move || selector.clone().into())
+                            .debug_selector(move || selector)
                             .xsmall()
                             .label(action_label(action))
                             .on_click(move |_, _, cx| cx.open_url(action.url()))
