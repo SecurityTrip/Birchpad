@@ -2057,6 +2057,8 @@ sftp:
   saving: "Ya se está guardando un archivo remoto."
 
 announcements:
+  debug-source: "Canal local de prueba. Los mensajes no se guardan."
+  debug-failed: "No se puede leer el canal local. Comprueba el archivo, el JSON y la fecha de caducidad."
   title: "Notificaciones de Birchpad"
   open: "Abrir notificaciones"
   arrived: "Nuevas notificaciones del proyecto: {count}"

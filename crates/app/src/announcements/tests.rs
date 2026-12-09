@@ -173,3 +173,59 @@ fn active_project_links_are_explicit_and_clearing_archive_keeps_current_cards(
         assert!(badge(cx).is_none());
     });
 }
+
+#[cfg(debug_assertions)]
+#[gpui_kit::test]
+fn debug_channel_reloads_file_and_leaves_the_saved_inbox_untouched(test: &mut TestAppContext) {
+    let visual = window(test);
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("notices.json");
+    let feed = fresh(1);
+    let mut with_bom = vec![0xEF, 0xBB, 0xBF];
+    with_bom.extend(serde_json::to_vec(&feed).unwrap());
+    std::fs::write(&path, with_bom).unwrap();
+
+    visual.update(|window, cx| {
+        let saved = AppState::global(cx).state.announcements.clone();
+        let mut existing = saved.clone();
+        let mut release_feed = fresh(8000);
+        release_feed.announcements[0].id = "existing-project-notice".into();
+        assert_eq!(existing.apply(&release_feed, &current_client(), now()), 1);
+        AppState::update_state(cx, |state, _| state.announcements = existing);
+        cx.global_mut::<AppState>().settings.network.online_features = false;
+        cx.global_mut::<Delivery>().local = Some(debug::Local::new(path.clone()));
+        show(window, cx);
+        assert!(local_mode(cx));
+        assert!(inbox(cx).entries().is_empty());
+    });
+    visual.run_until_parked();
+    click(visual, "notification-refresh");
+    visual.update(|_, cx| {
+        assert_eq!(inbox(cx).entries()[0].notice.id, "test-notice");
+        assert_eq!(inbox(cx).unread(), 1);
+    });
+    click(visual, "notification-read-all");
+
+    std::fs::write(&path, "{ invalid JSON").unwrap();
+    click(visual, "notification-refresh");
+    visual.update(|_, cx| {
+        assert_eq!(cx.global::<Delivery>().failures, 1);
+        assert_eq!(inbox(cx).entries().len(), 1);
+        assert_eq!(inbox(cx).unread(), 0);
+    });
+
+    let mut updated = fresh(2);
+    updated.announcements[0].id = "second-test-notice".into();
+    std::fs::write(&path, serde_json::to_vec(&updated).unwrap()).unwrap();
+    click(visual, "notification-refresh");
+    visual.update(|_, cx| {
+        assert_eq!(cx.global::<Delivery>().failures, 0);
+        assert_eq!(inbox(cx).entries().len(), 2);
+        assert_eq!(inbox(cx).unread(), 1);
+        let saved = &AppState::global(cx).state.announcements;
+        assert_eq!(saved.entries().len(), 1);
+        assert_eq!(saved.entries()[0].notice.id, "existing-project-notice");
+        assert_eq!(saved.unread(), 1);
+        assert_eq!(saved.last_attempt, None);
+    });
+}

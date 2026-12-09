@@ -144,7 +144,7 @@ fn rejects_expired_untrusted_tampered_and_oversize_envelopes() {
         .unwrap()
         .replace("Thank you!", "Buy now!");
     assert!(verify(tampered.as_bytes(), &keys, 100).is_err());
-    assert!(verify(&vec![0; LIMIT as usize + 1], &keys, 0).is_err());
+    assert!(verify(&vec![0; MAX_FEED_BYTES as usize + 1], &keys, 0).is_err());
 }
 
 #[test]
@@ -221,4 +221,21 @@ fn conditional_get_sends_no_install_data_and_accepts_304() {
         Response::Unchanged
     ));
     server.join().unwrap();
+}
+
+#[test]
+fn network_always_rejects_an_unsigned_payload() {
+    let key = SigningKey::from_bytes(&[5; 32]).verifying_key();
+    let bytes = serde_json::to_vec(&feed()).unwrap();
+    assert!(verify(&bytes, &[key], 100).is_err());
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn local_debug_payload_is_unsigned_but_still_bounded_validated_and_expiring() {
+    let bytes = serde_json::to_vec(&feed()).unwrap();
+    assert_eq!(debug_feed(&bytes, 100).unwrap().revision, 1);
+    assert!(debug_feed(&bytes, 200).is_err());
+    assert!(debug_feed(b"no", 100).is_err());
+    assert!(debug_feed(&vec![b' '; MAX_FEED_BYTES as usize + 1], 100).is_err());
 }

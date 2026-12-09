@@ -54,3 +54,29 @@ same static response contract. Keep signing keys off the server.
    `304`, an independent update check still works, and Birchpad shows a matching
    notice under **Help → Birchpad Notifications**. Leave an empty signed feed in
    place if there is nothing to announce.
+
+## Test the center locally on Windows
+
+From the repository root in PowerShell, create a temporary feed from the example:
+
+```powershell
+$env:BIRCHPAD_DEBUG_NOTIFICATIONS = Join-Path $env:TEMP 'birchpad-notifications.json'
+$now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+$feed = Get-Content .\packaging\announcements\thanks-100.example.json -Raw -Encoding UTF8 | ConvertFrom-Json
+$feed.expires = $now + 86400
+$feed.announcements[0].starts = $now
+$feed.announcements[0].expires = $feed.expires
+$feed | ConvertTo-Json -Depth 10 | Set-Content $env:BIRCHPAD_DEBUG_NOTIFICATIONS -Encoding UTF8
+cargo run --locked -p birchpad --bin birchpad -- -multiInst "-settingsDir=$env:TEMP\Birchpad-Notification-Test"
+```
+
+Open **Help → Birchpad Notifications → Check now**. Edit the temporary JSON and
+use **Check now** again; no restart, signing key or server is needed. Increase the
+feed's revision on edits. Keep the same ID to test an edit without a new unread
+entry; give it a new ID to test delivery. The local inbox is cleared on restart,
+and a malformed or expired file does not erase the inbox or fall back to HTTPS.
+
+This source is only compiled into builds with debug assertions and is selected
+only for the development build channel. Normal release builds ignore the
+environment variable and use only the signed HTTPS feed. The local test mode
+does not contact that feed or write test notices to the real inbox.

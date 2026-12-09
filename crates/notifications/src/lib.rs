@@ -14,7 +14,7 @@ use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 
 pub const URL: &str = "https://api.birchpad.ru/v1/announcements";
-const LIMIT: u64 = 128 * 1024;
+pub const MAX_FEED_BYTES: u64 = 128 * 1024;
 const DOMAIN: &[u8] = b"birchpad-announcements-v2\0";
 pub const POLL_SECONDS: u64 = 15 * 60;
 
@@ -258,14 +258,14 @@ pub fn sign(feed: &Feed, keys: &[SigningKey]) -> Result<Vec<u8>, String> {
 }
 
 fn bounded(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
-    if bytes.len() as u64 > LIMIT {
+    if bytes.len() as u64 > MAX_FEED_BYTES {
         return Err("notification response too large".into());
     }
     Ok(bytes)
 }
 
 pub fn verify(bytes: &[u8], keys: &[VerifyingKey], now: u64) -> Result<Feed, String> {
-    if bytes.len() as u64 > LIMIT {
+    if bytes.len() as u64 > MAX_FEED_BYTES {
         return Err("notification response too large".into());
     }
     let envelope: Envelope = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
@@ -286,8 +286,20 @@ pub fn verify(bytes: &[u8], keys: &[VerifyingKey], now: u64) -> Result<Feed, Str
     if !trusted {
         return Err("untrusted notification signature".into());
     }
-    let feed =
-        serde_json::from_str::<Feed>(&envelope.payload).map_err(|error| error.to_string())?;
+    decode_payload(envelope.payload.as_bytes(), now)
+}
+
+#[cfg(debug_assertions)]
+/// Decode a local developer fixture only. Production input must go through [`verify`].
+pub fn debug_feed(bytes: &[u8], now: u64) -> Result<Feed, String> {
+    if bytes.len() as u64 > MAX_FEED_BYTES {
+        return Err("notification feed too large".into());
+    }
+    decode_payload(bytes, now)
+}
+
+fn decode_payload(bytes: &[u8], now: u64) -> Result<Feed, String> {
+    let feed = serde_json::from_slice::<Feed>(bytes).map_err(|error| error.to_string())?;
     validate(&feed)?;
     if now >= feed.expires {
         return Err("notification feed expired".into());
@@ -338,7 +350,7 @@ pub fn fetch(agent: &ureq::Agent, url: &str, etag: Option<&str>) -> Result<Respo
             let bytes = response
                 .body_mut()
                 .with_config()
-                .limit(LIMIT + 1)
+                .limit(MAX_FEED_BYTES + 1)
                 .read_to_vec()
                 .map_err(|error| error.to_string())?;
             Ok(Response::Fresh {

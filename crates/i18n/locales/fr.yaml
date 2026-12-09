@@ -2045,6 +2045,8 @@ sftp:
   saving: "Un enregistrement à distance est déjà en cours."
 
 announcements:
+  debug-source: "Flux de test local. Les messages ne sont pas enregistrés."
+  debug-failed: "Impossible de lire le flux local. Vérifiez le fichier, le JSON et la date d’expiration."
   title: "Notifications de Birchpad"
   open: "Ouvrir les notifications"
   arrived: "Nouvelles notifications du projet : {count}"

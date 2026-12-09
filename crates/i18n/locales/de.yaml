@@ -2043,6 +2043,8 @@ sftp:
   saving: "Ein Speichervorgang auf dem Server läuft bereits."
 
 announcements:
+  debug-source: "Lokaler Test-Feed. Mitteilungen werden nicht gespeichert."
+  debug-failed: "Der lokale Feed konnte nicht gelesen werden. Prüfe Datei, JSON und Ablaufdatum."
   title: "Birchpad-Mitteilungen"
   open: "Mitteilungen öffnen"
   arrived: "Neue Projektmitteilungen: {count}"

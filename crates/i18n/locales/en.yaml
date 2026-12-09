@@ -2045,6 +2045,8 @@ sftp:
   saving: "A remote save is already in progress."
 
 announcements:
+  debug-source: "Local debug feed. Messages are not saved."
+  debug-failed: "Cannot read the local notification feed. Check the file, its JSON and expiry."
   title: "Birchpad Notifications"
   open: "Open notifications"
   arrived: "New project notifications: {count}"
