@@ -71,7 +71,30 @@ pub(crate) fn start(window: AnyWindowHandle, cx: &mut App) {
     .detach();
 }
 
+type FetchResult = Result<Option<(Feed, Option<String>)>, String>;
+
 fn check(window: &mut Window, cx: &mut App, manual: bool) {
+    let keys = manifest::trusted_keys();
+    if keys.is_empty() {
+        return;
+    }
+    check_with(window, cx, manual, move |proxy, etag| {
+        let agent = HttpTransport::with_proxy("Birchpad", &proxy)?.https_agent();
+        match notices::fetch(&agent, notices::URL, etag.as_deref())? {
+            Response::Unchanged => Ok(None),
+            Response::Fresh { bytes, etag } => {
+                notices::verify(&bytes, &keys, now()).map(|feed| Some((feed, etag)))
+            }
+        }
+    });
+}
+
+fn check_with(
+    window: &mut Window,
+    cx: &mut App,
+    manual: bool,
+    fetch: impl FnOnce(String, Option<String>) -> FetchResult + Send + 'static,
+) {
     if !enabled(cx) || cx.try_global::<Delivery>().is_none() {
         return;
     }
@@ -88,10 +111,6 @@ fn check(window: &mut Window, cx: &mut App, manual: bool) {
     {
         return;
     }
-    let keys = manifest::trusted_keys();
-    if keys.is_empty() {
-        return;
-    }
     let proxy = app.settings.updates.proxy.clone();
     let etag = status
         .cached
@@ -103,15 +122,7 @@ fn check(window: &mut Window, cx: &mut App, manual: bool) {
     status.last_started = Some(Instant::now());
     AppState::update_state(cx, |state, _| state.announcements.last_attempt = Some(at));
     let handle = window.window_handle();
-    let fetching = cx.background_spawn(async move {
-        let agent = HttpTransport::with_proxy("Birchpad", &proxy)?.https_agent();
-        match notices::fetch(&agent, notices::URL, etag.as_deref())? {
-            Response::Unchanged => Ok::<_, String>(None),
-            Response::Fresh { bytes, etag } => {
-                notices::verify(&bytes, &keys, now()).map(|feed| Some((feed, etag)))
-            }
-        }
-    });
+    let fetching = cx.background_spawn(async move { fetch(proxy, etag) });
     cx.spawn(async move |cx| {
         let result = fetching.await;
         let _ = cx.update_window(handle, |_, window, cx| complete(result, window, cx));
@@ -120,11 +131,7 @@ fn check(window: &mut Window, cx: &mut App, manual: bool) {
     cx.refresh_windows();
 }
 
-fn complete(
-    result: Result<Option<(Feed, Option<String>)>, String>,
-    window: &mut Window,
-    cx: &mut App,
-) {
+fn complete(result: FetchResult, window: &mut Window, cx: &mut App) {
     let allowed = enabled(cx);
     let status = cx.global_mut::<Delivery>();
     status.checking = false;
@@ -270,7 +277,9 @@ fn show(window: &mut Window, cx: &mut App) {
                     )
                     .child(div().min_w_0().child(copy.body.clone()));
                 let mark = (!entry.read).then(|| {
-                    Button::new(format!("notice-read-{id}"))
+                    let selector = format!("notice-read-{id}");
+                    Button::new(selector.clone())
+                        .debug_selector(move || selector.clone().into())
                         .xsmall()
                         .label(t!("announcements.mark-read"))
                         .on_click(move |_, _, cx| change(cx, |inbox| inbox.mark_read(&id)))
@@ -280,7 +289,9 @@ fn show(window: &mut Window, cx: &mut App) {
                     .action
                     .filter(|_| entry.notice.is_active(at))
                     .map(|action| {
-                        Button::new(format!("notice-link-{}", entry.notice.id))
+                        let selector = format!("notice-link-{}", entry.notice.id);
+                        Button::new(selector.clone())
+                            .debug_selector(move || selector.clone().into())
                             .xsmall()
                             .label(action_label(action))
                             .on_click(move |_, _, cx| cx.open_url(action.url()))
@@ -358,3 +369,6 @@ fn show(window: &mut Window, cx: &mut App) {
             .on_ok(|_, _, _| true)
     });
 }
+
+#[cfg(test)]
+mod tests;
