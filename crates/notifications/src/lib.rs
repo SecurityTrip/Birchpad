@@ -24,6 +24,19 @@ pub const MAX_FEED_BYTES: u64 = 128 * 1024;
 const DOMAIN: &[u8] = b"birchpad-announcements-v2\0";
 pub const POLL_SECONDS: u64 = 15 * 60;
 
+// Public Ed25519 key of the notification publisher. It is not trusted by the updater.
+// Base64 of the raw 32-byte public key: 5/kHb7LoOxrsNzg8S6wovk5CsKDZoPweuMFM+ncxIZ8=
+const PUBLISHER_PUBLIC_KEY: [u8; 32] = [
+    0xe7, 0xf9, 0x07, 0x6f, 0xb2, 0xe8, 0x3b, 0x1a, 0xec, 0x37, 0x38, 0x3c, 0x4b, 0xac, 0x28, 0xbe,
+    0x4e, 0x42, 0xb0, 0xa0, 0xd9, 0xa0, 0xfc, 0x1e, 0xb8, 0xc1, 0x4c, 0xfa, 0x77, 0x31, 0x21, 0x9f,
+];
+
+/// Verify the public feed using only the key shipped for notification publishing.
+pub fn verify_published(bytes: &[u8], now: u64) -> Result<Feed, String> {
+    let key = VerifyingKey::from_bytes(&PUBLISHER_PUBLIC_KEY).map_err(|error| error.to_string())?;
+    verify(bytes, &[key], now)
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Feed {

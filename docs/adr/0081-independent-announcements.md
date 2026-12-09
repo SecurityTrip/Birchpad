@@ -5,8 +5,9 @@
 Birchpad 0.9.3 adds a first-class notification center for news, known issues and
 milestones. `birchpad-notifications` owns the signed wire format, delivery,
 audience rules and the bounded local inbox. It has no GUI or updater dependency.
-The app uses the existing HTTPS/proxy setup and trusted public keys, but verifies a
-separate signature domain. It never uses the update or statistics request to receive
+The app uses the existing HTTPS/proxy setup, but verifies a separate signature
+domain with a dedicated pinned Ed25519 public key. Update keys are not trusted
+for notifications, and the notification key cannot sign an update. It never uses the update or statistics request to receive
 notifications.
 
 A shared anonymous HTTPS feed is polled approximately every 15 minutes while online
@@ -21,8 +22,10 @@ archive clearing. The application shows an unread count and, if its window is ac
 an in-app prompt when new items arrive. Plain-text notices may offer only fixed
 project links, with no executable actions, web content or OS push notifications.
 
-Maintainers author a versioned feed, sign it offline, and publish the result
-through the separate HTTP route. See the [contract and runbook](../../packaging/announcements/README.md).
+The authenticated admin UI publishes a versioned feed. Spring validates and signs
+it using a notification-only secret, then stores the published envelope and ETag
+in one transaction. The public route only reads the result. See the
+[contract and runbook](../../packaging/announcements/README.md).
 
 Debug development builds can opt into a local JSON fixture at launch, reload it
 from the same center, and exercise an in-memory inbox without signing keys or

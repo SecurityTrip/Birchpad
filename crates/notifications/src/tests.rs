@@ -239,3 +239,16 @@ fn local_debug_payload_is_unsigned_but_still_bounded_validated_and_expiring() {
     assert!(debug_feed(b"no", 100).is_err());
     assert!(debug_feed(&vec![b' '; MAX_FEED_BYTES as usize + 1], 100).is_err());
 }
+
+#[test]
+fn public_feed_pins_the_publishers_key_and_rejects_an_unrelated_signer() {
+    assert_eq!(
+        BASE64.encode(PUBLISHER_PUBLIC_KEY),
+        "5/kHb7LoOxrsNzg8S6wovk5CsKDZoPweuMFM+ncxIZ8="
+    );
+    let key = VerifyingKey::from_bytes(&PUBLISHER_PUBLIC_KEY).unwrap();
+    assert!(!key.is_weak());
+    let other = SigningKey::from_bytes(&[5; 32]);
+    let bytes = sign(&feed(), &[other]).unwrap();
+    assert!(verify_published(&bytes, 100).is_err());
+}

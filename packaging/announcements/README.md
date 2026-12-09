@@ -5,13 +5,13 @@ update and statistics routes. The application sends no installation ID,
 version, locale, cookie, request body or receipt. Audience filtering and
 read state are local. Do not retain access logs or add analytics to this route.
 
-Serve the exact bytes of an offline-signed JSON envelope with
+Serve the exact bytes of an already-signed JSON envelope with
 `Content-Type: application/json`, a content-based `ETag` and
 `Cache-Control: public, max-age=60`. Return an empty `304 Not Modified` for
 a matching validator, and `503` if no bounded feed is present. Never redirect.
 The dependency-free WSGI adapter in `route.py` leaves other routes (including
 `POST /v1/updates/check`) unchanged. For another server stack, mirror the
-same static response contract. Keep signing keys off the server.
+same response contract. The public endpoint does not need access to signing keys.
 
 ## Author a feed
 
@@ -36,24 +36,26 @@ same static response contract. Keep signing keys off the server.
   revisions long enough for offline installations to return. Omission or expiry
   alone does not erase delivered history. Editing a delivered ID does not mark it unread.
 
-## Sign and publish
+## Sign and publish in Spring
 
-1. Copy [the 100-install example](thanks-100.example.json) and replace its placeholder dates.
-   Check that the source measures installations, not GitHub package downloads.
-   For an initial staging feed, use an empty `announcements` array.
-2. On the maintainer's machine, use one or more trusted key files (the same base64
-   Ed25519 seed file format as the update signer; signatures have a separate domain):
-   ```sh
-   cargo run --locked -p birchpad-release-tool --example sign-announcements -- \
-     feed.json announcements.next.json /path/to/private-key
-   ```
-   Signing validates the complete feed, including the 128 KiB envelope limit, and
-   refuses to overwrite an existing output.
-3. Transfer only the signed envelope to the service; replace the production file
-   atomically on the same filesystem. Check that the unchanged route returns
-   `304`, an independent update check still works, and Birchpad shows a matching
-   notice under **Help → Birchpad Notifications**. Leave an empty signed feed in
-   place if there is nothing to announce.
+1. Only a privileged administrator may publish. Build and validate the entire
+   feed (see the [example](thanks-100.example.json)), including a new, strictly
+   increasing revision. Check the claimed count is installations, not downloads.
+2. Serialize the payload once. Sign the ASCII domain `birchpad-announcements-v2`,
+   followed by one NUL byte, followed by the exact UTF-8 bytes of the payload.
+   Use Ed25519, and put the standard padded Base64 signature in `signatures`.
+   Keep the payload as a JSON string inside the envelope.
+3. Save the finished envelope and its ETag in the same database transaction.
+   Retain the previous publication on failure. GET serves only the published bytes,
+   never signs on demand, and returns 304 for a matching ETag. Start staging with
+   a signed empty feed and verify that update checks are unchanged.
+
+Use only the dedicated notification private key mounted as a read-only Kubernetes
+Secret in the Spring application. Never put the update-signing key on this service.
+The corresponding public key is pinned in `birchpad-notifications`; rotation
+requires shipping trust for the new key before switching the publisher.
+The offline example signer is an optional tool for fixtures or recovery, not a
+required part of publication from the admin UI.
 
 ## Test the center locally on Windows
 

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use birchpad_notifications::{
     self as notices, Action, Channel, Client, EventKind, Feed, Level, Platform, Response,
 };
-use birchpad_update::{HttpTransport, manifest};
+use birchpad_update::HttpTransport;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::notification::{Notification, NotificationDelivery};
@@ -63,9 +63,7 @@ pub(crate) fn start(window: AnyWindowHandle, cx: &mut App) {
     if local_mode(cx) {
         return;
     }
-    if BUILD_CHANNEL == "development"
-        && std::env::var_os("BIRCHPAD_BACKGROUND_ANNOUNCEMENTS").is_none()
-    {
+    if !network_source_available() {
         return;
     }
     cx.spawn(async move |cx| {
@@ -93,6 +91,11 @@ pub(crate) fn start(window: AnyWindowHandle, cx: &mut App) {
 
 type FetchResult = Result<Option<(Feed, Option<String>)>, String>;
 
+fn network_source_available() -> bool {
+    BUILD_CHANNEL != "development"
+        || std::env::var_os("BIRCHPAD_BACKGROUND_ANNOUNCEMENTS").is_some()
+}
+
 fn local_mode(cx: &App) -> bool {
     #[cfg(debug_assertions)]
     {
@@ -114,16 +117,15 @@ fn check(window: &mut Window, cx: &mut App, manual: bool) {
         }
         return;
     }
-    let keys = manifest::trusted_keys();
-    if keys.is_empty() {
+    if !network_source_available() {
         return;
     }
-    check_with(window, cx, manual, move |proxy, etag| {
+    check_with(window, cx, manual, |proxy, etag| {
         let agent = HttpTransport::with_proxy("Birchpad", &proxy)?.https_agent();
         match notices::fetch(&agent, notices::URL, etag.as_deref())? {
             Response::Unchanged => Ok(None),
             Response::Fresh { bytes, etag } => {
-                notices::verify(&bytes, &keys, now()).map(|feed| Some((feed, etag)))
+                notices::verify_published(&bytes, now()).map(|feed| Some((feed, etag)))
             }
         }
     });
@@ -350,9 +352,7 @@ fn show(window: &mut Window, cx: &mut App) {
         let border = crate::theme::paint(crate::theme::ui().border);
         let local = local_mode(cx);
         let can_fetch = local
-            || (enabled(cx)
-                && cx.try_global::<Delivery>().is_some()
-                && !manifest::trusted_keys().is_empty());
+            || (enabled(cx) && cx.try_global::<Delivery>().is_some() && network_source_available());
         let fetching = cx.try_global::<Delivery>();
         let busy = fetching.is_some_and(|status| status.checking);
         let status = if !can_fetch {
