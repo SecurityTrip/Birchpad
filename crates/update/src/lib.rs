@@ -344,6 +344,11 @@ impl HttpTransport {
         Self { agent, stall }
     }
 
+    /// Clone the configured HTTPS agent for services with their own request protocol.
+    pub fn https_agent(&self) -> ureq::Agent {
+        self.agent.clone()
+    }
+
     /// A failed read of a body, said as a stall when nothing arrived in time.
     fn read_error(&self, error: &std::io::Error) -> String {
         let timed_out = error.kind() == std::io::ErrorKind::TimedOut

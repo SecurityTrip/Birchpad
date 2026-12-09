@@ -53,3 +53,6 @@ preferences = 70
 spell-check = 70
 terminal-panel = 70
 widgets = 70
+
+# The independent signed feed and inbox measured 85.8% on Linux (ADR 0081).
+notifications = 83

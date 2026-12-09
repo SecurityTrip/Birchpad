@@ -11,7 +11,25 @@ say which copy of Birchpad asks and nothing about you; they are described
 
 ## Network requests
 
-Birchpad connects to the network for updates, and for the following operations you request:
+Birchpad connects to the network for updates, project notifications, and the operations below.
+
+- **Project notifications**: when enabled, `GET https://api.birchpad.ru/v1/announcements`
+  runs approximately every 15 minutes while Birchpad is open and on a manual check. It
+  sends a generic Birchpad User-Agent and, when available, a cache validator for the public feed.
+  It does not send an installation ID, version, OS, locale, receipt, or request body.
+  The connection exposes the usual network address. The inbox and read state remain on this
+  device. Turn receiving off in **Preferences → Updates → Receive Birchpad notifications**,
+  or with `network.online-features = false`. Update checks remain separately controlled.
+
+- **Notification statistics**: on by default. Birchpad sends batches to
+  `POST https://api.birchpad.ru/v1/announcements/events` when a notice enters the
+  inbox, is shown in the center while unread, or its project link is clicked.
+  Each entry contains only the notice ID, event type and a random per-event ID
+  reused on retries; no installation ID, text, URL, or user ID. The connection
+  exposes the usual network address. Disable sending in **Preferences → Updates →
+  Send notification statistics**; unsent entries are discarded. Turning off
+  notification reception or online features also stops sending. Debug notices
+  are excluded. This is separate from install statistics.
 
 - **Checking for updates**: once a day while Birchpad runs, and when you pick Help > Check for
   Updates, it asks Birchpad's update service for the update manifest:
@@ -24,7 +42,7 @@ Birchpad connects to the network for updates, and for the following operations y
   which is sent nothing. With the `updates.url` setting (an administrator's copy of the
   manifest) Birchpad downloads it from there alone, and sends no statistics. Each of these
   requests also says which version of Birchpad asks and on which operating system (the
-  `User-Agent` header, such as `Birchpad/0.9.2 (windows)`), and nothing about your files.
+  `User-Agent` header, such as `Birchpad/0.9.3 (windows)`), and nothing about your files.
 - **Downloading updates**: with `updates.mode = "auto"` (the default), a copy installed with the
   per-user Windows installer downloads the package of a newer version, from the address the
   manifest lists (GitHub's release downloads).
@@ -68,7 +86,7 @@ With `updates.statistics = true` (the default), an update check tells `api.birch
 | Field | What it is | Why |
 |---|---|---|
 | `installId` | A random id (a UUID, version 4) | To count copies of Birchpad, not checks |
-| `version` | The version of Birchpad, such as `0.9.2` | To know which versions are in use, and when an old one can stop being tested |
+| `version` | The version of Birchpad, such as `0.9.3` | To know which versions are in use, and when an old one can stop being tested |
 | `channel` | `stable`, `beta` or `nightly` (`updates.channel`) | To know who gets which builds |
 | `platform` | `windows-x64`, `windows-arm64`, `linux-x64`, `macos-arm64` or `macos-x64` | To know which builds are needed |
 | `plantuml` | Which PlantUML the previews draw with: `component` (the one Birchpad installed), `custom` (another one) or `none` | To know whether PlantUML updates reach those who use it |

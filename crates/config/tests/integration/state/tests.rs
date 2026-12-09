@@ -159,3 +159,43 @@ fn folder_expansion_state_round_trips_and_old_state_stays_readable() {
     state.save(&path).unwrap();
     assert_eq!(UserState::load(&path), state);
 }
+
+#[test]
+fn announcement_state_survives_restart_and_old_state_still_loads() {
+    let mut state: UserState = toml::from_str("zoom = 1").unwrap();
+    assert_eq!(state.announcements.last_attempt, None);
+    assert!(state.announcements.entries().is_empty());
+    state.announcements.last_attempt = Some(42);
+    let feed = serde_json::from_str(
+        r#"{
+        "schema":2,"revision":3,"expires":200,"announcements":[{
+            "id":"thanks-100","starts":100,"expires":150,
+            "text":{"en":{"title":"Hi","body":"Thank you!"}}
+        }]
+    }"#,
+    )
+    .unwrap();
+    let client = birchpad_notifications::Client {
+        version: None,
+        platform: None,
+        channel: None,
+    };
+    assert_eq!(state.announcements.apply(&feed, &client, 100), 1);
+    state.announcements.mark_all_read();
+    let saved = toml::to_string(&state).unwrap();
+    assert_eq!(toml::from_str::<UserState>(&saved).unwrap(), state);
+}
+
+#[test]
+fn unsent_notification_receipts_keep_their_ids_across_restart() {
+    use birchpad_notifications::EventKind;
+
+    let mut state = UserState::default();
+    state
+        .notification_metrics
+        .record("test", EventKind::Shown, 150, 100);
+    let pending = state.notification_metrics.pending(100);
+    let saved = toml::to_string(&state).unwrap();
+    let restored: UserState = toml::from_str(&saved).unwrap();
+    assert_eq!(restored.notification_metrics.pending(101), pending);
+}

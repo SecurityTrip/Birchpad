@@ -85,6 +85,10 @@ pub enum PluginInstall {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct NetworkSettings {
+    /// Whether to fetch standalone Birchpad announcements.
+    pub announcements: bool,
+    /// Whether to send anonymous notification events, separately from install statistics.
+    pub announcement_metrics: bool,
     /// Features that talk to the network on their own (AI assistance, downloading language
     /// servers, the plugin catalog). Updates are controlled separately.
     pub online_features: bool,
@@ -96,6 +100,8 @@ impl Default for NetworkSettings {
     fn default() -> Self {
         Self {
             online_features: true,
+            announcements: true,
+            announcement_metrics: true,
             catalog: String::new(),
         }
     }

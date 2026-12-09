@@ -44,6 +44,9 @@ pub struct UserState {
     pub split: SplitOrientation,
     /// What update checks remember.
     pub updates: UpdateState,
+    pub announcements: birchpad_notifications::Inbox,
+    #[serde(skip_serializing_if = "birchpad_notifications::Metrics::is_empty")]
+    pub notification_metrics: birchpad_notifications::Metrics,
     /// The fields and options of Find in Files as last used.
     pub find_in_files: FindInFilesState,
     /// Last main-window placement in logical pixels.

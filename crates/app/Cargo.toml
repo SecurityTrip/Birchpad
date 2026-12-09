@@ -9,6 +9,7 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+birchpad-notifications = { workspace = true, features = ["http"] }
 anyhow.workspace = true
 birchpad-cli.workspace = true
 birchpad-commands.workspace = true
