@@ -1250,8 +1250,8 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
 - [x] Local inbox with unread count, archive and a separate receiving setting.
 - [x] Signed feed with version, platform and channel targeting, offline publishing tools
       and automated contract tests ([ADR 0081](adr/0081-independent-announcements.md)).
-- [ ] Integrate the route into the production update service and verify before release.
-- [ ] Release 0.9.3.
+- [ ] Before publishing the release draft, verify the production feed signature and ETag.
+- [x] Release 0.9.3: prepare the stable build and release draft.
 
 ### Release 1.0.0
 
