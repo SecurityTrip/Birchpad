@@ -1255,7 +1255,8 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
 
 ### Release 0.9.4: everyday file tools
 
-- [ ] Make file comparison easier to start without changing the existing Compare engine.
+- [x] Compare pairs among two to four local files in a read-only window with inline differences
+      ([ADR 0084](adr/0084-standalone-file-comparison.md)).
 - [x] Convert JSON to YAML or YAML to JSON locally, with the result in a new tab
       ([ADR 0083](adr/0083-local-data-format-conversion.md)).
 - [x] Make CSV Viewer easier to read and navigate while keeping the source read-only in the viewer.

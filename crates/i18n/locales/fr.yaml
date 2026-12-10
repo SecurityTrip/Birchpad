@@ -385,6 +385,7 @@ command:
     previous: "Faute précédente"
     suggestions: "Suggestions"
   tools:
+    compare-files: "Comparer des fichiers…"
     json-to-yaml: "Convertir JSON en YAML"
     yaml-to-json: "Convertir YAML en JSON"
     hash-files: "Générer depuis des fichiers..."
@@ -471,6 +472,24 @@ common:
   run: "Exécuter"
   save: "Enregistrer"
   search: "Rechercher"
+file-comparison:
+  title: "Comparer des fichiers"
+  left: "Fichier de gauche"
+  right: "Fichier de droite"
+  choose-left: "Choisir le fichier de gauche…"
+  choose-right: "Choisir le fichier de droite…"
+  add-file: "Ajouter un fichier…"
+  pairs: "Paires"
+  swap: "Inverser les côtés"
+  hint: "Choisissez ou déposez deux à quatre fichiers. Les fichiers d’origine ne seront pas modifiés."
+  comparing: "Comparaison des fichiers…"
+  change-count: "Différence {current} sur {total}"
+  same-file: "Choisissez deux fichiers différents."
+  cannot-read: "Impossible d’ouvrir {path} pour la comparaison."
+  not-text: "{path} n’est pas un fichier texte."
+  too-many-lines: "{path} atteint la limite de comparaison de {limit} lignes."
+  file-limit: "Ajoutez au plus quatre fichiers différents."
+
 compare:
   a-document-is-the-same-as-itself-open-another-on: "un document est identique à lui-même : ouvrez-en un autre pour le comparer"
   clipboard-title: "Presse-papiers"

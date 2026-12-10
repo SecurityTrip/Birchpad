@@ -385,6 +385,7 @@ command:
     previous: "Find Previous Misspelling"
     suggestions: "Suggestions"
   tools:
+    compare-files: "Compare Files…"
     json-to-yaml: "Convert JSON to YAML"
     yaml-to-json: "Convert YAML to JSON"
     hash-files: "Generate from Files..."
@@ -471,6 +472,24 @@ common:
   run: "Run"
   save: "Save"
   search: "Search"
+file-comparison:
+  title: "Compare Files"
+  left: "Left file"
+  right: "Right file"
+  choose-left: "Choose left file…"
+  choose-right: "Choose right file…"
+  add-file: "Add file…"
+  pairs: "Pairs"
+  swap: "Swap sides"
+  hint: "Choose or drop two to four files. Source files are not changed."
+  comparing: "Comparing files…"
+  change-count: "Difference {current} of {total}"
+  same-file: "Choose two different files."
+  cannot-read: "Cannot open {path} for comparison."
+  not-text: "{path} is not a text file."
+  too-many-lines: "{path} reaches the comparison limit of {limit} lines."
+  file-limit: "Add no more than four different files."
+
 compare:
   a-document-is-the-same-as-itself-open-another-on: "a document is the same as itself: open another one to compare it with"
   clipboard-title: "Clipboard"

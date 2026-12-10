@@ -825,6 +825,8 @@ pub fn main_menu() -> Vec<Menu> {
             convert("ascii-to-hex", "ASCII to HEX"),
             convert("hex-to-ascii", "HEX to ASCII"),
             Separator,
+            cmd("tools.compare-files"),
+            Separator,
             cmd("tools.json-to-yaml"),
             cmd("tools.yaml-to-json"),
             Separator,

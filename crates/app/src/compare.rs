@@ -27,6 +27,8 @@ use crate::commands::{CommandRegistry, Register as _};
 use crate::editor::EditorView;
 use crate::workspace::Workspace;
 
+mod files;
+
 /// How long after an edit the documents are compared again.
 pub const RECOMPARE_DELAY: Duration = Duration::from_millis(300);
 
@@ -65,6 +67,10 @@ pub enum Source {
 }
 
 pub fn register_commands(registry: &mut CommandRegistry) {
+    registry.workspace("tools.compare-files", |_, (), window, cx| {
+        files::open(window, cx);
+        Ok(())
+    });
     registry.workspace("compare.compare", |this, (), window, cx| {
         this.compare(window, cx)
     });

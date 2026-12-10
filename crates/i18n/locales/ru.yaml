@@ -384,6 +384,7 @@ command:
     previous: "Предыдущая ошибка"
     suggestions: "Варианты исправления"
   tools:
+    compare-files: "Сравнить файлы…"
     json-to-yaml: "Преобразовать JSON в YAML"
     yaml-to-json: "Преобразовать YAML в JSON"
     hash-files: "Сгенерировать для файлов..."
@@ -470,6 +471,24 @@ common:
   run: "Запуск"
   save: "Сохранить"
   search: "Поиск"
+file-comparison:
+  title: "Сравнение файлов"
+  left: "Левый файл"
+  right: "Правый файл"
+  choose-left: "Выбрать левый файл…"
+  choose-right: "Выбрать правый файл…"
+  add-file: "Добавить файл…"
+  pairs: "Пары"
+  swap: "Поменять стороны"
+  hint: "Выберите или перетащите от двух до четырёх файлов. Исходные файлы не изменятся."
+  comparing: "Сравниваем файлы…"
+  change-count: "Различие {current} из {total}"
+  same-file: "Выберите два разных файла."
+  cannot-read: "Не удалось открыть {path} для сравнения."
+  not-text: "{path} не является текстовым файлом."
+  too-many-lines: "В {path} достигнут предел сравнения: {limit} строк."
+  file-limit: "Можно добавить не более четырёх разных файлов."
+
 compare:
   a-document-is-the-same-as-itself-open-another-on: "документ совпадает сам с собой: откройте другой, чтобы сравнить"
   clipboard-title: "Буфер обмена"

@@ -8,7 +8,9 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::{AppContext as _, AsyncWindowContext, PathPromptOptions, Window, prelude::*};
+use gpui_kit::{
+    AppContext as _, AsyncWindowContext, PathPromptOptions, SharedString, Window, prelude::*,
+};
 
 #[cfg(feature = "test-support")]
 thread_local! {
@@ -54,6 +56,40 @@ pub async fn ask_open(directory: PathBuf, cx: &mut AsyncWindowContext) -> Option
             eprintln!("the system's file dialog is not available: {error:#}");
             let path = ask_in_app("Open", &directory.join(""), cx).await?;
             Some(vec![path])
+        }
+        Err(_) => None,
+    }
+}
+
+/// Asks for one file with a caller-provided, localized prompt.
+pub async fn ask_open_file(
+    directory: PathBuf,
+    title: SharedString,
+    cx: &mut AsyncWindowContext,
+) -> Option<PathBuf> {
+    let platform = cx
+        .update(|_, cx| {
+            cx.prompt_for_paths(PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: false,
+                prompt: Some(title.clone()),
+            })
+        })
+        .ok()?;
+    match answer(platform).await {
+        Ok(Ok(paths)) => paths?.into_iter().next(),
+        Ok(Err(error)) => {
+            eprintln!("the system's file dialog is not available: {error:#}");
+            let (sender, receiver) = oneshot::channel();
+            let initial = directory.join("").display().to_string();
+            cx.update(|window, cx| open_text_dialog(title, initial, sender, window, cx))
+                .ok()?;
+            receiver
+                .await
+                .ok()
+                .flatten()
+                .map(|path| directory.join(path))
         }
         Err(_) => None,
     }
@@ -125,12 +161,13 @@ pub async fn ask_text(
 }
 
 pub fn open_text_dialog(
-    title: &'static str,
+    title: impl Into<SharedString>,
     initial: String,
     sender: oneshot::Sender<Option<String>>,
     window: &mut Window,
     cx: &mut gpui_kit::App,
 ) {
+    let title = title.into();
     let input = cx.new(|cx| InputState::new(window, cx).default_value(initial));
     let sender = std::rc::Rc::new(std::cell::RefCell::new(Some(sender)));
     let respond = move |answer: Option<String>| {
@@ -145,13 +182,13 @@ pub fn open_text_dialog(
         let respond = respond.clone();
         let on_cancel = on_cancel.clone();
         dialog
-            .title(title)
+            .title(title.clone())
             .w(gpui_kit::px(640.))
             .child(Input::new(&input).id("path"))
             .footer(
                 DialogFooter::new()
                     .child(crate::dialog_close("common.cancel"))
-                    .child(crate::dialog_action(Button::new("ok").label(title))),
+                    .child(crate::dialog_action(Button::new("ok").label(title.clone()))),
             )
             .on_ok(move |_, _, cx| {
                 let value = input.read(cx).value().trim().to_owned();

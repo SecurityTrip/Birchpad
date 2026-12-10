@@ -11,6 +11,9 @@ version's release notes from its section here.
 - Tools converts JSON to YAML or YAML to JSON locally, opening an editable result in a new
   tab and leaving the source unchanged.
 
+- Tools > Compare Files opens a read-only side-by-side diff for pairs among two to four files.
+  Pick or drop files directly, switch pairs, and see changed fragments highlighted within a line.
+
 ### Changed
 
 - CSV Viewer now has a scrollable table with fixed headings and resizable columns, optional
