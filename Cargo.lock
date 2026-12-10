@@ -688,7 +688,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-commands"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "birchpad-i18n",
  "proptest",
@@ -837,7 +837,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-i18n"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "anyhow",
  "sys-locale",
@@ -915,7 +915,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-panels"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "anyhow",
  "birchpad-core",
@@ -1132,7 +1132,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-tools"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "birchpad-core",
  "birchpad-i18n",
