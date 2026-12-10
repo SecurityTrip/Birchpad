@@ -1,0 +1,706 @@
+//! A paged, read-only CSV view of an on-disk file, independent of editor tabs.
+
+use std::{
+    io,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+
+use birchpad_tools::{
+    csv::Delimiter,
+    csv_stream::{Cell, CellFragment, Error, Index, MAX_PAGE_ROWS, Page, Progress},
+};
+use gpui_kit::{
+    App, AppContext as _, Context, Entity, Subscription, UniformListScrollHandle, Window,
+    component::{
+        WindowExt as _,
+        dialog::DialogFooter,
+        input::{InputEvent, InputState},
+    },
+    prelude::*,
+    px,
+};
+use serde::Deserialize;
+
+use crate::commands::{CommandRegistry, Register as _};
+
+mod view;
+
+const PAGE_COLUMNS: usize = 6;
+const FRAGMENT_BYTES: usize = 4096;
+
+#[derive(Deserialize)]
+struct OpenArgs {
+    path: Option<PathBuf>,
+}
+
+pub(super) fn register_commands(registry: &mut CommandRegistry) {
+    registry.workspace(
+        "file.open-large-csv",
+        |workspace, args: OpenArgs, window, cx| {
+            if let Some(path) = args.path {
+                open(path, window, cx);
+            } else {
+                let directory = workspace.default_directory(cx);
+                cx.spawn_in(window, async move |_, cx| {
+                    let Some(path) = crate::path_dialog::ask_open_file(
+                        directory,
+                        t!("command.file.open-large-csv").into(),
+                        cx,
+                    )
+                    .await
+                    else {
+                        return;
+                    };
+                    cx.update(|window, cx| open(path, window, cx)).ok();
+                })
+                .detach();
+            }
+            Ok(())
+        },
+    );
+    registry.workspace("file.view-saved-csv", |workspace, (), window, cx| {
+        let path = workspace
+            .active_view(cx)
+            .and_then(|view| view.read(cx).buffer.read(cx).path().map(Path::to_owned))
+            .ok_or_else(|| anyhow::anyhow!("{}", t!("csv-large.save-document-first")))?;
+        open(path, window, cx);
+        Ok(())
+    });
+}
+
+fn open(path: PathBuf, window: &mut Window, cx: &mut App) {
+    let viewer = cx.new(|cx| Viewer::new(path, window, cx));
+    let closed = viewer.read(cx).closed.clone();
+    window.open_dialog(cx, {
+        let viewer = viewer.clone();
+        move |dialog, window, _| {
+            let closed = closed.clone();
+            dialog
+                .title(t!("csv-large.title"))
+                .w((window.viewport_size().width * 0.94).min(px(1300.)))
+                .child(viewer.clone())
+                .on_ok(|_, _, _| false)
+                .on_close(move |_, _, _| closed.store(true, Ordering::Relaxed))
+                .footer(DialogFooter::new().child(crate::workspace::dialog_close("common.close")))
+        }
+    });
+    viewer.update(cx, |viewer, cx| viewer.scan(cx));
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Idle,
+    Scan,
+    Page,
+    Fragment,
+    Export,
+}
+
+#[derive(Clone)]
+struct Stop {
+    closed: Arc<AtomicBool>,
+    replaced: Arc<AtomicBool>,
+}
+
+impl Stop {
+    fn active(&self) -> bool {
+        !self.closed.load(Ordering::Relaxed) && !self.replaced.load(Ordering::Relaxed)
+    }
+}
+
+#[derive(Default)]
+struct ScanCount {
+    bytes: u64,
+    total: u64,
+    rows: u64,
+}
+
+struct ShownPage {
+    table: Page,
+    header: Vec<Cell>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Coordinates {
+    row: u64,
+    column: u64,
+}
+
+struct Detail {
+    at: Coordinates,
+    bytes: u64,
+    piece: Option<CellFragment>,
+    previous: Vec<u64>,
+}
+
+struct Viewer {
+    path: PathBuf,
+    delimiter: Option<Delimiter>,
+    header: bool,
+    index: Option<Arc<Index>>,
+    page: Option<Rc<ShownPage>>,
+    detail: Option<Detail>,
+    progress: Option<Arc<Mutex<ScanCount>>>,
+    phase: Phase,
+    revision: usize,
+    closed: Arc<AtomicBool>,
+    replaced: Arc<AtomicBool>,
+    notice: Option<(String, bool)>,
+    jump: Entity<InputState>,
+    scroll: UniformListScrollHandle,
+    _jump_event: Subscription,
+}
+
+impl Drop for Viewer {
+    fn drop(&mut self) {
+        self.closed.store(true, Ordering::Relaxed);
+    }
+}
+
+impl Viewer {
+    fn new(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let jump = cx.new(|cx| InputState::new(window, cx).placeholder(t!("csv-large.jump")));
+        let jump_event = cx.subscribe(&jump, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.jump(cx);
+            }
+        });
+        Self {
+            path,
+            delimiter: None,
+            header: false,
+            index: None,
+            page: None,
+            detail: None,
+            progress: None,
+            phase: Phase::Idle,
+            revision: 0,
+            closed: Arc::new(AtomicBool::new(false)),
+            replaced: Arc::new(AtomicBool::new(false)),
+            notice: None,
+            jump,
+            scroll: UniformListScrollHandle::new(),
+            _jump_event: jump_event,
+        }
+    }
+
+    fn begin(&mut self, phase: Phase, cx: &mut Context<Self>) -> (usize, Stop) {
+        self.revision = self.revision.wrapping_add(1);
+        self.replaced.store(true, Ordering::Relaxed);
+        self.replaced = Arc::default();
+        self.phase = phase;
+        self.notice = None;
+        self.progress = None;
+        cx.notify();
+        (
+            self.revision,
+            Stop {
+                closed: self.closed.clone(),
+                replaced: self.replaced.clone(),
+            },
+        )
+    }
+
+    fn current(&self, revision: usize) -> bool {
+        self.revision == revision && !self.closed.load(Ordering::Relaxed)
+    }
+
+    fn failed(&mut self, error: Error) {
+        self.phase = Phase::Idle;
+        if matches!(error, Error::Changed) {
+            self.index = None;
+            self.page = None;
+            self.detail = None;
+        }
+        if !matches!(error, Error::Cancelled) {
+            self.notice = Some((t!("csv-large.failed", error = error), true));
+        }
+    }
+
+    fn scan(&mut self, cx: &mut Context<Self>) {
+        let (revision, stop) = self.begin(Phase::Scan, cx);
+        self.index = None;
+        self.page = None;
+        self.detail = None;
+        let progress = Arc::<Mutex<ScanCount>>::default();
+        self.progress = Some(progress.clone());
+        let path = self.path.clone();
+        let delimiter = self.delimiter;
+        let header = self.header;
+        let task = cx.background_executor().spawn(async move {
+            let index = Index::scan(path, delimiter, |p: Progress| {
+                if let Ok(mut shown) = progress.try_lock() {
+                    *shown = ScanCount {
+                        bytes: p.bytes,
+                        total: p.total_bytes,
+                        rows: p.rows,
+                    };
+                }
+                stop.active()
+            })?;
+            let first = first_data_row(header, index.rows());
+            let page = page(&index, first, 0, header, &stop)?;
+            Ok::<_, Error>((Arc::new(index), page))
+        });
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(125))
+                    .await;
+                let active = this.update(cx, |this, cx| {
+                    let active = this.current(revision) && this.phase == Phase::Scan;
+                    if active {
+                        cx.notify();
+                    }
+                    active
+                });
+                if !matches!(active, Ok(true)) {
+                    break;
+                }
+            }
+        })
+        .detach();
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                if !this.current(revision) {
+                    return;
+                }
+                this.progress = None;
+                match result {
+                    Ok((index, page)) => {
+                        this.index = Some(index);
+                        this.set_page(page);
+                    }
+                    Err(error) => this.failed(error),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn set_page(&mut self, page: ShownPage) {
+        self.scroll = UniformListScrollHandle::new();
+        self.page = Some(Rc::new(page));
+        self.phase = Phase::Idle;
+    }
+
+    fn request_page(&mut self, first_row: u64, first_column: u64, cx: &mut Context<Self>) {
+        let Some(index) = self.index.clone() else {
+            return;
+        };
+        let (revision, stop) = self.begin(Phase::Page, cx);
+        self.detail = None;
+        let header = self.header;
+        let task = cx
+            .background_executor()
+            .spawn(async move { page(&index, first_row, first_column, header, &stop) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                if !this.current(revision) {
+                    return;
+                }
+                match result {
+                    Ok(page) => this.set_page(page),
+                    Err(error) => this.failed(error),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn jump(&mut self, cx: &mut Context<Self>) {
+        let Some(index) = self.index.as_ref().filter(|_| self.phase == Phase::Idle) else {
+            return;
+        };
+        let row = row_input(self.jump.read(cx).value().as_ref())
+            .filter(|&n| n >= first_data_row(self.header, index.rows()) && n < index.rows());
+        if let Some(row) = row {
+            let column = self.page.as_ref().map_or(0, |p| p.table.first_column);
+            self.request_page(row, column, cx);
+        } else {
+            self.notice = Some((t!("csv-large.invalid-row"), true));
+            cx.notify();
+        }
+    }
+
+    fn toggle_header(&mut self, cx: &mut Context<Self>) {
+        let Some(index) = self.index.as_ref().filter(|_| self.phase == Phase::Idle) else {
+            return;
+        };
+        self.header = !self.header;
+        let (row, column) = self
+            .page
+            .as_ref()
+            .map_or((0, 0), |p| (p.table.first_row, p.table.first_column));
+        let start = first_data_row(self.header, index.rows());
+        let row = if !self.header && row == 1 {
+            0
+        } else {
+            row.max(start)
+        };
+        self.request_page(row, column, cx);
+    }
+
+    fn browse(&mut self, rows: bool, forward: bool, cx: &mut Context<Self>) {
+        let Some(index) = self.index.as_ref().filter(|_| self.phase == Phase::Idle) else {
+            return;
+        };
+        let Some(page) = self.page.as_ref() else {
+            return;
+        };
+        let (mut row, mut col) = (page.table.first_row, page.table.first_column);
+        if rows {
+            row = if forward {
+                row.saturating_add(MAX_PAGE_ROWS as u64)
+            } else {
+                row.saturating_sub(MAX_PAGE_ROWS as u64)
+                    .max(first_data_row(self.header, index.rows()))
+            };
+        } else {
+            col = if forward {
+                col.saturating_add(PAGE_COLUMNS as u64)
+            } else {
+                col.saturating_sub(PAGE_COLUMNS as u64)
+            };
+        }
+        if row <= index.rows() && col < index.columns() {
+            self.request_page(row, col, cx);
+        }
+    }
+
+    fn select_cell(&mut self, at: Coordinates, bytes: u64, cx: &mut Context<Self>) {
+        if !matches!(self.phase, Phase::Idle | Phase::Fragment) {
+            return;
+        }
+        self.detail = Some(Detail {
+            at,
+            bytes,
+            piece: None,
+            previous: Vec::new(),
+        });
+        self.request_fragment(0, Vec::new(), cx);
+    }
+
+    fn request_fragment(&mut self, offset: u64, previous: Vec<u64>, cx: &mut Context<Self>) {
+        let (Some(index), Some(detail)) = (self.index.clone(), self.detail.as_ref()) else {
+            return;
+        };
+        let at = detail.at;
+        let (revision, stop) = self.begin(Phase::Fragment, cx);
+        let task = cx.background_executor().spawn(async move {
+            index.read_cell_fragment(at.row, at.column, offset, FRAGMENT_BYTES, || stop.active())
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                if !this.current(revision) {
+                    return;
+                }
+                match result {
+                    Ok(piece) => {
+                        if let Some(detail) = &mut this.detail {
+                            detail.piece = Some(piece);
+                            detail.previous = previous;
+                        }
+                        this.phase = Phase::Idle;
+                    }
+                    Err(error) => this.failed(error),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn step_fragment(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let Some(detail) = self.detail.as_ref().filter(|_| self.phase == Phase::Idle) else {
+            return;
+        };
+        let Some(piece) = &detail.piece else {
+            return;
+        };
+        let mut previous = detail.previous.clone();
+        // Keep navigation memory bounded even for fields encoded in many GiB.
+        let offset = if forward && piece.more {
+            if previous.len() >= 256 {
+                previous.remove(0);
+            }
+            previous.push(piece.offset);
+            Some(piece.next_offset)
+        } else if !forward {
+            previous.pop()
+        } else {
+            None
+        };
+        if let Some(offset) = offset {
+            self.request_fragment(offset, previous, cx);
+        }
+    }
+
+    fn close_detail(&mut self, cx: &mut Context<Self>) {
+        if self.phase == Phase::Fragment {
+            self.begin(Phase::Idle, cx);
+        }
+        if self.phase != Phase::Export {
+            self.detail = None;
+            cx.notify();
+        }
+    }
+
+    fn save_cell(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(detail) = self.detail.as_ref().filter(|_| self.phase == Phase::Idle) else {
+            return;
+        };
+        let at = detail.at;
+        let revision = self.revision;
+        let name = format!("cell-{}-{}.txt", at.row + 1, at.column + 1);
+        let directory = self.path.parent().unwrap_or(Path::new(".")).to_owned();
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(destination) = crate::path_dialog::ask_save(directory, name, cx).await else {
+                return;
+            };
+            this.update(cx, |this, cx| {
+                if this.current(revision) {
+                    this.export_cell(at, destination, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn export_cell(&mut self, at: Coordinates, destination: PathBuf, cx: &mut Context<Self>) {
+        let Some(index) = self.index.clone() else {
+            return;
+        };
+        let (revision, stop) = self.begin(Phase::Export, cx);
+        let task = cx.background_executor().spawn(async move {
+            save_new(
+                &destination,
+                || stop.active(),
+                |out| {
+                    index.copy_cell_to(at.row, at.column, out, || stop.active())?;
+                    Ok(())
+                },
+            )
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                if !this.current(revision) {
+                    return;
+                }
+                this.phase = Phase::Idle;
+                this.notice = Some(match result {
+                    Ok(()) => (t!("csv-large.saved"), false),
+                    Err(error) => (t!("csv-large.save-failed", error = error), true),
+                });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+}
+
+fn row_input(value: &str) -> Option<u64> {
+    value
+        .chars()
+        .filter(|ch| !ch.is_whitespace())
+        .try_fold(0_u64, |number, ch| {
+            let digit = u64::from(ch.to_digit(10)?);
+            number.checked_mul(10)?.checked_add(digit)
+        })?
+        .checked_sub(1)
+}
+
+fn first_data_row(header: bool, rows: u64) -> u64 {
+    u64::from(header && rows > 0)
+}
+
+fn page(
+    index: &Index,
+    first_row: u64,
+    first_column: u64,
+    header: bool,
+    stop: &Stop,
+) -> Result<ShownPage, Error> {
+    let table = if index.rows() > first_row && index.columns() > first_column {
+        index.read_page(first_row, MAX_PAGE_ROWS, first_column, PAGE_COLUMNS, || {
+            stop.active()
+        })?
+    } else {
+        Page {
+            first_row,
+            first_column,
+            rows: Vec::new(),
+        }
+    };
+    let header = if header && index.rows() > 0 && index.columns() > first_column {
+        index
+            .read_page(0, 1, first_column, PAGE_COLUMNS, || stop.active())?
+            .rows
+            .into_iter()
+            .next()
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    Ok(ShownPage { table, header })
+}
+
+fn save_new(
+    destination: &Path,
+    keep: impl FnOnce() -> bool,
+    write: impl FnOnce(&mut std::fs::File) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    let parent = destination
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    match std::fs::symlink_metadata(destination) {
+        Ok(_) => return Err(io::Error::from(io::ErrorKind::AlreadyExists).into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    write(temporary.as_file_mut())?;
+    temporary.as_file().sync_all()?;
+    if !keep() {
+        return Err(io::Error::from(io::ErrorKind::Interrupted).into());
+    }
+    // A selected source file, alias, or any other existing destination cannot be clobbered.
+    temporary.persist_noclobber(destination)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, io::Write as _};
+
+    use birchpad_commands::Invocation;
+    use gpui_kit::{TestAppContext, VisualTestContext, WindowOptions};
+
+    use super::*;
+    use crate::{app_state::AppState, workspace::Workspace};
+
+    #[test]
+    fn row_jump_uses_one_based_u64_records_and_accepts_grouped_numbers() {
+        assert_eq!(row_input("12\u{202f}804 201"), Some(12_804_200));
+        assert_eq!(row_input("1"), Some(0));
+        assert_eq!(row_input("0"), None);
+        assert_eq!(row_input(""), None);
+        assert_eq!(row_input("18446744073709551616"), None);
+    }
+
+    #[test]
+    fn export_never_replaces_existing_file_and_does_not_publish_partial_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("original.csv");
+        let output = dir.path().join("cell.txt");
+        fs::write(&original, b"source").unwrap();
+        assert!(
+            save_new(
+                &original,
+                || true,
+                |_| panic!("existing path must fail early")
+            )
+            .is_err()
+        );
+        assert_eq!(fs::read(&original).unwrap(), b"source");
+
+        assert!(
+            save_new(
+                &output,
+                || true,
+                |file| {
+                    file.write_all(b"partial")?;
+                    anyhow::bail!("simulated failure")
+                }
+            )
+            .is_err()
+        );
+        assert!(!output.exists());
+        assert!(save_new(&output, || false, |file| Ok(file.write_all(b"cancelled")?)).is_err());
+        assert!(!output.exists());
+        save_new(
+            &output,
+            || true,
+            |file| Ok(file.write_all("exact\nЯ".as_bytes())?),
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(&output).unwrap(), "exact\nЯ");
+    }
+
+    #[gpui_kit::test]
+    fn direct_command_opens_a_cell_in_a_read_only_dialog_without_new_tabs(
+        test: &mut TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("large.csv");
+        let data = format!("order_id,note\n1,\"{}\"\n", "á".repeat(3000));
+        fs::write(&file, &data).unwrap();
+        let (window, workspace) = test.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            cx.set_global(AppState::new(
+                birchpad_config::resolve(birchpad_config::Sources::default()),
+                birchpad_config::ConfigPaths::default(),
+            ));
+            crate::commands::init(None, cx);
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| Workspace::new(window, cx))
+            })
+            .unwrap()
+        });
+        let visual = VisualTestContext::from_window(window, test).into_mut();
+        visual.update(|window, cx| {
+            window.activate_window();
+            workspace.update(cx, |workspace, cx| {
+                if workspace.all_views(cx).is_empty() {
+                    workspace
+                        .dispatch(&Invocation::new("file.new"), window, cx)
+                        .unwrap();
+                }
+                workspace
+                    .dispatch(
+                        &Invocation::with_args(
+                            "file.open-large-csv",
+                            serde_json::json!({ "path": file }),
+                        ),
+                        window,
+                        cx,
+                    )
+                    .unwrap();
+            });
+        });
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("csv-large-table").is_some());
+        let cell = visual
+            .debug_bounds("csv-large-cell-1-1")
+            .expect("second row and column");
+        visual.simulate_click(cell.center(), gpui_kit::Modifiers::none());
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("csv-large-detail").is_some());
+        assert!(visual.debug_bounds("csv-large-save").is_some());
+        visual.update(|_, cx| {
+            let workspace = workspace.read(cx);
+            assert_eq!(workspace.all_views(cx).len(), 1);
+            assert!(!workspace.is_split(cx));
+        });
+        assert_eq!(fs::read_to_string(&file).unwrap(), data);
+    }
+}

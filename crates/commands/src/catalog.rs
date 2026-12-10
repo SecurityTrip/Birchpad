@@ -301,6 +301,8 @@ pub const COMMANDS: &[CommandSpec] = &[
     workspace("panel.character-panel", "Character Panel"),
     workspace("panel.json-viewer", "Show JSON Viewer"),
     workspace("panel.csv-viewer", "Show CSV Viewer"),
+    workspace("file.open-large-csv", "Open Large CSV…"),
+    workspace("file.view-saved-csv", "View Saved CSV…"),
     // View > Preview: a Markdown or PlantUML document's text, its preview beside it, or the
     // preview alone
     workspace("view.preview-editor", "Editor Only"),

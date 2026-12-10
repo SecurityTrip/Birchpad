@@ -908,6 +908,7 @@ pub fn main_menu() -> Vec<Menu> {
         "Plugins",
         vec![
             cmd("panel.csv-viewer"),
+            cmd("file.open-large-csv"),
             Submenu(Menu::new(
                 "JSON Viewer",
                 vec![

@@ -573,6 +573,14 @@ fn remembers_panels(cx: &gpui_kit::App) -> bool {
 struct WindowHost(gpui_kit::WeakEntity<Workspace>);
 
 impl birchpad_panels::Host for WindowHost {
+    fn view_saved_csv(&self, window: &mut Window, cx: &mut gpui_kit::App) {
+        self.0
+            .update(cx, |workspace, cx| {
+                workspace.run(&Invocation::new("file.view-saved-csv"), window, cx);
+            })
+            .ok();
+    }
+
     fn diagnostic_message(
         &self,
         buffer: gpui_kit::EntityId,

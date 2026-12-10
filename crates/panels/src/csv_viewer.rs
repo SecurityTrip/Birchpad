@@ -325,6 +325,11 @@ impl CsvViewer {
     ) -> impl IntoElement {
         let this = cx.entity().downgrade();
         let has_cell = grid.is_some_and(|grid| grid.read(cx).selected_cell().is_some());
+        let saved = self
+            .host
+            .active_view(cx)
+            .is_some_and(|view| view.read(cx).buffer.read(cx).path().is_some());
+        let host = self.host.clone();
         div()
             .flex()
             .flex_wrap()
@@ -338,6 +343,15 @@ impl CsvViewer {
                 birchpad_widgets::theme::ui().muted,
             ))
             .child(self.separator(cx))
+            .when(saved, |toolbar| {
+                toolbar.child(
+                    Button::new("csv-view-saved")
+                        .small()
+                        .outline()
+                        .label(t!("command.file.view-saved-csv"))
+                        .on_click(move |_, window, cx| host.view_saved_csv(window, cx)),
+                )
+            })
             .child(
                 Checkbox::new("csv-first-row-header")
                     .debug_selector(|| "csv-first-row-header".into())
