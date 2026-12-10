@@ -1268,7 +1268,7 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
       long individual lines and cells.
 - [x] Keep search controls usable when resizing the detached Find window, and preserve an
       explicitly chosen folder in Find in Files.
-- [ ] Release 0.9.4: finalize the changelog and verify the draft artifacts.
+- [x] Release 0.9.4: finalize the changelog and verify the draft artifacts.
 
 ### Release 1.0.0
 

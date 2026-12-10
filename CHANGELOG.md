@@ -6,6 +6,8 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-10
+
 ### Added
 
 - Tools converts JSON to YAML or YAML to JSON locally, opening an editable result in a new
@@ -1181,7 +1183,8 @@ The first release: a Notepad++-like editor for Windows, Linux and macOS.
   entirely (`updates.mode = "off"`).
 - Nightly builds of `main` on the nightly channel.
 
-[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.3...HEAD
+[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.4...HEAD
+[0.9.4]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.0...v0.9.1
