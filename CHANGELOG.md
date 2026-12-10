@@ -16,6 +16,10 @@ version's release notes from its section here.
 - CSV Viewer now has a scrollable table with fixed headings and resizable columns, optional
   first-row headings, automatic or manual delimiter selection, and copying of the original cell value.
 
+### Fixed
+
+- Updated the regex engine to 1.13.2 for upstream fixes to match offsets and search stability.
+
 ## [0.9.3] - 2026-12-09
 
 ### Added
