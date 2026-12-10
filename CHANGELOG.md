@@ -36,6 +36,11 @@ version's release notes from its section here.
 - The Workbench character table opens with enough space for all columns without making the
   navigation dock wider.
 
+### Changed
+
+- The HTTP transport for updates and notifications uses AWS-LC with Rustls and continues to
+  verify certificates against the platform trust store.
+
 ### Performance
 
 - Folder as Workspace skips rebuilding unchanged listings and reconciles changed folders
