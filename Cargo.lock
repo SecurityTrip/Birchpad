@@ -701,7 +701,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-config"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "birchpad-core",
  "birchpad-i18n",
@@ -750,7 +750,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-editor"
-version = "0.9.0"
+version = "0.9.4"
 dependencies = [
  "anyhow",
  "birchpad-buffer",

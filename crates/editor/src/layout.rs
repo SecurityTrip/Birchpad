@@ -5,6 +5,7 @@
 //! the same per frame as a short one (once its column index exists).
 
 mod compute;
+pub(crate) mod csv_columns;
 mod decorations;
 mod hit_test;
 mod scrollbars;
@@ -205,6 +206,7 @@ pub struct Layout {
     pub fold_underlines: Vec<Bounds<Pixels>>,
     /// Decoration ranges (token styles, matches) drawn behind or around the text.
     pub decorations: Vec<(Bounds<Pixels>, Paint)>,
+    pub csv_columns: Vec<(Bounds<Pixels>, birchpad_theme::Color)>,
     pub selections: Vec<Bounds<Pixels>>,
     pub carets: Vec<Bounds<Pixels>>,
     pub vertical_bar: Option<Scrollbar>,

@@ -109,6 +109,55 @@ fn csv_viewer_detects_separator_promotes_headings_and_copies_a_cell(cx: &mut Tes
     assert_eq!(plain(active_text(&workspace, cx)), input);
 }
 
+#[gpui_kit::test]
+fn csv_columns_tint_raw_text_and_toggle_without_editing(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let csv = dir.path().join("report.CSV");
+    let plain_file = dir.path().join("report.txt");
+    let input = "id,name,note,code\n1,Ada,\"with,comma\",x\n";
+    for path in [&csv, &plain_file] {
+        std::fs::write(path, input).unwrap();
+    }
+    let open = |path: &std::path::Path, cx: &mut VisualTestContext| {
+        workspace.update_in(cx, |workspace, window, cx| {
+            workspace.open_path(path, window, cx)
+        });
+        cx.run_until_parked();
+    };
+    let shades = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        workspace.read_with(cx, |workspace, cx| {
+            let view = workspace.active_view(cx).unwrap().read(cx);
+            view.layout()
+                .unwrap()
+                .csv_columns
+                .iter()
+                .map(|(_, color)| *color)
+                .collect::<Vec<_>>()
+        })
+    };
+    open(&csv, cx);
+    assert_eq!(plain(active_text(&workspace, cx)), input);
+    let colors = shades(cx);
+    assert_eq!(colors.len(), 14, "quoted commas are not separators");
+    assert_ne!(colors[0], colors[1], "the comma has its own contrast");
+    assert_ne!(colors[0], colors[2], "adjacent fields have different tints");
+    assert_eq!(colors[..7], colors[7..], "column colors repeat each record");
+
+    let caret = selection(&workspace, cx);
+    run(&workspace, "view.csv-columns", cx).unwrap();
+    assert!(shades(cx).is_empty());
+    assert_eq!(selection(&workspace, cx), caret);
+    assert_eq!(plain(active_text(&workspace, cx)), input);
+    run(&workspace, "view.csv-columns", cx).unwrap();
+    assert_eq!(shades(cx), colors);
+
+    open(&plain_file, cx);
+    assert!(shades(cx).is_empty(), "ordinary text keeps its theme");
+}
+
 fn selection(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (usize, usize) {
     workspace.read_with(cx, |workspace, cx| {
         let range = workspace

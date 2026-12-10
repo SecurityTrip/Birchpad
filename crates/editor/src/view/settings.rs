@@ -18,6 +18,11 @@ pub type ViewSwitch = (
 
 pub const VIEW_SWITCHES: &[ViewSwitch] = &[
     (
+        "view.csv-columns",
+        |view| view.csv_columns,
+        |state, on| state.csv_columns = Some(on),
+    ),
+    (
         "view.word-wrap",
         |view| view.word_wrap,
         |state, on| state.word_wrap = Some(on),
@@ -77,6 +82,7 @@ pub struct ViewSettings {
     pub git_changes: bool,
     /// View > Show Symbol.
     pub show_whitespace: bool,
+    pub csv_columns: bool,
     pub show_eol: bool,
     pub indent_guides: bool,
     pub wrap_symbol: bool,
@@ -123,6 +129,7 @@ impl ViewSettings {
             change_history: editor.change_history == birchpad_config::ChangeHistory::Margin,
             git_changes: editor.git_changes,
             show_whitespace: app.state.show_whitespace.unwrap_or(editor.show_whitespace),
+            csv_columns: app.state.csv_columns.unwrap_or(true),
             show_eol: app.state.show_eol.unwrap_or(editor.show_eol),
             indent_guides: app.state.indent_guides.unwrap_or(editor.indent_guides),
             wrap_symbol: app.state.wrap_symbol.unwrap_or(editor.wrap_symbol),

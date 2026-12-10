@@ -363,6 +363,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "Show Control Characters & Unicode EOL",
     ),
     workspace("view.indent-guides", "Show Indent Guide"),
+    workspace("view.csv-columns", "Highlight CSV Columns"),
     workspace("view.wrap-symbol", "Show Wrap Symbol"),
     workspace("view.word-wrap", "Word Wrap"),
     workspace("view.move-to-other-view", "Move to Other View"),

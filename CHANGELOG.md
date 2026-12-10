@@ -14,6 +14,9 @@ version's release notes from its section here.
 - Tools > Compare Files opens a read-only comparison in two or three panes. Choose a text
   file in each pane from the shared searchable list and switch between whole-line and inline marks.
 
+- Optional CSV/TSV field shading in the text editor distinguishes columns without editing
+  the source or treating quoted delimiters as column separators.
+
 ### Changed
 
 - CSV Viewer now has a scrollable table with fixed headings and resizable columns, optional

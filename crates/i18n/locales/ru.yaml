@@ -404,6 +404,7 @@ command:
     hide-lines: "Скрыть строки"
     in-browser: "Открыть файл в браузере"
     indent-guides: "Показать направляющие отступов"
+    csv-columns: "Подсветить столбцы CSV"
     last-tab: "Последняя вкладка"
     monitoring: "Мониторинг (tail -f)"
     move-tab-backward: "Переместить вкладку назад"

@@ -403,6 +403,7 @@ command:
     hide-lines: "Zeilen ausblenden"
     in-browser: "Aktuelle Datei anzeigen in"
     indent-guides: "Einrückungshilfslinien anzeigen"
+    csv-columns: "CSV-Spalten hervorheben"
     last-tab: "Letzter Tab"
     monitoring: "Überwachung (tail -f)"
     move-tab-backward: "Tab nach hinten verschieben"

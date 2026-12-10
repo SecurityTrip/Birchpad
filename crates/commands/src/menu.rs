@@ -643,6 +643,7 @@ pub fn main_menu() -> Vec<Menu> {
                     cmd("view.show-control-chars"),
                     Separator,
                     cmd("view.indent-guides"),
+                    cmd("view.csv-columns"),
                     cmd("view.wrap-symbol"),
                 ],
             )),

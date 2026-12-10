@@ -327,6 +327,7 @@ impl EditorView {
             fold_lines: Vec::new(),
             fold_underlines: Vec::new(),
             decorations: Vec::new(),
+            csv_columns: Vec::new(),
             selections: Vec::new(),
             carets: Vec::new(),
             vertical_bar: None,
@@ -344,6 +345,7 @@ impl EditorView {
         layout.git_bars = git_bars(&layout, git.as_deref().map_or(&[], Vec::as_slice));
         self.fold_marks(&mut layout, &text);
         self.hidden_marks(&mut layout, &text);
+        layout.csv_columns = self.csv_column_bounds(&layout, &text, settings.csv_columns, cx);
         layout.decorations = self.decoration_bounds(&layout, &text, cx);
         layout.selections = self.selection_bounds(&layout, &text);
         layout.carets = self.caret_bounds(&layout, &text, settings.caret_width);

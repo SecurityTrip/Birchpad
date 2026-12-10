@@ -24,6 +24,9 @@ pub struct UserState {
     /// View > Word Wrap as last toggled; unset means `editor.word-wrap` from the settings.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub word_wrap: Option<bool>,
+    /// Whether CSV/TSV fields are tinted in the editor; unset enables it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub csv_columns: Option<bool>,
     /// View > Show Symbol as last toggled; unset means the `editor.*` setting of the same name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub show_whitespace: Option<bool>,

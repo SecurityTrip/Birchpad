@@ -162,6 +162,9 @@ impl Element for EditorElement {
                 for background in &symbols.edge_backgrounds {
                     window.paint_quad(fill(*background, theme::paint(theme::editor().edge)));
                 }
+                for (bounds, color) in &layout.csv_columns {
+                    window.paint_quad(fill(*bounds, theme::paint(*color)));
+                }
                 for (bounds, paint) in &layout.decorations {
                     match *paint {
                         Paint::Fill(color) => {

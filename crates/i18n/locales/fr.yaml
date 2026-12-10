@@ -405,6 +405,7 @@ command:
     hide-lines: "Masquer les lignes"
     in-browser: "Afficher le fichier courant dans"
     indent-guides: "Afficher les guides de retrait"
+    csv-columns: "Surligner les colonnes CSV"
     last-tab: "Dernier onglet"
     monitoring: "Surveillance (tail -f)"
     move-tab-backward: "Déplacer l'onglet vers l'arrière"

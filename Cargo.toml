@@ -14,10 +14,10 @@ authors = ["The Birchpad Contributors"]
 birchpad-buffer = { path = "crates/buffer", version = "0.9.0" }
 birchpad-cli = { path = "crates/cli", version = "0.8.3" }
 birchpad-commands = { path = "crates/commands", version = "0.9.4" }
-birchpad-config = { path = "crates/config", version = "0.9.3" }
+birchpad-config = { path = "crates/config", version = "0.9.4" }
 birchpad-core = { path = "crates/core", version = "0.8.3" }
 birchpad-diagrams = { path = "crates/diagrams", version = "0.9.1" }
-birchpad-editor = { path = "crates/editor", version = "0.9.0" }
+birchpad-editor = { path = "crates/editor", version = "0.9.4" }
 birchpad-find-bar = { path = "crates/find-bar", version = "0.9.0" }
 birchpad-hex-editor = { path = "crates/hex-editor", version = "0.9.0" }
 birchpad-i18n = { path = "crates/i18n", version = "0.9.4" }

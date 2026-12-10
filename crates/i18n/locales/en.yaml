@@ -405,6 +405,7 @@ command:
     hide-lines: "Hide Lines"
     in-browser: "View Current File in"
     indent-guides: "Show Indent Guide"
+    csv-columns: "Highlight CSV Columns"
     last-tab: "Last Tab"
     monitoring: "Monitoring (tail -f)"
     move-tab-backward: "Move Tab Backward"

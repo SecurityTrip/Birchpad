@@ -404,6 +404,7 @@ command:
     hide-lines: "Ocultar Líneas"
     in-browser: "Ver Archivo Actual en"
     indent-guides: "Mostrar Guías de Alineación"
+    csv-columns: "Resaltar columnas CSV"
     last-tab: "Última Pestaña"
     monitoring: "Monitoreo (tail -f)"
     move-tab-backward: "Mover Pestaña hacia Atrás"
