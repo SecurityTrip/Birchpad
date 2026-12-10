@@ -7,6 +7,7 @@
 pub mod compare;
 pub mod convert_formats;
 pub mod csv;
+pub mod csv_stream;
 pub mod date_time;
 pub mod hex;
 pub mod html;
