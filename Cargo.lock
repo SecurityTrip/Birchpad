@@ -787,7 +787,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-fuzz"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "base64 0.23.1",
  "birchpad-cli",
@@ -981,7 +981,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-release-tool"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "anyhow",
  "birchpad-notifications",
