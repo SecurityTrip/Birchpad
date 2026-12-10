@@ -1270,7 +1270,6 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
 
 ### Release 1.0.0
 
-- [ ] 7.12 Collaborative editing of a document by several users
 - [ ] 7.13 Verified on real systems: input methods (Windows TSF, macOS, IBus/Fcitx), screen
       readers *(from Phase 1)*
 - [ ] Release 1.0.0: the workspace version, `CHANGELOG.md` and this roadmap updated; the
