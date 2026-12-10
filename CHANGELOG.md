@@ -6,6 +6,11 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
+### Added
+
+- Tools converts JSON to YAML or YAML to JSON locally, opening an editable result in a new
+  tab and leaving the source unchanged.
+
 ### Changed
 
 - CSV Viewer now has a scrollable table with fixed headings and resizable columns, optional

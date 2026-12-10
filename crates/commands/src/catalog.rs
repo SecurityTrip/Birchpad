@@ -450,6 +450,8 @@ pub const COMMANDS: &[CommandSpec] = &[
     ),
     // { "to": "base64-encode" | "base64-decode" | "url-encode" | "url-decode" | "ascii-to-hex" | "hex-to-ascii" }
     editor("edit.convert", "Convert"),
+    workspace("tools.json-to-yaml", "Convert JSON to YAML"),
+    workspace("tools.yaml-to-json", "Convert YAML to JSON"),
     // Tools > Language Server (ADR 0065): the active document's server
     workspace("lsp.hover", "Show Hover"),
     workspace("lsp.definition", "Go to Definition"),

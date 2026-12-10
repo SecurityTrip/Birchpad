@@ -384,6 +384,8 @@ command:
     previous: "Предыдущая ошибка"
     suggestions: "Варианты исправления"
   tools:
+    json-to-yaml: "Преобразовать JSON в YAML"
+    yaml-to-json: "Преобразовать YAML в JSON"
     hash-files: "Сгенерировать для файлов..."
     hash-selection: "Сгенерировать для выделения в буфер обмена"
     hash-text: "Вычислить..."
@@ -1792,6 +1794,23 @@ theme:
   not-a-color: "`{text}` — не цвет; цвета пишутся #rrggbb или #rrggbbaa"
   not-a-notepad-theme: "не тема Notepad++: {reason}"
   not-a-theme: "не тема: {reason}"
+convert-formats:
+  input-limit: "Размер документа превышает 1 МиБ."
+  output-limit: "Результат преобразования превысит 8 МиБ."
+  structure-limit: "В документе слишком много значений или слишком глубокая вложенность."
+  position: "Строка {line}, столбец {column}: {reason}"
+  yaml-version: "Для преобразования нужен YAML версии 1.2."
+  empty: "Документ YAML пуст."
+  one-document: "Преобразовывать можно только один документ YAML за раз."
+  invalid-string: "В строке недопустимая управляющая последовательность Unicode."
+  duplicate-key: "Повторяющийся ключ: каждый ключ должен встречаться только один раз."
+  yaml-metadata: "Якоря, псевдонимы, ключи слияния и явные теги YAML нельзя преобразовать."
+  string-keys: "Ключи объектов JSON должны быть строками. Возьмите ключ в YAML в кавычки."
+  expected-value: "Ожидалось значение YAML."
+  non-finite: "В JSON нельзя представить бесконечность или NaN."
+  based-number-limit: "Шестнадцатеричное или восьмеричное целое слишком велико для преобразования."
+  no-document: "Откройте документ для преобразования."
+
 tools:
   copied: "Скопировано"
   copy: "Копировать"

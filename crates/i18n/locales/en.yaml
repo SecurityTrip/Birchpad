@@ -385,6 +385,8 @@ command:
     previous: "Find Previous Misspelling"
     suggestions: "Suggestions"
   tools:
+    json-to-yaml: "Convert JSON to YAML"
+    yaml-to-json: "Convert YAML to JSON"
     hash-files: "Generate from Files..."
     hash-selection: "Generate from Selection into Clipboard"
     hash-text: "Generate..."
@@ -1780,6 +1782,23 @@ theme:
   not-a-color: "`{text}` is not a color; colors are written #rrggbb or #rrggbbaa"
   not-a-notepad-theme: "not a Notepad++ theme: {reason}"
   not-a-theme: "not a theme: {reason}"
+convert-formats:
+  input-limit: "The document is larger than 1 MiB."
+  output-limit: "The converted text would exceed 8 MiB."
+  structure-limit: "The document has too many values or is nested too deeply."
+  position: "Line {line}, column {column}: {reason}"
+  yaml-version: "Use YAML 1.2 for this conversion."
+  empty: "The YAML document is empty."
+  one-document: "Convert only one YAML document at a time."
+  invalid-string: "The string contains an invalid Unicode escape."
+  duplicate-key: "Duplicate key: each key must occur only once."
+  yaml-metadata: "YAML anchors, aliases, merge keys and explicit tags cannot be converted."
+  string-keys: "JSON object keys must be strings. Quote the key in YAML."
+  expected-value: "Expected a YAML value."
+  non-finite: "JSON cannot represent infinity or NaN."
+  based-number-limit: "The hexadecimal or octal integer is too large to convert."
+  no-document: "Open a document to convert."
+
 tools:
   copied: "Copied"
   copy: "Copy"

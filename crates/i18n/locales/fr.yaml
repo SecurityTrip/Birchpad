@@ -385,6 +385,8 @@ command:
     previous: "Faute précédente"
     suggestions: "Suggestions"
   tools:
+    json-to-yaml: "Convertir JSON en YAML"
+    yaml-to-json: "Convertir YAML en JSON"
     hash-files: "Générer depuis des fichiers..."
     hash-selection: "Générer depuis la sélection dans le presse-papiers"
     hash-text: "Générer..."
@@ -1780,6 +1782,23 @@ theme:
   not-a-color: "`{text}` n'est pas une couleur ; les couleurs s'écrivent #rrggbb ou #rrggbbaa"
   not-a-notepad-theme: "pas un thème de Notepad++ : {reason}"
   not-a-theme: "pas un thème : {reason}"
+convert-formats:
+  input-limit: "Le document dépasse 1 Mio."
+  output-limit: "Le texte converti dépasserait 8 Mio."
+  structure-limit: "Le document contient trop de valeurs ou trop de niveaux d’imbrication."
+  position: "Ligne {line}, colonne {column} : {reason}"
+  yaml-version: "Utilisez YAML 1.2 pour cette conversion."
+  empty: "Le document YAML est vide."
+  one-document: "Convertissez un seul document YAML à la fois."
+  invalid-string: "La chaîne contient une séquence d’échappement Unicode non valide."
+  duplicate-key: "Clé en double : chaque clé ne doit apparaître qu’une seule fois."
+  yaml-metadata: "Les ancres, alias, clés de fusion et balises explicites YAML ne peuvent pas être convertis."
+  string-keys: "Les clés des objets JSON doivent être des chaînes. Mettez la clé YAML entre guillemets."
+  expected-value: "Une valeur YAML était attendue."
+  non-finite: "JSON ne peut représenter ni l’infini ni NaN."
+  based-number-limit: "L’entier hexadécimal ou octal est trop grand pour être converti."
+  no-document: "Ouvrez un document à convertir."
+
 tools:
   copied: "Copié"
   copy: "Copier"

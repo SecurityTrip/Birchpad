@@ -1142,9 +1142,11 @@ dependencies = [
  "jiff",
  "proptest",
  "roxmltree 0.21.2",
+ "serde_json",
  "similar",
  "spellbook",
  "thiserror 2.0.21",
+ "yaml-rust2",
 ]
 
 [[package]]

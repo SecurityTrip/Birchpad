@@ -383,6 +383,8 @@ command:
     previous: "Vorheriger Rechtschreibfehler"
     suggestions: "Vorschläge"
   tools:
+    json-to-yaml: "JSON in YAML umwandeln"
+    yaml-to-json: "YAML in JSON umwandeln"
     hash-files: "Aus Dateien erzeugen..."
     hash-selection: "Aus Auswahl in die Zwischenablage erzeugen"
     hash-text: "Erzeugen..."
@@ -1778,6 +1780,23 @@ theme:
   not-a-color: "`{text}` ist keine Farbe; Farben werden als #rrggbb oder #rrggbbaa geschrieben"
   not-a-notepad-theme: "kein Notepad++-Thema: {reason}"
   not-a-theme: "kein Thema: {reason}"
+convert-formats:
+  input-limit: "Das Dokument ist größer als 1 MiB."
+  output-limit: "Der umgewandelte Text wäre größer als 8 MiB."
+  structure-limit: "Das Dokument enthält zu viele Werte oder ist zu tief verschachtelt."
+  position: "Zeile {line}, Spalte {column}: {reason}"
+  yaml-version: "Verwenden Sie für die Umwandlung YAML 1.2."
+  empty: "Das YAML-Dokument ist leer."
+  one-document: "Wandeln Sie jeweils nur ein YAML-Dokument um."
+  invalid-string: "Die Zeichenfolge enthält eine ungültige Unicode-Escape-Sequenz."
+  duplicate-key: "Doppelter Schlüssel: Jeder Schlüssel darf nur einmal vorkommen."
+  yaml-metadata: "YAML-Anker, Aliasse, Zusammenführungsschlüssel und explizite Tags können nicht umgewandelt werden."
+  string-keys: "JSON-Objektschlüssel müssen Zeichenfolgen sein. Setzen Sie den Schlüssel in YAML in Anführungszeichen."
+  expected-value: "Ein YAML-Wert wurde erwartet."
+  non-finite: "JSON kann weder Unendlich noch NaN darstellen."
+  based-number-limit: "Die Hexadezimal- oder Oktalzahl ist zu groß für die Umwandlung."
+  no-document: "Öffnen Sie ein Dokument zum Umwandeln."
+
 tools:
   copied: "Kopiert"
   copy: "Kopieren"

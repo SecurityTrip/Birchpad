@@ -384,6 +384,8 @@ command:
     previous: "Encontrar la Oración Anterior con Ortografía Incorrecta"
     suggestions: "Sugerencias"
   tools:
+    json-to-yaml: "Convertir JSON a YAML"
+    yaml-to-json: "Convertir YAML a JSON"
     hash-files: "Generar desde Archivos..."
     hash-selection: "Generar desde Selección en Portapapeles"
     hash-text: "Generar..."
@@ -1792,6 +1794,23 @@ theme:
   not-a-color: "``{text}`` no es un color; los colores se escriben #rrggbb o #rrggbbaa"
   not-a-notepad-theme: "no es un tema de Notepad++: {reason}"
   not-a-theme: "no es un tema: {reason}"
+convert-formats:
+  input-limit: "El documento supera 1 MiB."
+  output-limit: "El texto convertido superaría 8 MiB."
+  structure-limit: "El documento contiene demasiados valores o tiene demasiados niveles de anidación."
+  position: "Línea {line}, columna {column}: {reason}"
+  yaml-version: "Usa YAML 1.2 para esta conversión."
+  empty: "El documento YAML está vacío."
+  one-document: "Convierte solo un documento YAML a la vez."
+  invalid-string: "La cadena contiene una secuencia de escape Unicode no válida."
+  duplicate-key: "Clave duplicada: cada clave debe aparecer una sola vez."
+  yaml-metadata: "No se pueden convertir anclas, alias, claves de combinación ni etiquetas explícitas de YAML."
+  string-keys: "Las claves de los objetos JSON deben ser cadenas. Pon la clave entre comillas en YAML."
+  expected-value: "Se esperaba un valor YAML."
+  non-finite: "JSON no puede representar el infinito ni NaN."
+  based-number-limit: "El entero hexadecimal u octal es demasiado grande para convertirlo."
+  no-document: "Abre un documento para convertirlo."
+
 tools:
   copied: "Copiado"
   copy: "Copiar"

@@ -615,3 +615,73 @@ fn tag_auto_close_is_the_close_tags_setting(cx: &mut TestAppContext) {
     run(&workspace, "xml.tag-auto-close", cx).unwrap();
     assert!(!close_tags(cx));
 }
+
+#[gpui_kit::test]
+fn format_conversion_commands_open_editable_typed_tabs_without_touching_input(
+    cx: &mut TestAppContext,
+) {
+    let (workspace, cx) = open_workspace(cx);
+    let json = r#"{"enabled":true,"id":"00123"}"#;
+    type_text(&workspace, json, cx);
+    let source = workspace.read_with(cx, |workspace, cx| {
+        workspace.active_view(cx).unwrap().read(cx).buffer.clone()
+    });
+    let count = workspace.read_with(cx, |workspace, cx| workspace.all_views(cx).len());
+    // Conversion is of the document, not a selection.
+    select(&workspace, 0..1, cx);
+    run(&workspace, "tools.json-to-yaml", cx).unwrap();
+    assert_eq!(
+        active_text(&workspace, cx),
+        "\"enabled\": true\n\"id\": \"00123\"\n",
+    );
+    let check_result = |cx: &mut VisualTestContext, language, tab_count| {
+        workspace.read_with(cx, |workspace, cx| {
+            assert_eq!(workspace.all_views(cx).len(), tab_count);
+            let result = workspace.active_view(cx).unwrap().read(cx).buffer.read(cx);
+            assert_eq!(
+                result.language().map(|language| language.id),
+                Some(language)
+            );
+            assert!(result.path().is_none());
+            assert!(result.is_modified());
+            assert_eq!(
+                result.doc().format().encoding,
+                birchpad_core::Encoding::Utf8
+            );
+            assert_eq!(source.read(cx).doc().text().to_string(), json);
+        });
+    };
+    check_result(cx, "yaml", count + 1);
+
+    run(&workspace, "tools.yaml-to-json", cx).unwrap();
+    assert_eq!(
+        active_text(&workspace, cx),
+        "{\n  \"enabled\": true,\n  \"id\": \"00123\"\n}\n",
+    );
+    check_result(cx, "json", count + 2);
+}
+
+#[gpui_kit::test]
+fn incompatible_yaml_does_not_open_a_partial_json_tab(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    birchpad_ui::take_errors();
+    let yaml = "first: 1\n2: non-string key\n";
+    type_text(&workspace, yaml, cx);
+    let count = workspace.read_with(cx, |workspace, cx| workspace.all_views(cx).len());
+    run(&workspace, "tools.yaml-to-json", cx).unwrap();
+    assert_eq!(
+        workspace.read_with(cx, |workspace, cx| workspace.all_views(cx).len()),
+        count,
+    );
+    assert_eq!(plain(active_text(&workspace, cx)), yaml);
+    let errors = birchpad_ui::take_errors();
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.contains("Column 1") || error.contains("column 1"))
+            && errors
+                .iter()
+                .any(|error| error.contains("Quote the key in YAML")),
+        "{errors:?}",
+    );
+}
