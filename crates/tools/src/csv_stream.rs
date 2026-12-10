@@ -1171,7 +1171,10 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    #[ignore = "exercise a sparse 2 GiB file explicitly"]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        ignore = "run the sparse 2 GiB regression explicitly on other Unix systems"
+    )]
     fn sparse_multi_gib_cell_can_be_indexed() {
         let f = Fixture::new();
         let mut file = File::create(f.path()).unwrap();
