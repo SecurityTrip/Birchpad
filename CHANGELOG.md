@@ -6,6 +6,11 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
+### Changed
+
+- CSV Viewer now has a scrollable table with fixed headings and resizable columns, optional
+  first-row headings, automatic or manual delimiter selection, and copying of the original cell value.
+
 ## [0.9.3] - 2026-12-09
 
 ### Added

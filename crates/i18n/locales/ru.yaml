@@ -1034,6 +1034,14 @@ panel:
   project-3: "Панель проекта 3"
 panels:
   csv-viewer:
+    auto: "Авто"
+    auto-detected: "Авто: {name}"
+    comma: "Запятая (,)"
+    semicolon: "Точка с запятой (;)"
+    tab: "Табуляция"
+    first-row-header: "Первая строка — заголовки"
+    copy-cell: "Копировать ячейку"
+    no-data-rows: "Нет строк с данными"
     empty: "Нет записей CSV"
     invalid: "Не удалось прочитать CSV: {error}"
     no-document: "Нет документа"

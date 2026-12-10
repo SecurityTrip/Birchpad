@@ -1033,6 +1033,14 @@ panel:
   project-3: "Projektbereich 3"
 panels:
   csv-viewer:
+    auto: "Automatisch"
+    auto-detected: "Automatisch: {name}"
+    comma: "Komma (,)"
+    semicolon: "Semikolon (;)"
+    tab: "Tabulator"
+    first-row-header: "Erste Zeile als Kopfzeile"
+    copy-cell: "Zelle kopieren"
+    no-data-rows: "Keine Datenzeilen"
     empty: "Keine CSV-Datensätze"
     invalid: "CSV kann nicht gelesen werden: {error}"
     no-document: "Kein Dokument"

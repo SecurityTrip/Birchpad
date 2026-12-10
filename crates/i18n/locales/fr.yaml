@@ -1035,6 +1035,14 @@ panel:
   project-3: "Panneau de projet 3"
 panels:
   csv-viewer:
+    auto: "Automatique"
+    auto-detected: "Automatique : {name}"
+    comma: "Virgule (,)"
+    semicolon: "Point-virgule (;)"
+    tab: "Tabulation"
+    first-row-header: "Première ligne comme en-tête"
+    copy-cell: "Copier la cellule"
+    no-data-rows: "Aucune ligne de données"
     empty: "Aucun enregistrement CSV"
     invalid: "Impossible de lire le CSV : {error}"
     no-document: "Aucun document"

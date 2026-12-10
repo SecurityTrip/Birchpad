@@ -36,3 +36,19 @@ fn accepts_empty_input_and_enforces_each_limit() {
     assert_eq!(parse(&rows).unwrap().len(), MAX_ROWS);
     assert!(matches!(parse(&(rows + "a")), Err(TableError::TooManyRows)));
 }
+
+#[test]
+fn detects_spreadsheet_and_tsv_separators_without_splitting_quotes() {
+    use birchpad_tools::csv::{Delimiter, detect_delimiter, parse_with_delimiter};
+
+    let semicolon = "\u{feff}title;price\r\n\"hello;world\r\nsecond line\";1,20\r\n";
+    assert_eq!(detect_delimiter(semicolon), Delimiter::Semicolon);
+    let rows = parse_with_delimiter(semicolon, Delimiter::Semicolon).unwrap();
+    assert_eq!(&rows[0], &vec!["title", "price"]);
+    assert_eq!(&rows[1], &vec!["hello;world\r\nsecond line", "1,20"]);
+
+    assert_eq!(detect_delimiter("k\tv\nfoo\t\"a,b;z\"\n"), Delimiter::Tab);
+    assert_eq!(detect_delimiter("a,b\n1"), Delimiter::Comma);
+    assert_eq!(detect_delimiter("a,b;c\n1,2;3"), Delimiter::Comma);
+    assert_eq!(detect_delimiter("one\ncolumn\n"), Delimiter::Comma);
+}

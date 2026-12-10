@@ -1035,6 +1035,14 @@ panel:
   project-3: "Project Panel 3"
 panels:
   csv-viewer:
+    auto: "Auto"
+    auto-detected: "Auto: {name}"
+    comma: "Comma (,)"
+    semicolon: "Semicolon (;)"
+    tab: "Tab"
+    first-row-header: "First row as headers"
+    copy-cell: "Copy cell"
+    no-data-rows: "No data rows"
     empty: "No CSV records"
     invalid: "Cannot read CSV: {error}"
     no-document: "No document"

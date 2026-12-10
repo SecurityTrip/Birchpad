@@ -69,6 +69,46 @@ fn csv_viewer_follows_edits_and_recovers_from_unequal_rows(cx: &mut TestAppConte
     assert_eq!(rows(cx), None);
 }
 
+#[gpui_kit::test]
+fn csv_viewer_detects_separator_promotes_headings_and_copies_a_cell(cx: &mut TestAppContext) {
+    use birchpad::panels::{CsvViewer, PanelKind};
+    use gpui_kit::Modifiers;
+
+    let (workspace, cx) = open_workspace(cx);
+    let input = "name;note\nalpha;\"a;b\nsecond line\"";
+    type_text(&workspace, input, cx);
+    run(&workspace, "panel.csv-viewer", cx).unwrap();
+    let viewer = workspace.read_with(cx, |workspace, _| {
+        workspace
+            .docks
+            .view(PanelKind::CsvViewer)
+            .unwrap()
+            .clone()
+            .downcast::<CsvViewer>()
+            .unwrap()
+    });
+    let display = |cx: &mut VisualTestContext| {
+        viewer.read_with(cx, |viewer, cx| viewer.displayed_table(cx).unwrap())
+    };
+    assert_eq!(display(cx), (vec!["1".into(), "2".into()], 2));
+
+    let click = |cx: &mut VisualTestContext, selector| {
+        let bounds = cx.debug_bounds(selector).expect("visible CSV control");
+        cx.simulate_click(bounds.center(), Modifiers::none());
+        cx.run_until_parked();
+    };
+    click(cx, "csv-first-row-header");
+    assert_eq!(display(cx), (vec!["name".into(), "note".into()], 1));
+
+    click(cx, "csv-cell-0-1");
+    click(cx, "csv-copy-cell");
+    let copied = cx
+        .update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+        .unwrap();
+    assert_eq!(plain(copied), "a;b\nsecond line");
+    assert_eq!(plain(active_text(&workspace, cx)), input);
+}
+
 fn selection(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (usize, usize) {
     workspace.read_with(cx, |workspace, cx| {
         let range = workspace

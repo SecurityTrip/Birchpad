@@ -1257,7 +1257,7 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
 
 - [ ] Start a side-by-side file comparison from Folder as Workspace, using the existing Compare view.
 - [ ] Convert JSON to YAML or YAML to JSON locally, with the result in a new tab.
-- [ ] Make CSV Viewer easier to read and navigate while keeping the source read-only in the viewer.
+- [x] Make CSV Viewer easier to read and navigate while keeping the source read-only in the viewer.
 - [ ] Release 0.9.4: finalize the changelog and verify the draft artifacts.
 
 ### Release 1.0.0
