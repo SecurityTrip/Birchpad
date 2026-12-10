@@ -67,18 +67,39 @@ pub async fn ask_open_file(
     title: SharedString,
     cx: &mut AsyncWindowContext,
 ) -> Option<PathBuf> {
+    ask_open_paths_named(directory, title, false, cx)
+        .await?
+        .into_iter()
+        .next()
+}
+
+/// Asks for files with a caller-provided, localized prompt.
+pub async fn ask_open_files_named(
+    directory: PathBuf,
+    title: SharedString,
+    cx: &mut AsyncWindowContext,
+) -> Option<Vec<PathBuf>> {
+    ask_open_paths_named(directory, title, true, cx).await
+}
+
+async fn ask_open_paths_named(
+    directory: PathBuf,
+    title: SharedString,
+    multiple: bool,
+    cx: &mut AsyncWindowContext,
+) -> Option<Vec<PathBuf>> {
     let platform = cx
         .update(|_, cx| {
             cx.prompt_for_paths(PathPromptOptions {
                 files: true,
                 directories: false,
-                multiple: false,
+                multiple,
                 prompt: Some(title.clone()),
             })
         })
         .ok()?;
     match answer(platform).await {
-        Ok(Ok(paths)) => paths?.into_iter().next(),
+        Ok(Ok(paths)) => paths,
         Ok(Err(error)) => {
             eprintln!("the system's file dialog is not available: {error:#}");
             let (sender, receiver) = oneshot::channel();
@@ -89,7 +110,7 @@ pub async fn ask_open_file(
                 .await
                 .ok()
                 .flatten()
-                .map(|path| directory.join(path))
+                .map(|path| vec![directory.join(path)])
         }
         Err(_) => None,
     }

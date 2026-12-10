@@ -6,10 +6,12 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, ExternalPaths, FontWeight, HighlightStyle,
-    ListAlignment, ListState, StyledText, Window, div, list, prelude::*, px,
+    ListAlignment, ListState, SharedString, StyledText, Subscription, Window, div, list,
+    prelude::*, px,
 };
 
 use crate::app_state::AppState;
@@ -17,15 +19,72 @@ use crate::theme::{editor, paint, ui};
 
 use self::model::Diff;
 
-const MAX_FILES: usize = 4;
-const SIDE_NAMES: [&str; 2] = ["file-comparison.left", "file-comparison.right"];
-const PICK_LABELS: [&str; 2] = [
-    "file-comparison.choose-left",
-    "file-comparison.choose-right",
+const MAX_FILES: usize = 512;
+use model::MAX_PANES;
+const PICK_NAMES: [&str; MAX_PANES] = [
+    "compare-select-left",
+    "compare-select-right",
+    "compare-select-third",
 ];
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MarkMode {
+    Whole,
+    Inline,
+}
+
+#[derive(Clone)]
+struct FileOption {
+    id: usize,
+    name: SharedString,
+    directory: SharedString,
+    search: String,
+}
+
+impl SelectItem for FileOption {
+    type Value = usize;
+
+    fn title(&self) -> SharedString {
+        self.name.clone()
+    }
+    fn value(&self) -> &usize {
+        &self.id
+    }
+
+    fn matches(&self, query: &str) -> bool {
+        self.search.contains(&query.to_lowercase())
+    }
+
+    fn display_title(&self) -> Option<gpui_kit::AnyElement> {
+        Some(
+            div()
+                .min_w_0()
+                .truncate()
+                .child(self.name.clone())
+                .into_any_element(),
+        )
+    }
+
+    fn render(&self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .child(div().truncate().child(self.name.clone()))
+            .child(
+                div()
+                    .truncate()
+                    .text_xs()
+                    .text_color(paint(ui().muted))
+                    .child(self.directory.clone()),
+            )
+    }
+}
+
+type FileSelector = SelectState<SearchableVec<FileOption>>;
+
 pub(super) fn open(window: &mut Window, cx: &mut App) -> Entity<FileComparison> {
-    let compare = cx.new(|_| FileComparison::default());
+    let compare = cx.new(|cx| FileComparison::new(window, cx));
     let body = compare.clone();
     window.open_dialog(cx, move |dialog, window, _| {
         dialog
@@ -49,8 +108,11 @@ struct FileInput {
 }
 
 pub(super) struct FileComparison {
-    files: [Option<FileInput>; MAX_FILES],
-    pair: [usize; 2],
+    files: Vec<FileInput>,
+    panes: Vec<Option<usize>>,
+    selectors: Vec<Entity<FileSelector>>,
+    select_events: Vec<Subscription>,
+    mode: MarkMode,
     status: Status,
     revision: usize,
     rows: ListState,
@@ -60,25 +122,17 @@ pub(super) struct FileComparison {
 impl Default for FileComparison {
     fn default() -> Self {
         Self {
-            files: Default::default(),
-            pair: [0, 1],
+            files: Vec::new(),
+            panes: vec![None, None],
+            selectors: Vec::new(),
+            select_events: Vec::new(),
+            mode: MarkMode::Inline,
             status: Status::Choosing,
             revision: 0,
             rows: ListState::new(0, ListAlignment::Top, px(120.)),
             change: 0,
         }
     }
-}
-
-fn pairs<T>(files: &[Option<T>; MAX_FILES]) -> Vec<[usize; 2]> {
-    (0..files.len())
-        .filter(|&left| files[left].is_some())
-        .flat_map(|left| {
-            (left + 1..files.len())
-                .filter(|&right| files[right].is_some())
-                .map(move |right| [left, right])
-        })
-        .collect()
 }
 
 fn label(path: &Path) -> String {
@@ -88,60 +142,109 @@ fn label(path: &Path) -> String {
         .into_owned()
 }
 
-fn short_label(path: &Path) -> String {
-    let name = label(path);
-    if name.chars().count() > 38 {
-        let start = name.chars().take(17).collect::<String>();
-        let end = name
-            .chars()
-            .rev()
-            .take(17)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect::<String>();
-        format!("{start}…{end}")
-    } else {
-        name
-    }
-}
-
 impl FileComparison {
-    fn pick(&self, slot: usize, side: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
-        let directory = self.files[slot]
-            .as_ref()
-            .or_else(|| self.files.iter().flatten().next())
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut state = Self::default();
+        for pane in 0..MAX_PANES {
+            let select = cx.new(|cx| {
+                SelectState::new(SearchableVec::new(Vec::new()), None, window, cx).searchable(true)
+            });
+            state.select_events.push(cx.subscribe_in(
+                &select,
+                window,
+                move |this, _, event, window, cx| {
+                    let SelectEvent::Confirm(Some(file)) = *event else {
+                        return;
+                    };
+                    if this.choose(pane, file) {
+                        this.sync_selectors(window, cx);
+                        this.refresh(window, cx);
+                    }
+                },
+            ));
+            state.selectors.push(select);
+        }
+        state
+    }
+
+    fn available_to(&self, pane: usize, file: usize) -> bool {
+        self.panes
+            .iter()
+            .enumerate()
+            .all(|(other, chosen)| other == pane || *chosen != Some(file))
+    }
+
+    fn choose(&mut self, pane: usize, file: usize) -> bool {
+        if self
+            .panes
+            .get(pane)
+            .is_none_or(|selected| *selected == Some(file))
+            || self.files.get(file).is_none()
+            || !self.available_to(pane, file)
+        {
+            return false;
+        }
+        self.panes[pane] = Some(file);
+        true
+    }
+
+    fn sync_selectors(&self, window: &mut Window, cx: &mut App) {
+        for (pane, current) in self.panes.iter().enumerate() {
+            let options: Vec<_> = self
+                .files
+                .iter()
+                .enumerate()
+                .filter(|(file, _)| self.available_to(pane, *file))
+                .map(|(id, file)| FileOption {
+                    id,
+                    name: label(&file.path).into(),
+                    directory: file
+                        .path
+                        .parent()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default()
+                        .into(),
+                    search: file.path.to_string_lossy().to_lowercase(),
+                })
+                .collect();
+            self.selectors[pane].update(cx, |state, cx| {
+                state.set_items(SearchableVec::new(options), window, cx);
+                if let Some(selected) = current {
+                    state.set_selected_value(selected, window, cx);
+                } else {
+                    state.set_selected_index(None, window, cx);
+                }
+            });
+        }
+    }
+
+    fn open_files(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let directory = self
+            .files
+            .last()
             .and_then(|file| file.path.parent())
             .unwrap_or(Path::new("."))
             .to_owned();
-        let title = side.map_or_else(
-            || t!("file-comparison.add-file"),
-            |side| t!(PICK_LABELS[side]),
-        );
         cx.spawn_in(window, async move |this, cx| {
-            let Some(chosen) = crate::path_dialog::ask_open_file(directory, title.into(), cx).await
+            let Some(paths) = crate::path_dialog::ask_open_files_named(
+                directory,
+                t!("file-comparison.add-files").into(),
+                cx,
+            )
+            .await
             else {
                 return;
             };
-            this.update_in(cx, |this, window, cx| {
-                this.accept(vec![chosen], Some(slot), side.is_none(), window, cx)
-            })
-            .ok();
+            this.update_in(cx, |this, window, cx| this.accept(paths, window, cx))
+                .ok();
         })
         .detach();
     }
 
-    fn accept(
-        &mut self,
-        paths: Vec<PathBuf>,
-        replace: Option<usize>,
-        select_added: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn accept(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         if paths.len() > MAX_FILES {
             crate::workspace::report_error(
-                &anyhow::anyhow!("{}", t!("file-comparison.file-limit")),
+                &anyhow::anyhow!("{}", t!("file-comparison.file-limit", limit = MAX_FILES)),
                 window,
                 cx,
             );
@@ -160,10 +263,16 @@ impl FileComparison {
                 })
                 .await;
             this.update_in(cx, |this, window, cx| {
-                let added =
-                    inputs.and_then(|inputs| this.apply_inputs(inputs, replace, select_added));
-                match added {
-                    Ok(true) => this.refresh(window, cx),
+                let previous = this.panes.clone();
+                match inputs.and_then(|inputs| this.apply_inputs(inputs)) {
+                    Ok(true) => {
+                        this.sync_selectors(window, cx);
+                        if this.panes != previous {
+                            this.refresh(window, cx);
+                        } else {
+                            cx.notify();
+                        }
+                    }
                     Ok(false) => {}
                     Err(error) => crate::workspace::report_error(&error, window, cx),
                 }
@@ -173,67 +282,62 @@ impl FileComparison {
         .detach();
     }
 
-    fn apply_inputs(
-        &mut self,
-        mut inputs: Vec<FileInput>,
-        replace: Option<usize>,
-        select_added: bool,
-    ) -> anyhow::Result<bool> {
-        if let Some(slot) = replace {
-            let Some(chosen) = inputs.pop() else {
-                return Ok(false);
-            };
-            if self.files.iter().enumerate().any(|(i, file)| {
-                i != slot
-                    && file
-                        .as_ref()
-                        .is_some_and(|file| file.canonical == chosen.canonical)
-            }) {
-                anyhow::bail!("{}", t!("file-comparison.same-file"));
-            }
-            self.files[slot] = Some(chosen);
-            if select_added {
-                self.pair[1] = slot;
-            }
-        } else {
-            // Validate capacity and identity before changing any slot.
-            let mut unique = Vec::<FileInput>::new();
-            for chosen in inputs {
-                if self
-                    .files
-                    .iter()
-                    .flatten()
-                    .chain(&unique)
-                    .all(|file| file.canonical != chosen.canonical)
-                {
-                    unique.push(chosen);
-                }
-            }
-            if unique.is_empty() {
-                return Ok(false);
-            }
-            if unique.len() > self.files.iter().filter(|file| file.is_none()).count() {
-                anyhow::bail!("{}", t!("file-comparison.file-limit"));
-            }
-            for (slot, file) in self
-                .files
-                .iter_mut()
-                .filter(|slot| slot.is_none())
-                .zip(unique)
-            {
-                *slot = Some(file);
-            }
+    fn apply_inputs(&mut self, inputs: Vec<FileInput>) -> anyhow::Result<bool> {
+        let mut known = self
+            .files
+            .iter()
+            .map(|file| file.canonical.clone())
+            .collect::<std::collections::HashSet<_>>();
+        let mut unique = inputs
+            .into_iter()
+            .filter(|file| known.insert(file.canonical.clone()))
+            .collect::<Vec<_>>();
+        if unique.is_empty() {
+            return Ok(false);
+        }
+        if self.files.len() + unique.len() > MAX_FILES {
+            anyhow::bail!("{}", t!("file-comparison.file-limit", limit = MAX_FILES));
+        }
+
+        let first = self.files.len();
+        self.files.append(&mut unique);
+        let mut ids = first..self.files.len();
+        for pane in self.panes.iter_mut().filter(|pane| pane.is_none()) {
+            *pane = ids.next();
         }
         Ok(true)
+    }
+
+    fn can_add_pane(&self) -> bool {
+        self.panes.len() < MAX_PANES && self.files.len() > self.panes.len()
+    }
+
+    fn add_pane(&mut self) -> bool {
+        if !self.can_add_pane() {
+            return false;
+        }
+        let next = (0..self.files.len()).find(|file| !self.panes.contains(&Some(*file)));
+        self.panes.push(next);
+        true
+    }
+
+    fn close_pane(&mut self, pane: usize) -> bool {
+        if self.panes.len() <= 2 || pane >= self.panes.len() {
+            return false;
+        }
+        self.panes.remove(pane);
+        true
     }
 
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.revision = self.revision.wrapping_add(1);
         let revision = self.revision;
-        let [left, right] = self
-            .pair
-            .map(|slot| self.files[slot].as_ref().map(|file| file.path.clone()));
-        let (Some(left), Some(right)) = (left, right) else {
+        let paths = self
+            .panes
+            .iter()
+            .map(|id| id.map(|id| self.files[id].path.clone()))
+            .collect::<Option<Vec<_>>>();
+        let Some(paths) = paths else {
             self.status = Status::Choosing;
             cx.notify();
             return;
@@ -243,7 +347,10 @@ impl FileComparison {
         let options = AppState::global(cx).load_options(None);
         cx.spawn_in(window, async move |this, cx| {
             let result = cx
-                .background_spawn(async move { model::load([&left, &right], options) })
+                .background_spawn(async move {
+                    let paths = paths.iter().map(PathBuf::as_path).collect::<Vec<_>>();
+                    model::load(&paths, options)
+                })
                 .await;
             this.update(cx, |this, cx| {
                 if this.revision != revision {
@@ -291,77 +398,122 @@ impl FileComparison {
         cx.notify();
     }
 
-    fn input(&self, side: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let slot = self.pair[side];
-        let current = self.files[slot].as_ref().map(|file| file.path.as_path());
-        let button_id = if side == 0 {
-            "compare-pick-left"
-        } else {
-            "compare-pick-right"
-        };
-        let choice = current.map_or_else(
-            || t!(PICK_LABELS[side]),
-            |path| format!("{} · {}", slot + 1, short_label(path)),
-        );
-        let path = current.map(|p| p.display().to_string()).unwrap_or_default();
+    fn pane_header(&self, pane: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let current = self.panes[pane].map(|id| &self.files[id].path);
+        let title = t!("file-comparison.pane", number = pane + 1);
+        let debug = PICK_NAMES[pane];
+        let comparing = matches!(self.status, Status::Comparing);
         div()
             .flex()
-            .flex_col()
-            .gap_1()
-            .p_2()
             .flex_1()
             .min_w_0()
+            .p_2()
+            .gap_1()
+            .items_center()
+            .when(pane + 1 < self.panes.len(), |col| {
+                col.border_r_1().border_color(paint(ui().border))
+            })
             .child(
                 div()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(t!(SIDE_NAMES[side])),
+                    .flex_1()
+                    .min_w_0()
+                    .debug_selector(move || debug.into())
+                    .child(
+                        Select::new(&self.selectors[pane])
+                            .w_full()
+                            .small()
+                            .menu_width(px(350.))
+                            .accessibility_label(title)
+                            .placeholder(t!("file-comparison.choose-file"))
+                            .disabled(self.files.is_empty() || comparing),
+                    )
+                    .when_some(current.and_then(|path| path.parent()), |column, path| {
+                        column.child(
+                            div()
+                                .truncate()
+                                .text_xs()
+                                .text_color(paint(ui().muted))
+                                .child(path.display().to_string()),
+                        )
+                    }),
             )
-            .child(
-                Button::new(button_id)
-                    .debug_selector(move || button_id.into())
-                    .outline()
-                    .small()
-                    .label(choice)
-                    .disabled(matches!(self.status, Status::Comparing))
-                    .when(!path.is_empty(), |button| button.tooltip(path))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.pick(slot, Some(side), window, cx)
-                    })),
-            )
+            .when(self.panes.len() > 2, |col| {
+                col.child(
+                    Button::new(("compare-close-pane", pane))
+                        .debug_selector(move || format!("compare-close-pane-{pane}"))
+                        .small()
+                        .ghost()
+                        .label("×")
+                        .tooltip(t!("file-comparison.close-pane"))
+                        .accessibility_label(t!("file-comparison.close-pane"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if this.close_pane(pane) {
+                                this.sync_selectors(window, cx);
+                                this.refresh(window, cx);
+                            }
+                        })),
+                )
+            })
+            .when(pane + 1 == self.panes.len(), |last| {
+                last.child(
+                    Button::new("compare-add-pane")
+                        .debug_selector(|| "compare-add-pane".into())
+                        .small()
+                        .ghost()
+                        .label("+")
+                        .tooltip(t!("file-comparison.add-pane"))
+                        .accessibility_label(t!("file-comparison.add-pane"))
+                        .disabled(!self.can_add_pane())
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if this.add_pane() {
+                                this.sync_selectors(window, cx);
+                                this.refresh(window, cx);
+                            }
+                        })),
+                )
+            })
     }
 }
 
-fn row(diff: &Diff, index: usize, active: Option<usize>) -> gpui_kit::AnyElement {
+fn row(diff: &Diff, index: usize, active: Option<usize>, mode: MarkMode) -> gpui_kit::AnyElement {
+    let count = diff.pane_count();
     let row = &diff.rows[index];
     let colors = editor();
     let ui = ui();
-    let anchor = row.marks.iter().flatten().map(|mark| mark.start).min();
+    let anchor = row.marks[..count]
+        .iter()
+        .flatten()
+        .map(|mark| mark.start)
+        .min();
     div()
         .flex()
         .w_full()
         .min_h(px(21.))
         .border_b_1()
         .border_color(paint(ui.border.with_alpha(0x24)))
-        .children((0..2).map(|side| {
-            let ink = if side == 0 {
-                colors.git_deleted
-            } else {
-                colors.git_added
+        .children((0..count).map(|side| {
+            let ink = match side {
+                0 => colors.git_deleted,
+                1 => colors.git_added,
+                _ => colors.git_modified,
             };
             let missing = row.lines[side].is_none();
+            let marked = row.marked[side];
             let line = row.lines[side].map_or("", |line| diff.line(side, line));
             let (text, spans) = model::visible_line(line, &row.marks[side], anchor);
-            let marks = spans.into_iter().map(|span| {
-                (
-                    span,
-                    HighlightStyle {
-                        background_color: Some(paint(ink.with_alpha(0x65)).into()),
-                        font_weight: Some(FontWeight::SEMIBOLD),
-                        ..Default::default()
-                    },
-                )
-            });
+            let marks = spans
+                .into_iter()
+                .filter(|_| mode == MarkMode::Inline)
+                .map(|span| {
+                    (
+                        span,
+                        HighlightStyle {
+                            background_color: Some(paint(ink.with_alpha(0x65)).into()),
+                            font_weight: Some(FontWeight::SEMIBOLD),
+                            ..Default::default()
+                        },
+                    )
+                });
             let gutter = row.lines[side].map_or_else(String::new, |n| (n + 1).to_string());
             let number = div()
                 .flex_none()
@@ -369,7 +521,7 @@ fn row(diff: &Diff, index: usize, active: Option<usize>) -> gpui_kit::AnyElement
                 .px_1()
                 .text_right()
                 .text_color(paint(colors.gutter_text))
-                .when(row.changed, |line| {
+                .when(marked, |line| {
                     line.bg(paint(ink.with_alpha(if active == Some(index) {
                         0x4c
                     } else {
@@ -382,13 +534,16 @@ fn row(diff: &Diff, index: usize, active: Option<usize>) -> gpui_kit::AnyElement
                 .min_w_0()
                 .px_2()
                 .when(missing, |line| line.bg(paint(colors.compare_padding)))
+                .when(marked && mode == MarkMode::Whole, |line| {
+                    line.bg(paint(ink.with_alpha(0x30)))
+                })
                 .child(StyledText::new(text).with_highlights(marks));
             div()
                 .flex()
                 .flex_1()
                 .min_w_0()
-                .when(side == 0, |col| {
-                    col.border_r_1().border_color(paint(ui.border))
+                .when(side + 1 < count, |column| {
+                    column.border_r_1().border_color(paint(ui.border))
                 })
                 .child(number)
                 .child(kept)
@@ -400,10 +555,6 @@ impl Render for FileComparison {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = ui();
         let colors = editor();
-        let mut selected = self.pair;
-        selected.sort();
-        let all_pairs = pairs(&self.files);
-        let comparing = matches!(self.status, Status::Comparing);
         let status = match &self.status {
             Status::Choosing => t!("file-comparison.hint"),
             Status::Comparing => t!("file-comparison.comparing"),
@@ -418,6 +569,23 @@ impl Render for FileComparison {
             ),
         };
         let navigable = matches!(&self.status, Status::Shown(diff) if diff.changes.len() > 1);
+        let mode = self.mode;
+        let mode_button =
+            |id: &'static str, key: &'static str, chosen: MarkMode, cx: &mut Context<Self>| {
+                Button::new(id)
+                    .debug_selector(move || id.into())
+                    .small()
+                    .when(mode == chosen, |button| button.primary())
+                    .label(t!(key))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.mode = chosen;
+                        cx.notify();
+                    }))
+            };
+        let panes = self.panes.len();
+        let headers = (0..panes)
+            .map(|i| self.pane_header(i, cx))
+            .collect::<Vec<_>>();
         let mut body = div()
             .flex()
             .flex_col()
@@ -427,91 +595,54 @@ impl Render for FileComparison {
             .debug_selector(|| "file-compare".into())
             .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(paint(ui.hovered)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
-                // Do not open the dropped paths in the editor behind this dialog.
                 cx.stop_propagation();
                 let paths = paths.paths().iter().take(MAX_FILES + 1).cloned().collect();
-                this.accept(paths, None, false, window, cx);
+                this.accept(paths, window, cx);
             }))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .border_b_1()
-                    .border_color(paint(ui.border))
-                    .child(self.input(0, cx))
-                    .child(
-                        Button::new("compare-swap")
-                            .ghost()
-                            .small()
-                            .label("⇄")
-                            .tooltip(t!("file-comparison.swap"))
-                            .accessibility_label(t!("file-comparison.swap"))
-                            .disabled(all_pairs.is_empty() || comparing)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.pair.swap(0, 1);
-                                this.refresh(window, cx);
-                            })),
-                    )
-                    .child(self.input(1, cx)),
-            );
-        if !all_pairs.is_empty() {
-            let free = self.files.iter().position(Option::is_none);
-            let names = self.files.iter().enumerate().filter_map(|(slot, path)| {
-                let file = path.as_ref()?;
-                Some(
-                    div()
-                        .text_sm()
-                        .px_1()
-                        .text_color(paint(ui.muted))
-                        .child(format!("{} · {}", slot + 1, short_label(&file.path))),
-                )
-            });
-            if self.files.iter().flatten().count() > 2 {
-                body = body.child(div().flex().flex_wrap().gap_1().children(names));
-            }
-            let pair_buttons = all_pairs
-                .into_iter()
-                .map(|pair| {
-                    let paths = pair.map(|i| {
-                        label(&self.files[i].as_ref().expect("a pair has two files").path)
-                    });
-                    let title = format!("{} ↔ {}", paths[0], paths[1]);
-                    Button::new(("file-compare-pair", pair[0] * MAX_FILES + pair[1]))
-                        .small()
-                        .when(pair == selected, |button| button.primary())
-                        .label(format!("{} ↔ {}", pair[0] + 1, pair[1] + 1))
-                        .disabled(comparing)
-                        .accessibility_label(title.clone())
-                        .tooltip(title)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.pair = pair;
-                            this.refresh(window, cx);
-                        }))
-                })
-                .collect::<Vec<_>>();
-            body = body.child(
                 div()
                     .flex()
                     .flex_wrap()
                     .gap_1()
                     .items_center()
-                    .child(div().text_sm().child(t!("file-comparison.pairs")))
-                    .children(pair_buttons)
-                    .when_some(free, |bar, slot| {
-                        bar.child(
-                            Button::new("compare-add")
-                                .small()
-                                .ghost()
-                                .label(t!("file-comparison.add-file"))
-                                .disabled(comparing)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.pick(slot, None, window, cx)
-                                })),
-                        )
-                    }),
+                    .child(
+                        Button::new("compare-add-files")
+                            .debug_selector(|| "compare-add-files".into())
+                            .small()
+                            .outline()
+                            .label(t!("file-comparison.add-files"))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.open_files(window, cx)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(paint(ui.muted))
+                            .child(t!("file-comparison.pool-count", count = self.files.len())),
+                    )
+                    .child(div().flex_1())
+                    .child(mode_button(
+                        "compare-mode-whole",
+                        "file-comparison.whole-line",
+                        MarkMode::Whole,
+                        cx,
+                    ))
+                    .child(mode_button(
+                        "compare-mode-inline",
+                        "file-comparison.inline",
+                        MarkMode::Inline,
+                        cx,
+                    )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_stretch()
+                    .border_1()
+                    .border_color(paint(ui.border))
+                    .children(headers),
             );
-        }
         let status_color = if matches!(&self.status, Status::Failed(_)) {
             ui.error
         } else {
@@ -551,27 +682,34 @@ impl Render for FileComparison {
                     )
                 }),
         );
+        let panel = div()
+            .flex_1()
+            .min_h(px(0.))
+            .border_1()
+            .border_color(paint(ui.border))
+            .bg(paint(colors.background))
+            .text_color(paint(colors.text))
+            .font_family("monospace")
+            .text_sm()
+            .line_height(px(19.));
         if let Status::Shown(diff) = &self.status {
             let diff = diff.clone();
             let active = diff.changes.get(self.change).copied();
-            body = body.child(
-                div()
-                    .flex_1()
-                    .min_h(px(0.))
-                    .border_1()
-                    .border_color(paint(ui.border))
-                    .bg(paint(colors.background))
-                    .text_color(paint(colors.text))
-                    .font_family("monospace")
-                    .text_sm()
-                    .line_height(px(19.))
-                    .debug_selector(|| "file-compare-result".into())
-                    .child(
-                        list(self.rows.clone(), move |ix, _, _| row(&diff, ix, active)).size_full(),
-                    ),
-            );
+            body.child(
+                panel.debug_selector(|| "file-compare-result".into()).child(
+                    list(self.rows.clone(), move |ix, _, _| {
+                        row(&diff, ix, active, mode)
+                    })
+                    .size_full(),
+                ),
+            )
+        } else {
+            body.child(panel.flex().children((0..panes).map(|i| {
+                div().flex_1().h_full().when(i + 1 < panes, |col| {
+                    col.border_r_1().border_color(paint(ui.border))
+                })
+            })))
         }
-        body
     }
 }
 
@@ -585,63 +723,74 @@ mod tests {
     use super::*;
     use crate::workspace::Workspace;
 
-    #[test]
-    fn pairs_are_unique_and_cover_all_four_inputs() {
-        let files = ["a", "b", "c", "d"].map(|file| Some(PathBuf::from(file)));
-        assert_eq!(
-            pairs(&files),
-            [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]]
-        );
-        let mut files = files;
-        files[1] = None;
-        assert_eq!(pairs(&files), [[0, 2], [0, 3], [2, 3]]);
-        files[3] = None;
-        assert_eq!(pairs(&files), [[0, 2]]);
+    fn input(id: usize) -> FileInput {
+        FileInput {
+            path: format!("file-{id}.txt").into(),
+            canonical: format!("id-{id}").into(),
+        }
     }
 
     #[test]
-    fn dropping_paths_fills_slots_atomically_and_deduplicates_identity() {
-        let input = |path: &str, id: &str| FileInput {
-            path: path.into(),
-            canonical: id.into(),
-        };
+    fn loaded_pool_and_visible_panes_are_independent() {
+        let mut state = FileComparison::default();
+        assert_eq!(state.panes, [None, None]);
+        assert!(!state.close_pane(0));
+        assert!(!state.add_pane());
+        assert!(state.apply_inputs((0..40).map(input).collect()).unwrap());
+        assert_eq!(state.files.len(), 40);
+        assert_eq!(state.panes, [Some(0), Some(1)]);
+        assert!(!state.choose(0, 1));
+        assert!(state.choose(1, 21));
+        assert!(state.add_pane());
+        assert_eq!(state.panes, [Some(0), Some(21), Some(1)]);
+        assert!(!state.add_pane());
+        assert!(state.close_pane(0));
+        assert_eq!(state.panes, [Some(21), Some(1)]);
+        assert_eq!(state.files.len(), 40);
+        assert!(
+            state.choose(1, 0),
+            "the closed pane's file is still in the pool"
+        );
+        assert!(!state.close_pane(0));
+    }
+
+    #[test]
+    fn dropping_paths_deduplicates_and_enforces_pool_capacity_atomically() {
         let mut state = FileComparison::default();
         assert!(
             state
-                .apply_inputs(
-                    vec![input("one", "a"), input("alias", "a"), input("two", "b")],
-                    None,
-                    false
-                )
+                .apply_inputs(vec![input(0), input(0), input(1)])
                 .unwrap()
         );
-        assert_eq!(pairs(&state.files), [[0, 1]]);
+        assert_eq!(state.files.len(), 2);
+        assert!(!state.apply_inputs(vec![input(1)]).unwrap());
         assert!(
             state
-                .apply_inputs(
-                    vec![input("three", "c"), input("four", "d"), input("five", "e")],
-                    None,
-                    false
-                )
+                .apply_inputs((2..=MAX_FILES).map(input).collect())
                 .is_err()
         );
-        assert_eq!(
-            pairs(&state.files),
-            [[0, 1]],
-            "capacity failure changes no files"
-        );
+        assert_eq!(state.files.len(), 2);
+        assert_eq!(state.panes, [Some(0), Some(1)]);
         assert!(
             state
-                .apply_inputs(vec![input("three", "c"), input("four", "d")], None, false)
+                .apply_inputs((2..MAX_FILES).map(input).collect())
                 .unwrap()
         );
-        assert_eq!(pairs(&state.files).len(), 6);
-        assert!(
-            state
-                .apply_inputs(vec![input("alias", "b")], Some(0), false)
-                .is_err()
-        );
-        assert_eq!(state.files[0].as_ref().unwrap().path, Path::new("one"));
+        assert_eq!(state.files.len(), MAX_FILES);
+        assert_eq!(state.panes, [Some(0), Some(1)]);
+    }
+
+    #[test]
+    fn file_search_matches_path_and_basename_case_insensitively() {
+        let row = FileOption {
+            id: 4,
+            name: "test.XML".into(),
+            directory: "/one/project".into(),
+            search: "/one/project/test.xml".into(),
+        };
+        assert!(row.matches("TEST.xml"));
+        assert!(row.matches("PROJECT/"));
+        assert!(!row.matches("test.yaml"));
     }
 
     fn click(visual: &mut VisualTestContext, selector: &'static str) {
@@ -655,6 +804,8 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let a = folder.path().join("a.xml");
         let b = folder.path().join("b.xml");
+        let c = folder.path().join("c.txt");
+        fs::write(&c, "<a>102</a>\n").unwrap();
         fs::write(&a, "<a>100</a>\n").unwrap();
         fs::write(&b, "<a>101</a>\n").unwrap();
         let (window, workspace) = test.update(|cx| {
@@ -688,14 +839,24 @@ mod tests {
         assert!(visual.debug_bounds("file-compare-result").is_none());
 
         crate::path_dialog::NO_SYSTEM_DIALOG.set(true);
-        for (selector, path) in [("compare-pick-left", &a), ("compare-pick-right", &b)] {
-            click(visual, selector);
+        for path in [&a, &b, &c] {
+            click(visual, "compare-add-files");
             visual.simulate_input(path.to_str().unwrap());
             visual.simulate_keystrokes("enter");
             visual.run_until_parked();
         }
         crate::path_dialog::NO_SYSTEM_DIALOG.set(false);
 
+        assert!(visual.debug_bounds("file-compare-result").is_some());
+        assert!(visual.debug_bounds("compare-select-third").is_none());
+        click(visual, "compare-add-pane");
+        assert!(visual.debug_bounds("compare-select-third").is_some());
+        assert!(visual.debug_bounds("file-compare-result").is_some());
+        click(visual, "compare-mode-whole");
+        assert!(visual.debug_bounds("file-compare-result").is_some());
+        click(visual, "compare-mode-inline");
+        click(visual, "compare-close-pane-1");
+        assert!(visual.debug_bounds("compare-select-third").is_none());
         assert!(visual.debug_bounds("file-compare-result").is_some());
         visual.update(|_, cx| {
             let workspace = workspace.read(cx);

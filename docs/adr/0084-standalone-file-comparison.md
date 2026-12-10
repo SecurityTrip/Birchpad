@@ -4,24 +4,27 @@
 
 The existing Compare commands are useful when the documents are already open in Birchpad.
 Comparing several exported files is a different workflow: opening or copying each input
-before comparing it is unnecessary, and highlighting an entire changed XML line does not
+before comparing it is unnecessary, and highlighting an entire changed line does not
 show which value changed.
 
 ## Decision
 
-**Tools → Compare Files…** opens a dedicated, read-only view. Select two to four local text
-files or drop them into the view. A single pair occupies the two panes; with three or four
-inputs, the other pairs are selectable without opening any extra editor tabs. Swapping the
-sides and moving to the previous or next difference are view operations, not file edits.
+**Tools → Compare Files…** opens a dedicated, read-only view. Pick or drop local text
+files into a shared list of up to 512 paths. Two panes are always present; a third can be
+added when another input is available. Each pane has a searchable file selector. Any pane
+can be closed when three are visible, without removing its file from the list.
 
-Read and compare the selected pair off the UI thread, with explicit file-size and row limits.
-Align changed lines, then highlight changed spans inside them. Keep unchanged context visible
-and use distinct accents for the left and right sides. This is a text comparison, not an
-XML parser or a three-way merge. Read the files from disk rather than substituting unsaved
-editor buffers; the existing Compare commands remain the workflow for those buffers.
+Only the selected two or three files are read, off the UI thread, with explicit file-size
+and row limits. Align other panes against the leftmost file, with matching insertions
+aligned inside the same gap where possible. Whole-line and inline highlighting use the same
+alignment and switch without rereading the files. Navigation visits groups of changed rows.
+
+This is text comparison, not an XML parser or a three-way merge. Read the files from
+disk rather than substituting unsaved editor buffers; the existing Compare commands
+remain the workflow for those buffers.
 
 ## Consequences
 
 The application can compare local files with no dependencies on a workspace, network or
-existing tabs. Comparing another pair reuses the same view. The window never saves input
-files or changes an existing editor comparison.
+existing tabs. Switching panes reuses the same view. The window never saves inputs or
+changes an existing editor comparison.

@@ -11,8 +11,8 @@ version's release notes from its section here.
 - Tools converts JSON to YAML or YAML to JSON locally, opening an editable result in a new
   tab and leaving the source unchanged.
 
-- Tools > Compare Files opens a read-only side-by-side diff for pairs among two to four files.
-  Pick or drop files directly, switch pairs, and see changed fragments highlighted within a line.
+- Tools > Compare Files opens a read-only comparison in two or three panes. Choose a text
+  file in each pane from the shared searchable list and switch between whole-line and inline marks.
 
 ### Changed
 
