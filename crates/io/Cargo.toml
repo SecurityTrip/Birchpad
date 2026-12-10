@@ -24,7 +24,7 @@ uuid = { version = "1", features = ["v4"] }
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Globalization"] }
+windows-sys = { version = "0.101", features = ["Win32_Globalization"] }
 
 [dev-dependencies]
 proptest.workspace = true
