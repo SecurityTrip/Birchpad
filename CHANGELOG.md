@@ -6,6 +6,35 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-10
+
+### Added
+
+- Tools converts JSON to YAML or YAML to JSON locally, opening an editable result in a new
+  tab and leaving the source unchanged.
+
+- Tools > Compare Files opens a read-only comparison in two or three panes. Choose a text
+  file in each pane from the shared searchable list and switch between whole-line and inline marks.
+
+- Optional CSV/TSV field shading in the text editor distinguishes columns without editing
+  the source or treating quoted delimiters as column separators.
+
+- Open Large CSV browses saved multi-gigabyte UTF-8 files with cancellable indexing, row
+  jumps, bounded pages, cell previews and streamed cell export. Cell details can show formatted
+  JSON without changing the saved or copied value.
+
+### Changed
+
+- CSV Viewer now has a scrollable table with fixed headings and resizable columns, optional
+  first-row headings, automatic or manual delimiter selection, and copying of the original cell value.
+
+### Fixed
+
+- Resizing the detached Find window no longer clips search controls horizontally.
+- Find in Files keeps the folder you entered or picked instead of switching to the active
+  document’s folder.
+- Updated the regex engine to 1.13.2 for upstream fixes to match offsets and search stability.
+
 ## [0.9.3] - 2026-12-09
 
 ### Added
@@ -1154,7 +1183,8 @@ The first release: a Notepad++-like editor for Windows, Linux and macOS.
   entirely (`updates.mode = "off"`).
 - Nightly builds of `main` on the nightly channel.
 
-[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.3...HEAD
+[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.4...HEAD
+[0.9.4]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.0...v0.9.1

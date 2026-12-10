@@ -643,6 +643,7 @@ pub fn main_menu() -> Vec<Menu> {
                     cmd("view.show-control-chars"),
                     Separator,
                     cmd("view.indent-guides"),
+                    cmd("view.csv-columns"),
                     cmd("view.wrap-symbol"),
                 ],
             )),
@@ -825,6 +826,11 @@ pub fn main_menu() -> Vec<Menu> {
             convert("ascii-to-hex", "ASCII to HEX"),
             convert("hex-to-ascii", "HEX to ASCII"),
             Separator,
+            cmd("tools.compare-files"),
+            Separator,
+            cmd("tools.json-to-yaml"),
+            cmd("tools.yaml-to-json"),
+            Separator,
             Submenu(Menu::new(
                 "Language Server",
                 vec![
@@ -902,6 +908,7 @@ pub fn main_menu() -> Vec<Menu> {
         "Plugins",
         vec![
             cmd("panel.csv-viewer"),
+            cmd("file.open-large-csv"),
             Submenu(Menu::new(
                 "JSON Viewer",
                 vec![

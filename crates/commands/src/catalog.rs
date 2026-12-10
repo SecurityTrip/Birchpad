@@ -301,6 +301,8 @@ pub const COMMANDS: &[CommandSpec] = &[
     workspace("panel.character-panel", "Character Panel"),
     workspace("panel.json-viewer", "Show JSON Viewer"),
     workspace("panel.csv-viewer", "Show CSV Viewer"),
+    workspace("file.open-large-csv", "Open Large CSV…"),
+    workspace("file.view-saved-csv", "View Saved CSV…"),
     // View > Preview: a Markdown or PlantUML document's text, its preview beside it, or the
     // preview alone
     workspace("view.preview-editor", "Editor Only"),
@@ -363,6 +365,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         "Show Control Characters & Unicode EOL",
     ),
     workspace("view.indent-guides", "Show Indent Guide"),
+    workspace("view.csv-columns", "Highlight CSV Columns"),
     workspace("view.wrap-symbol", "Show Wrap Symbol"),
     workspace("view.word-wrap", "Word Wrap"),
     workspace("view.move-to-other-view", "Move to Other View"),
@@ -450,6 +453,9 @@ pub const COMMANDS: &[CommandSpec] = &[
     ),
     // { "to": "base64-encode" | "base64-decode" | "url-encode" | "url-decode" | "ascii-to-hex" | "hex-to-ascii" }
     editor("edit.convert", "Convert"),
+    workspace("tools.compare-files", "Compare Files…"),
+    workspace("tools.json-to-yaml", "Convert JSON to YAML"),
+    workspace("tools.yaml-to-json", "Convert YAML to JSON"),
     // Tools > Language Server (ADR 0065): the active document's server
     workspace("lsp.hover", "Show Hover"),
     workspace("lsp.definition", "Go to Definition"),

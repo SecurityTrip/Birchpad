@@ -315,6 +315,51 @@ fn remote_document_saves_over_sftp_and_recovers_as_untitled() {
 }
 
 #[test]
+fn local_format_conversion_round_trips_into_new_tabs() {
+    let install = Install::new();
+    fs::create_dir(install.path("fixtures")).unwrap();
+    let input = r#"{"enabled":true,"id":"00123"}"#;
+    let source = install.path("fixtures/input.json");
+    fs::write(&source, input).unwrap();
+    let reports = install.run(
+        &[source.to_str().unwrap()],
+        r#"
+        [[step]]
+        command = "tools.json-to-yaml"
+        [[step]]
+        wait = 500
+        [[step]]
+        report = "yaml.json"
+        [[step]]
+        command = "tools.yaml-to-json"
+        [[step]]
+        wait = 500
+        [[step]]
+        report = "round-trip.json"
+        [[step]]
+        command = "file.exit"
+        "#,
+    );
+
+    let yaml = reports.get("yaml.json");
+    assert_eq!(yaml["active"], 1);
+    assert_eq!(yaml["tabs"][0]["text"], input);
+    assert_eq!(yaml["tabs"][0]["modified"], false);
+    assert_eq!(
+        yaml["tabs"][1]["text"],
+        "\"enabled\": true\n\"id\": \"00123\"\n"
+    );
+    assert!(yaml["tabs"][1]["path"].is_null());
+
+    let json = reports.get("round-trip.json");
+    assert_eq!(json["active"], 2);
+    assert!(json["tabs"][2]["path"].is_null());
+    let output: Value = serde_json::from_str(json["tabs"][2]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(output, serde_json::from_str::<Value>(input).unwrap());
+    assert_eq!(fs::read_to_string(source).unwrap(), input);
+}
+
+#[test]
 fn edits_are_saved_and_the_session_comes_back() {
     let install = Install::new();
     fs::write(install.path("notes.txt"), "first line\n").unwrap();

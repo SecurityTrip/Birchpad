@@ -6,7 +6,7 @@ English · [Русский](README.ru.md)
 
 A fast, extensible, cross-platform text editor in the spirit of Notepad++, written in Rust.
 
-> **Version: 0.9.3.** A Notepad++-like editor: tabs and split views, encodings, syntax
+> **Version: 0.9.4.** A Notepad++-like editor: tabs and split views, encodings, syntax
 > highlighting for 50 languages with folding, multi-cursor and column editing, bookmarks,
 > sessions that keep unsaved work, Find in Files, macros, themes, an interface in English,
 > German, Spanish, French and Russian, plugins as WebAssembly components and scripts in Rhai, with Compare, JSON and XML
@@ -14,6 +14,17 @@ A fast, extensible, cross-platform text editor in the spirit of Notepad++, writt
 > language servers, Git's changes in the margin and a terminal. Full parity
 > with Notepad++ comes next. Expect rough edges. See the [roadmap](docs/ROADMAP.md) and the
 > [changelog](CHANGELOG.md).
+
+## Everyday file tools (0.9.4)
+
+- **Tools → Compare Files…** compares local text files in two or three read-only panes,
+  with a searchable file list and whole-line or inline differences.
+- **Tools → JSON to YAML / YAML to JSON** converts the active document locally and opens
+  the result in a new editable tab.
+- The CSV Viewer adds a scrollable table and resizable columns. **Plugins → Open Large
+  CSV…** opens saved UTF-8 exports without loading them into the editor; cell details can
+  format JSON and export the original value. **View → Show Symbol** can toggle CSV/TSV
+  column shading in the editor.
 
 ## Notification center (0.9.3)
 
@@ -109,8 +120,8 @@ SignPath, and stays switched off until Birchpad has a code signing certificate; 
 SHA-256 checksums and GitHub build provenance show that a download is what the release workflow
 built from this repository's source on GitHub-hosted runners.
 
-Privacy policy: Birchpad collects no personal data, and connects to the network only to check
-for and download updates, which can be turned off, and, when you ask, to install PlantUML,
+Privacy policy: Birchpad checks for updates and project notices, both of which can be
+turned off. It also connects when you ask it to install PlantUML,
 plugins and dictionaries, or to open and save files over SFTP on a server you choose. Update checks send install statistics (a random id of the copy, its
 version, channel, platform and PlantUML) unless `updates.statistics = false`; see
 [PRIVACY.md](PRIVACY.md).

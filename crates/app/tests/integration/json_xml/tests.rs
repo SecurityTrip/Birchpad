@@ -69,6 +69,95 @@ fn csv_viewer_follows_edits_and_recovers_from_unequal_rows(cx: &mut TestAppConte
     assert_eq!(rows(cx), None);
 }
 
+#[gpui_kit::test]
+fn csv_viewer_detects_separator_promotes_headings_and_copies_a_cell(cx: &mut TestAppContext) {
+    use birchpad::panels::{CsvViewer, PanelKind};
+    use gpui_kit::Modifiers;
+
+    let (workspace, cx) = open_workspace(cx);
+    let input = "name;note\nalpha;\"a;b\nsecond line\"";
+    type_text(&workspace, input, cx);
+    run(&workspace, "panel.csv-viewer", cx).unwrap();
+    let viewer = workspace.read_with(cx, |workspace, _| {
+        workspace
+            .docks
+            .view(PanelKind::CsvViewer)
+            .unwrap()
+            .clone()
+            .downcast::<CsvViewer>()
+            .unwrap()
+    });
+    let display = |cx: &mut VisualTestContext| {
+        viewer.read_with(cx, |viewer, cx| viewer.displayed_table(cx).unwrap())
+    };
+    assert_eq!(display(cx), (vec!["1".into(), "2".into()], 2));
+
+    let click = |cx: &mut VisualTestContext, selector| {
+        let bounds = cx.debug_bounds(selector).expect("visible CSV control");
+        cx.simulate_click(bounds.center(), Modifiers::none());
+        cx.run_until_parked();
+    };
+    click(cx, "csv-first-row-header");
+    assert_eq!(display(cx), (vec!["name".into(), "note".into()], 1));
+
+    click(cx, "csv-cell-0-1");
+    click(cx, "csv-copy-cell");
+    let copied = cx
+        .update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+        .unwrap();
+    assert_eq!(plain(copied), "a;b\nsecond line");
+    assert_eq!(plain(active_text(&workspace, cx)), input);
+}
+
+#[gpui_kit::test]
+fn csv_columns_tint_raw_text_and_toggle_without_editing(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let csv = dir.path().join("report.CSV");
+    let plain_file = dir.path().join("report.txt");
+    let input = "id,name,note,code\n1,Ada,\"with,comma\",x\n";
+    for path in [&csv, &plain_file] {
+        std::fs::write(path, input).unwrap();
+    }
+    let open = |path: &std::path::Path, cx: &mut VisualTestContext| {
+        workspace.update_in(cx, |workspace, window, cx| {
+            workspace.open_path(path, window, cx)
+        });
+        cx.run_until_parked();
+    };
+    let shades = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        workspace.read_with(cx, |workspace, cx| {
+            let view = workspace.active_view(cx).unwrap().read(cx);
+            view.layout()
+                .unwrap()
+                .csv_columns
+                .iter()
+                .map(|(_, color)| *color)
+                .collect::<Vec<_>>()
+        })
+    };
+    open(&csv, cx);
+    assert_eq!(plain(active_text(&workspace, cx)), input);
+    let colors = shades(cx);
+    assert_eq!(colors.len(), 14, "quoted commas are not separators");
+    assert_ne!(colors[0], colors[1], "the comma has its own contrast");
+    assert_ne!(colors[0], colors[2], "adjacent fields have different tints");
+    assert_eq!(colors[..7], colors[7..], "column colors repeat each record");
+
+    let caret = selection(&workspace, cx);
+    run(&workspace, "view.csv-columns", cx).unwrap();
+    assert!(shades(cx).is_empty());
+    assert_eq!(selection(&workspace, cx), caret);
+    assert_eq!(plain(active_text(&workspace, cx)), input);
+    run(&workspace, "view.csv-columns", cx).unwrap();
+    assert_eq!(shades(cx), colors);
+
+    open(&plain_file, cx);
+    assert!(shades(cx).is_empty(), "ordinary text keeps its theme");
+}
+
 fn selection(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (usize, usize) {
     workspace.read_with(cx, |workspace, cx| {
         let range = workspace
@@ -574,4 +663,74 @@ fn tag_auto_close_is_the_close_tags_setting(cx: &mut TestAppContext) {
     assert!(written.contains("close-tags = true"), "{written}");
     run(&workspace, "xml.tag-auto-close", cx).unwrap();
     assert!(!close_tags(cx));
+}
+
+#[gpui_kit::test]
+fn format_conversion_commands_open_editable_typed_tabs_without_touching_input(
+    cx: &mut TestAppContext,
+) {
+    let (workspace, cx) = open_workspace(cx);
+    let json = r#"{"enabled":true,"id":"00123"}"#;
+    type_text(&workspace, json, cx);
+    let source = workspace.read_with(cx, |workspace, cx| {
+        workspace.active_view(cx).unwrap().read(cx).buffer.clone()
+    });
+    let count = workspace.read_with(cx, |workspace, cx| workspace.all_views(cx).len());
+    // Conversion is of the document, not a selection.
+    select(&workspace, 0..1, cx);
+    run(&workspace, "tools.json-to-yaml", cx).unwrap();
+    assert_eq!(
+        active_text(&workspace, cx),
+        "\"enabled\": true\n\"id\": \"00123\"\n",
+    );
+    let check_result = |cx: &mut VisualTestContext, language, tab_count| {
+        workspace.read_with(cx, |workspace, cx| {
+            assert_eq!(workspace.all_views(cx).len(), tab_count);
+            let result = workspace.active_view(cx).unwrap().read(cx).buffer.read(cx);
+            assert_eq!(
+                result.language().map(|language| language.id),
+                Some(language)
+            );
+            assert!(result.path().is_none());
+            assert!(result.is_modified());
+            assert_eq!(
+                result.doc().format().encoding,
+                birchpad_core::Encoding::Utf8
+            );
+            assert_eq!(source.read(cx).doc().text().to_string(), json);
+        });
+    };
+    check_result(cx, "yaml", count + 1);
+
+    run(&workspace, "tools.yaml-to-json", cx).unwrap();
+    assert_eq!(
+        active_text(&workspace, cx),
+        "{\n  \"enabled\": true,\n  \"id\": \"00123\"\n}\n",
+    );
+    check_result(cx, "json", count + 2);
+}
+
+#[gpui_kit::test]
+fn incompatible_yaml_does_not_open_a_partial_json_tab(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    birchpad_ui::take_errors();
+    let yaml = "first: 1\n2: non-string key\n";
+    type_text(&workspace, yaml, cx);
+    let count = workspace.read_with(cx, |workspace, cx| workspace.all_views(cx).len());
+    run(&workspace, "tools.yaml-to-json", cx).unwrap();
+    assert_eq!(
+        workspace.read_with(cx, |workspace, cx| workspace.all_views(cx).len()),
+        count,
+    );
+    assert_eq!(plain(active_text(&workspace, cx)), yaml);
+    let errors = birchpad_ui::take_errors();
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.contains("Column 1") || error.contains("column 1"))
+            && errors
+                .iter()
+                .any(|error| error.contains("Quote the key in YAML")),
+        "{errors:?}",
+    );
 }

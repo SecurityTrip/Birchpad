@@ -55,6 +55,8 @@ pub trait Host {
     fn close(&self, view: &Entity<EditorView>, window: &mut Window, cx: &mut App);
     /// Puts `text` into the active document as a paste would, and goes back to the text.
     fn insert_text(&self, text: &str, window: &mut Window, cx: &mut App);
+    /// Opens the saved file in the independent, on-disk CSV viewer.
+    fn view_saved_csv(&self, _window: &mut Window, _cx: &mut App) {}
 }
 
 /// Redraws a panel whenever the active document's view changes: its caret, its scroll, its

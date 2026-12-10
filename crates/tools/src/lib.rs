@@ -5,7 +5,10 @@
 //! Positions are byte offsets into the text, as everywhere in Birchpad.
 
 pub mod compare;
+pub mod convert_formats;
 pub mod csv;
+pub mod csv_json;
+pub mod csv_stream;
 pub mod date_time;
 pub mod hex;
 pub mod html;

@@ -1250,8 +1250,25 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
 - [x] Local inbox with unread count, archive and a separate receiving setting.
 - [x] Signed feed with version, platform and channel targeting, offline publishing tools
       and automated contract tests ([ADR 0081](adr/0081-independent-announcements.md)).
-- [ ] Before publishing the release draft, verify the production feed signature and ETag.
+- [x] Before publishing the release draft, verify the production feed signature and ETag.
 - [x] Release 0.9.3: prepare the stable build and release draft.
+
+### Release 0.9.4: everyday file tools
+
+- [x] Compare local text files in two or three read-only panes, with a searchable file list and
+      whole-line or inline highlighting
+      ([ADR 0084](adr/0084-standalone-file-comparison.md)).
+- [x] Convert JSON to YAML or YAML to JSON locally, with the result in a new tab
+      ([ADR 0083](adr/0083-local-data-format-conversion.md)).
+- [x] Make CSV Viewer easier to read and navigate while keeping the source read-only in the viewer.
+- [x] Tint CSV and TSV columns in the regular text editor, with a View menu switch.
+- [x] Browse multi-gigabyte CSV files without loading the complete table into memory; inspect
+      formatted JSON and export long cell values in bounded chunks ([ADR 0085](adr/0085-streamed-csv-viewer.md)).
+- [x] Verify responsiveness and cancellation on large comparisons and CSV exports, including
+      long individual lines and cells.
+- [x] Keep search controls usable when resizing the detached Find window, and preserve an
+      explicitly chosen folder in Find in Files.
+- [x] Release 0.9.4: finalize the changelog and verify the draft artifacts.
 
 ### Release 1.0.0
 

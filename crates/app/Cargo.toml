@@ -9,6 +9,7 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+tempfile = "3"
 birchpad-notifications = { workspace = true, features = ["http"] }
 anyhow.workspace = true
 birchpad-cli.workspace = true
@@ -82,7 +83,6 @@ birchpad-i18n = { workspace = true, features = ["per-thread"] }
 gpui-kit = { version = "0.11", features = ["test-support"] }
 # The SHA-256 of an update package served in a test.
 sha2 = "0.11"
-tempfile = "3"
 # The PlantUML packages served in tests; the version birchpad-update builds.
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 
@@ -95,7 +95,7 @@ workspace = true
 getrandom = "0.4"
 sha2 = "0.11"
 birchpad-print-dialog.workspace = true
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
