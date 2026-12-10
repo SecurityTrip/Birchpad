@@ -675,6 +675,10 @@ mod tests {
             window.activate_window();
             workspace.update(cx, |workspace, cx| {
                 workspace
+                    .dispatch(&Invocation::new("file.new"), window, cx)
+                    .unwrap();
+                assert_eq!(workspace.all_views(cx).len(), 1);
+                workspace
                     .dispatch(&Invocation::new("tools.compare-files"), window, cx)
                     .unwrap();
             });
