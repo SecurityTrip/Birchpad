@@ -4,6 +4,10 @@ mod model;
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
@@ -98,6 +102,7 @@ pub(super) fn open(window: &mut Window, cx: &mut App) -> Entity<FileComparison> 
 enum Status {
     Choosing,
     Comparing,
+    Cancelled,
     Failed(String),
     Shown(Rc<Diff>),
 }
@@ -114,9 +119,15 @@ pub(super) struct FileComparison {
     select_events: Vec<Subscription>,
     mode: MarkMode,
     status: Status,
-    revision: usize,
+    revision: Arc<AtomicUsize>,
     rows: ListState,
     change: usize,
+}
+
+impl Drop for FileComparison {
+    fn drop(&mut self) {
+        self.revision.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 impl Default for FileComparison {
@@ -128,7 +139,7 @@ impl Default for FileComparison {
             select_events: Vec::new(),
             mode: MarkMode::Inline,
             status: Status::Choosing,
-            revision: 0,
+            revision: Arc::default(),
             rows: ListState::new(0, ListAlignment::Top, px(120.)),
             change: 0,
         }
@@ -330,8 +341,11 @@ impl FileComparison {
     }
 
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.revision = self.revision.wrapping_add(1);
-        let revision = self.revision;
+        let revision = self
+            .revision
+            .fetch_add(1, Ordering::Relaxed)
+            .wrapping_add(1);
+        let active = self.revision.clone();
         let paths = self
             .panes
             .iter()
@@ -349,11 +363,13 @@ impl FileComparison {
             let result = cx
                 .background_spawn(async move {
                     let paths = paths.iter().map(PathBuf::as_path).collect::<Vec<_>>();
-                    model::load(&paths, options)
+                    model::load_while(&paths, options, || {
+                        active.load(Ordering::Relaxed) == revision
+                    })
                 })
                 .await;
             this.update(cx, |this, cx| {
-                if this.revision != revision {
+                if this.revision.load(Ordering::Relaxed) != revision {
                     return;
                 }
                 this.status = match result {
@@ -372,6 +388,12 @@ impl FileComparison {
             .ok();
         })
         .detach();
+    }
+
+    fn cancel(&mut self, cx: &mut Context<Self>) {
+        self.revision.fetch_add(1, Ordering::Relaxed);
+        self.status = Status::Cancelled;
+        cx.notify();
     }
 
     fn scroll_to(&self, row: usize) {
@@ -558,6 +580,7 @@ impl Render for FileComparison {
         let status = match &self.status {
             Status::Choosing => t!("file-comparison.hint"),
             Status::Comparing => t!("file-comparison.comparing"),
+            Status::Cancelled => t!("file-comparison.cancelled"),
             Status::Failed(error) => error.clone(),
             Status::Shown(diff) if diff.changes.is_empty() => {
                 t!("compare.the-documents-are-the-same")
@@ -661,6 +684,24 @@ impl Render for FileComparison {
                         .text_color(paint(status_color))
                         .child(status),
                 )
+                .when(matches!(self.status, Status::Comparing), |bar| {
+                    bar.child(
+                        Button::new("compare-cancel")
+                            .small()
+                            .ghost()
+                            .label(t!("common.cancel"))
+                            .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
+                    )
+                })
+                .when(matches!(self.status, Status::Cancelled), |bar| {
+                    bar.child(
+                        Button::new("compare-retry")
+                            .small()
+                            .outline()
+                            .label(t!("file-comparison.retry"))
+                            .on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx))),
+                    )
+                })
                 .when(navigable, |bar| {
                     bar.child(
                         Button::new("compare-prev")

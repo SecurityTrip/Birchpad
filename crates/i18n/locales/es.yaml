@@ -475,6 +475,8 @@ common:
 file-comparison:
   title: "Comparar archivos"
   comparing: "Comparando archivos…"
+  cancelled: "Comparación cancelada."
+  retry: "Comparar de nuevo"
   change-count: "Diferencia {current} de {total}"
   same-file: "Elige un archivo distinto para cada panel."
   cannot-read: "No se puede abrir {path} para compararlo."

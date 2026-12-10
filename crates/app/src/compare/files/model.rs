@@ -86,7 +86,16 @@ fn read(path: &Path, options: LoadOptions) -> Result<String> {
     Ok(text)
 }
 
-pub(super) fn load(paths: &[&Path], options: LoadOptions) -> Result<Diff> {
+#[cfg(test)]
+fn load(paths: &[&Path], options: LoadOptions) -> Result<Diff> {
+    load_while(paths, options, || true)
+}
+
+pub(super) fn load_while(
+    paths: &[&Path],
+    options: LoadOptions,
+    current: impl Fn() -> bool,
+) -> Result<Diff> {
     anyhow::ensure!(
         (2..=MAX_PANES).contains(&paths.len()),
         "expected two or three visible files"
@@ -94,6 +103,7 @@ pub(super) fn load(paths: &[&Path], options: LoadOptions) -> Result<Diff> {
     let mut ids = Vec::with_capacity(paths.len());
     let mut text = Vec::with_capacity(paths.len());
     for path in paths {
+        check_current(&current)?;
         let id = validated_path(path)?;
         if ids.contains(&id) {
             bail!("{}", t!("file-comparison.same-file"));
@@ -101,7 +111,12 @@ pub(super) fn load(paths: &[&Path], options: LoadOptions) -> Result<Diff> {
         ids.push(id);
         text.push(read(path, options)?);
     }
-    Ok(Diff::from_text(text))
+    Diff::from_text_while(text, &current)
+}
+
+fn check_current(current: &impl Fn() -> bool) -> Result<()> {
+    anyhow::ensure!(current(), "comparison cancelled");
+    Ok(())
 }
 
 fn line_ranges(text: &str) -> Vec<Range<usize>> {
@@ -215,17 +230,25 @@ fn line_slice<'a>(text: &'a str, lines: &[Range<usize>], indices: Range<usize>) 
     &text[byte(indices.start)..byte(indices.end)]
 }
 
-fn align(text: &[String], lines: &[Vec<Range<usize>>]) -> Vec<[Option<usize>; MAX_PANES]> {
+fn align(
+    text: &[String],
+    lines: &[Vec<Range<usize>>],
+    current: &impl Fn() -> bool,
+) -> Result<Vec<[Option<usize>; MAX_PANES]>> {
     let count = lines[0].len();
     let pair = |side: usize| align_pair(&text[0], &text[side], 0..count, 0..lines[side].len());
     if text.len() == 2 {
-        return pair(1).into_iter().map(|[a, b]| [a, b, None]).collect();
+        return Ok(pair(1).into_iter().map(|[a, b]| [a, b, None]).collect());
     }
     let second = Anchored::new(pair(1), count);
+    check_current(current)?;
     let third = Anchored::new(pair(2), count);
     let mut rows = Vec::with_capacity(lines.iter().map(Vec::len).max().unwrap_or_default());
     let until = Instant::now() + INLINE_TIME;
     for anchor in 0..=count {
+        if anchor.is_multiple_of(256) {
+            check_current(current)?;
+        }
         let b = second.gaps[anchor].clone();
         let c = third.gaps[anchor].clone();
         // Keep shared insertions together, even when one variant inserted extra lines.
@@ -251,7 +274,7 @@ fn align(text: &[String], lines: &[Vec<Range<usize>>]) -> Vec<[Option<usize>; MA
             rows.push([Some(anchor), second.lines[anchor], third.lines[anchor]]);
         }
     }
-    rows
+    Ok(rows)
 }
 
 fn union_marks(marks: &mut Vec<Range<usize>>, new: Vec<Range<usize>>) {
@@ -271,15 +294,28 @@ fn union_marks(marks: &mut Vec<Range<usize>>, new: Vec<Range<usize>>) {
 }
 
 impl Diff {
+    #[cfg(test)]
     fn from_text(text: impl IntoIterator<Item = String>) -> Self {
+        Self::from_text_while(text, &|| true).unwrap()
+    }
+
+    fn from_text_while(
+        text: impl IntoIterator<Item = String>,
+        current: &impl Fn() -> bool,
+    ) -> Result<Self> {
         let text: Vec<_> = text.into_iter().collect();
         let lines: Vec<_> = text.iter().map(|source| line_ranges(source)).collect();
-        let alignment = align(&text, &lines);
+        check_current(current)?;
+        let alignment = align(&text, &lines, current)?;
+        check_current(current)?;
         let mut rows = Vec::with_capacity(alignment.len());
         let mut changes = Vec::new();
         let mut previous_changed = false;
         let inline_until = Instant::now() + INLINE_TIME;
-        for indices in alignment {
+        for (index, indices) in alignment.into_iter().enumerate() {
+            if index.is_multiple_of(256) {
+                check_current(current)?;
+            }
             let content =
                 |side: usize| indices[side].map(|index| &text[side][lines[side][index].clone()]);
             let mut row = Row {
@@ -308,12 +344,12 @@ impl Diff {
             previous_changed = row.changed;
             rows.push(row);
         }
-        Self {
+        Ok(Self {
             text,
             lines,
             rows,
             changes,
-        }
+        })
     }
 
     pub(super) fn pane_count(&self) -> usize {
@@ -455,7 +491,7 @@ mod tests {
         fs::write(&binary, b"x\0\x01yz").unwrap();
         fs::File::create(&huge)
             .unwrap()
-            .set_len(MAX_BYTES + 1)
+            .set_len(2 * 1024 * 1024 * 1024 + 1)
             .unwrap();
         let options = LoadOptions::new(birchpad_core::Encoding::Utf8);
         assert!(validated_path(dir.path()).is_err());
@@ -570,5 +606,12 @@ mod tests {
         assert_eq!(row.lines, [Some(1), Some(1), None]);
         assert_eq!(row.marked, [true, false, true]);
         assert!(row.changed);
+    }
+    #[test]
+    fn cancelled_comparison_does_not_read_the_source() {
+        let options = LoadOptions::new(birchpad_core::Encoding::Utf8);
+        let missing = Path::new("not-a-file-to-open");
+        let failure = load_while(&[missing, missing], options, || false);
+        assert!(matches!(failure, Err(err) if err.to_string() == "comparison cancelled"));
     }
 }

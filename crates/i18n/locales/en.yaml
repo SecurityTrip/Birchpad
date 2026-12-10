@@ -476,6 +476,8 @@ common:
 file-comparison:
   title: "Compare Files"
   comparing: "Comparing files…"
+  cancelled: "Comparison cancelled."
+  retry: "Compare again"
   change-count: "Difference {current} of {total}"
   same-file: "Choose a different file for each pane."
   cannot-read: "Cannot open {path} for comparison."
