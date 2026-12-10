@@ -273,3 +273,27 @@ pub fn next(differences: &[Difference], line: usize, forward: bool) -> Option<&D
             .or_else(|| differences.last())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inline_highlighting_does_not_invent_ranges_without_shared_text() {
+        let opts = Options::default();
+        let differences = compare("red", "青色", opts);
+        assert_eq!(differences.len(), 1);
+        assert_eq!(differences[0].change, Change::Changed);
+        assert!(
+            inline_differences("red", "青色", &differences, opts)
+                .iter()
+                .all(Vec::is_empty)
+        );
+        // A caller can have new snapshots by the time it tries to paint an older diff.
+        assert!(
+            inline_differences("", "青色", &differences, opts)
+                .iter()
+                .all(Vec::is_empty)
+        );
+    }
+}

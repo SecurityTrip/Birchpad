@@ -1070,6 +1070,105 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn rejects_missing_or_ragged_cells_and_invalid_fragment_offsets() {
+        let f = Fixture::new();
+        assert!(matches!(
+            Index::scan(f.path().parent().unwrap().to_owned(), None, |_| true),
+            Err(Error::NotRegular)
+        ));
+        assert!(matches!(
+            Index::scan(f.path(), None, |_| true),
+            Err(Error::Io(_))
+        ));
+
+        f.write("name,value\nalpha,éx\nbeta\n");
+        assert!(matches!(
+            Index::scan(f.path(), None, |_| false),
+            Err(Error::Cancelled)
+        ));
+        assert!(matches!(
+            Index::scan(f.path(), None, |progress| progress.rows == 0),
+            Err(Error::Cancelled)
+        ));
+        let index = f.scan();
+        let fragment = |row, col, offset| index.read_cell_fragment(row, col, offset, 4, || true);
+        assert!(matches!(fragment(1, 1, 1), Err(Error::InvalidOffset)));
+        assert!(matches!(fragment(1, 1, 4), Err(Error::InvalidOffset)));
+        assert!(matches!(fragment(2, 1, 0), Err(Error::CellOutOfRange)));
+        assert!(matches!(
+            index.copy_cell_to(1, 1, &mut Vec::new(), || false),
+            Err(Error::Cancelled)
+        ));
+        assert!(
+            index
+                .read_page(3, 10, 0, 2, || true)
+                .unwrap()
+                .rows
+                .is_empty()
+        );
+        fs::remove_file(f.path()).unwrap();
+        assert!(matches!(
+            index.read_page(0, 1, 0, 2, || true),
+            Err(Error::Changed)
+        ));
+    }
+
+    #[test]
+    fn cancellation_and_prefix_limits_apply_during_reads() {
+        let f = Fixture::new();
+        let data = "a".repeat(BUFFER_BYTES * 2);
+        let quoted = format!("\"abcd\"\"{data}\"");
+        f.write(format!("header\n{data}\n{quoted}\n"));
+        let index = f.scan();
+
+        let mut calls = 0;
+        assert!(matches!(
+            index.read_page(1, 1, 0, 1, || {
+                calls += 1;
+                calls <= 2
+            }),
+            Err(Error::Cancelled)
+        ));
+        assert_eq!(calls, 3);
+
+        let plain = index.read_cell_fragment(1, 0, 0, 4, || true).unwrap();
+        assert_eq!(plain.text, "aaaa");
+        assert!(plain.more);
+        let escaped = index.read_cell_fragment(2, 0, 0, 4, || true).unwrap();
+        assert_eq!(escaped.text, "abcd");
+        assert!(escaped.more);
+        let next = index
+            .read_cell_fragment(2, 0, escaped.next_offset, 4, || true)
+            .unwrap();
+        assert_eq!(next.text, "\"aaa");
+    }
+
+    #[test]
+    fn validates_sample_boundaries_and_stray_unquoted_quotes() {
+        let f = Fixture::new();
+        f.write(b"x,\xff");
+        assert!(matches!(
+            Index::scan(f.path(), None, |_| true),
+            Err(Error::InvalidUtf8 { offset: 2 })
+        ));
+        f.write(b"ab\"c,ok");
+        assert!(matches!(
+            Index::scan(f.path(), Some(Delimiter::Comma), |_| true),
+            Err(Error::Malformed {
+                row: 1,
+                offset: 2,
+                ..
+            })
+        ));
+        let text = format!("{}💡,tail", "a".repeat(BUFFER_BYTES - 2));
+        f.write(text);
+        let index = f.scan();
+        let mut dest = Vec::new();
+        index.copy_cell_to(0, 1, &mut dest, || true).unwrap();
+        assert_eq!(dest, b"tail");
+    }
+
     #[cfg(unix)]
     #[test]
     #[ignore = "exercise a sparse 2 GiB file explicitly"]

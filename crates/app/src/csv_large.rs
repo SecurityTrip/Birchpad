@@ -723,6 +723,26 @@ mod tests {
     }
 
     #[test]
+    fn fragment_history_keeps_only_recent_offsets_and_stops_at_the_end() {
+        let history: Vec<u64> = (0..256).collect();
+        let mut piece = CellFragment {
+            offset: 256,
+            next_offset: 260,
+            more: true,
+            ..CellFragment::default()
+        };
+        let (offset, advanced) = fragment_step(&piece, &history, true).unwrap();
+        assert_eq!(offset, 260);
+        assert!(advanced.iter().copied().eq(1..=256));
+        piece.more = false;
+        assert!(fragment_step(&piece, &advanced, true).is_none());
+        let (offset, back) = fragment_step(&piece, &advanced, false).unwrap();
+        assert_eq!(offset, 256);
+        assert!(back.iter().copied().eq(1..256));
+        assert!(fragment_step(&piece, &[], false).is_none());
+    }
+
+    #[test]
     fn export_never_replaces_existing_file_and_does_not_publish_partial_data() {
         let dir = tempfile::tempdir().unwrap();
         let original = dir.path().join("original.csv");
@@ -789,10 +809,16 @@ mod tests {
                 "x".repeat(2_400_000)
             )
         } else {
-            r#"{"note":[1,2],"active":true}"#.to_owned()
+            format!(r#"{{"note":[1,2],"text":"{}"}}"#, "x".repeat(5000))
         }
         .replace('"', r#""""#);
-        let tail = format!("2,\"{json}\"\n");
+        let mut tail = format!("2,\"{json}\"\n");
+        if !sparse {
+            tail.push_str("3,{broken},c,d,e,f,g,h\n");
+            for id in 4..=72 {
+                tail.push_str(&format!("{id},value,c,d,e,f,g,h\n"));
+            }
+        }
         fixture.write_all(tail.as_bytes()).unwrap();
         let size = fixture.metadata().unwrap().len();
         drop(fixture);
@@ -875,11 +901,131 @@ mod tests {
             assert_eq!(workspace.all_views(cx).len(), 1);
             assert!(!workspace.is_split(cx));
         });
+        if !sparse {
+            let update = |visual: &mut VisualTestContext,
+                          action: fn(&mut Viewer, &mut Context<Viewer>)| {
+                visual.update(|_, cx| opened.update(cx, action));
+                visual.run_until_parked();
+            };
+            let shown = |visual: &mut VisualTestContext| {
+                visual.update(|_, cx| {
+                    let viewer = opened.read(cx);
+                    let table = &viewer.page.as_ref().unwrap().table;
+                    (viewer.header, table.first_row, table.first_column)
+                })
+            };
+            let formatted_offset = |visual: &mut VisualTestContext| {
+                visual.update(|_, cx| {
+                    let viewer = opened.read(cx);
+                    let detail = viewer.detail.as_ref().unwrap();
+                    assert!(detail.json.as_ref().unwrap().shown);
+                    detail.shown_fragment().unwrap().offset
+                })
+            };
+            update(visual, |v, cx| v.show_formatted(true, cx));
+            update(visual, |v, cx| v.step_fragment(true, cx));
+            assert_eq!(formatted_offset(visual), FRAGMENT_BYTES as u64);
+            update(visual, |v, cx| v.step_fragment(false, cx));
+            assert_eq!(formatted_offset(visual), 0);
+            update(visual, |v, cx| {
+                v.select_cell(Coordinates { row: 3, column: 1 }, 8, cx)
+            });
+            visual.update(|_, cx| {
+                let viewer = opened.read(cx);
+                let detail = viewer.detail.as_ref().unwrap();
+                assert!(detail.json_checked && detail.json.is_none());
+                assert_eq!(detail.shown_fragment().unwrap().text, "{broken}");
+            });
+
+            assert_eq!(shown(visual), (false, 0, 0));
+            update(visual, Viewer::toggle_header);
+            assert_eq!(shown(visual), (true, 1, 0));
+            update(visual, Viewer::toggle_header);
+            assert_eq!(shown(visual), (false, 0, 0));
+            update(visual, |v, cx| v.browse(false, true, cx));
+            assert_eq!(shown(visual), (false, 0, PAGE_COLUMNS as u64));
+            update(visual, |v, cx| v.browse(true, true, cx));
+            assert_eq!(
+                shown(visual),
+                (false, MAX_PAGE_ROWS as u64, PAGE_COLUMNS as u64)
+            );
+            update(visual, |v, cx| v.browse(true, false, cx));
+            update(visual, |v, cx| v.browse(false, false, cx));
+            assert_eq!(shown(visual), (false, 0, 0));
+            update(visual, Viewer::jump);
+            assert!(visual.update(|_, cx| opened.read(cx).notice.as_ref().unwrap().1));
+
+            update(visual, |v, cx| {
+                v.select_cell(Coordinates { row: 1, column: 1 }, 6004, cx)
+            });
+            let offset = |visual: &mut VisualTestContext| {
+                visual.update(|_, cx| {
+                    opened
+                        .read(cx)
+                        .detail
+                        .as_ref()
+                        .unwrap()
+                        .shown_fragment()
+                        .unwrap()
+                        .offset
+                })
+            };
+            assert_eq!(offset(visual), 0);
+            update(visual, |v, cx| v.step_fragment(true, cx));
+            assert_eq!(offset(visual), FRAGMENT_BYTES as u64);
+            update(visual, |v, cx| v.step_fragment(false, cx));
+            assert_eq!(offset(visual), 0);
+
+            let dest = dir.path().join("export.txt");
+            let export = |visual: &mut VisualTestContext| {
+                visual.update(|_, cx| {
+                    opened.update(cx, |v, cx| {
+                        v.export_cell(Coordinates { row: 1, column: 1 }, dest.clone(), cx)
+                    })
+                });
+                visual.run_until_parked();
+            };
+            export(visual);
+            assert_eq!(fs::read_to_string(&dest).unwrap(), "á".repeat(3002));
+            assert!(!visual.update(|_, cx| opened.read(cx).notice.as_ref().unwrap().1));
+            export(visual);
+            assert!(visual.update(|_, cx| opened.read(cx).notice.as_ref().unwrap().1));
+            assert_eq!(fs::read_to_string(&dest).unwrap(), "á".repeat(3002));
+            update(visual, Viewer::close_detail);
+            assert!(visual.debug_bounds("csv-large-detail").is_none());
+            visual.update(|window, cx| {
+                let jump = opened.read(cx).jump.clone();
+                jump.update(cx, |input, cx| input.set_value("70", window, cx));
+            });
+            update(visual, Viewer::jump);
+            assert_eq!(shown(visual), (false, 69, 0));
+        }
         let mut source = fs::File::open(&file).unwrap();
         assert_eq!(source.metadata().unwrap().len(), size);
         source.seek(SeekFrom::Start(json_offset)).unwrap();
         let mut unchanged = String::new();
         source.read_to_string(&mut unchanged).unwrap();
         assert_eq!(unchanged, tail);
+        drop(source);
+        if !sparse {
+            fs::write(&file, "replacement").unwrap();
+            visual.update(|_, cx| opened.update(cx, |viewer, cx| viewer.request_page(0, 0, cx)));
+            visual.run_until_parked();
+            visual.update(|_, cx| {
+                let viewer = opened.read(cx);
+                assert!(viewer.index.is_none());
+                assert!(viewer.page.is_none());
+                assert!(viewer.detail.is_none());
+                assert!(viewer.notice.as_ref().unwrap().1);
+            });
+            visual.update(|_, cx| opened.update(cx, Viewer::scan));
+            visual.run_until_parked();
+            visual.update(|_, cx| {
+                let viewer = opened.read(cx);
+                let table = &viewer.page.as_ref().unwrap().table;
+                assert_eq!(table.rows[0][0].text, "replacement");
+                assert!(viewer.notice.is_none());
+            });
+        }
     }
 }

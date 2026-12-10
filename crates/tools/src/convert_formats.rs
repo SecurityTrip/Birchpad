@@ -535,6 +535,7 @@ mod tests {
             "object: {<<: {foo: true}}\n",
             "n: .NaN\n",
             "n: -.inf\n",
+            "n: 0x100000000000000000000000000000000\n",
             "a: [\n",
         ] {
             assert!(convert(yaml, Direction::YamlToJson).is_err(), "{yaml:?}");

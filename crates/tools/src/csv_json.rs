@@ -395,6 +395,26 @@ mod tests {
     }
 
     #[test]
+    fn preview_fragments_reject_invalid_offsets_and_keep_utf8_boundaries() {
+        let preview = pretty(run(r#"["é", "🧭", -0]"#, 1, 100, 100));
+        assert!(!preview.is_empty());
+        let at = preview.text.find('é').unwrap() as u64;
+        assert!(matches!(
+            preview.fragment(at + 1, 4),
+            Err(Error::InvalidOffset)
+        ));
+        assert!(matches!(
+            preview.fragment(preview.len() + 1, 4),
+            Err(Error::InvalidOffset)
+        ));
+        assert_eq!(preview.fragment(preview.len(), 4).unwrap().text, "");
+        let left = preview.fragment(at, 4).unwrap();
+        assert_eq!(left.offset, at);
+        assert!(left.text.starts_with('é') && left.more);
+        assert!(preview.text.is_char_boundary(left.next_offset as usize));
+    }
+
+    #[test]
     fn keeps_lexemes_and_order_across_every_byte_boundary() {
         let original = r#"{ "b":[{},["hello, world","escaped \" quote and \\ slash","\u0411","🧭"]],"a":-12.00E+3,"b":[true,false,null,0]}"#;
         let expected = r#"{
@@ -514,6 +534,40 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn limits_large_streamed_preview_and_reports_missing_or_cancelled_cells() {
+        let fixture = Fixture::new();
+        let path = fixture.0.join("boundaries.csv");
+        let value = format!(r#"["{}"]"#, "x".repeat(PREVIEW_INPUT_BYTES));
+        let quoted = value.replace('"', "\"\"");
+        fs::write(&path, format!("id,payload\n1,\"{quoted}\"\n")).unwrap();
+        let index = Index::scan(path, None, |_| true).unwrap();
+        let preview = pretty(preview_cell(&index, 1, 1, || true).unwrap());
+        assert!(!preview.complete && !preview.validated);
+        assert!(preview.len() <= PREVIEW_OUTPUT_BYTES as u64);
+        assert!(
+            preview
+                .fragment(0, 100)
+                .unwrap()
+                .text
+                .starts_with("[\n  \"")
+        );
+        assert!(matches!(
+            preview_cell(&index, 2, 1, || true),
+            Err(Error::CellOutOfRange)
+        ));
+
+        let mut checks = 0;
+        assert!(matches!(
+            preview_cell(&index, 0, 1, || {
+                checks += 1;
+                checks <= 2
+            }),
+            Err(Error::Cancelled)
+        ));
+        assert_eq!(checks, 3);
     }
 
     #[test]
