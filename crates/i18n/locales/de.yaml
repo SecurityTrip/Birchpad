@@ -2140,7 +2140,7 @@ csv-large:
   cell: "Zeile {row} · Spalte {column}"
   fragment-prev: "Vorheriger Ausschnitt"
   fragment-next: "Nächster Ausschnitt"
-  fragment-range: "Bytes {start}–{end}"
+  fragment-range: "Bytebereich: {start}–{end}"
   copy-fragment: "Ausschnitt kopieren"
   save-cell: "Wert speichern…"
   save-failed: "Der Wert kann nicht gespeichert werden: {error}"
