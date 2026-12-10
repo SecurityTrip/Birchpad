@@ -665,3 +665,106 @@ fn dtd_notation_attributes_require_a_parenthesized_list() {
         "the attribute format is not declared for <a>"
     );
 }
+
+#[test]
+fn inline_restrictions_and_lists_apply_their_item_and_length_rules() {
+    let schema = r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="codes"><xs:simpleType><xs:list>
+        <xs:simpleType><xs:restriction>
+          <xs:simpleType><xs:restriction base="xs:string">
+            <xs:minLength value="2"/><xs:maxLength value="4"/>
+          </xs:restriction></xs:simpleType>
+          <xs:enumeration value="US"/><xs:enumeration value="FRA"/>
+        </xs:restriction></xs:simpleType>
+      </xs:list></xs:simpleType></xs:element>
+    </xs:schema>"#;
+    assert!(
+        validate_xsd("<codes>US FRA</codes>", schema)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        !validate_xsd("<codes>US GB</codes>", schema)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn repeated_global_references_use_the_same_declared_type() {
+    let schema = r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="n" type="xs:integer"/>
+      <xs:element name="root"><xs:complexType><xs:sequence>
+        <xs:element ref="n"/><xs:element ref="n"/><xs:element name="free" type="xs:anyType"/>
+      </xs:sequence></xs:complexType></xs:element>
+    </xs:schema>"#;
+    let valid = "<root><n>1</n><n>2</n><free><any/></free></root>";
+    assert!(validate_xsd(valid, schema).unwrap().is_empty());
+    let invalid = "<root><n>1</n><n>text</n><free/></root>";
+    assert!(!validate_xsd(invalid, schema).unwrap().is_empty());
+}
+
+#[test]
+fn integer_and_token_types_respect_their_specific_limits() {
+    for (kind, valid, invalid) in [
+        ("long", "-9223372036854775808", "9223372036854775808"),
+        ("short", "-32768", "32768"),
+        ("byte", "127", "128"),
+        ("nonPositiveInteger", "0", "1"),
+        ("negativeInteger", "-1", "0"),
+        (
+            "unsignedLong",
+            "18446744073709551615",
+            "18446744073709551616",
+        ),
+        ("unsignedInt", "4294967295", "4294967296"),
+        ("unsignedShort", "0", "-1"),
+        ("NMTOKEN", "name-1", "two words"),
+        ("NMTOKENS", "name-1 name-2", " "),
+    ] {
+        let schema = format!(
+            r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                <xs:element name="v" type="xs:{kind}"/></xs:schema>"#
+        );
+        let check = |text| validate_xsd(&format!("<v>{text}</v>"), &schema).unwrap();
+        assert!(check(valid).is_empty(), "{kind}: {valid}");
+        assert!(!check(invalid).is_empty(), "{kind}: {invalid}");
+    }
+}
+
+#[test]
+fn an_external_dtd_can_have_processing_instructions_and_shared_elements() {
+    let rules = r#"<?catalog details?>
+        <!ELEMENT root ((a|b)*, a)>
+        <!ELEMENT a EMPTY>
+        <!ELEMENT b EMPTY>
+        <!ATTLIST a id ID #IMPLIED>
+        <!ATTLIST b link IDREF #IMPLIED>"#;
+    let valid = r#"<!DOCTYPE root SYSTEM "r.dtd"><root><b link="one"/><a id="one"/></root>"#;
+    assert!(validate_dtd(valid, Some(rules)).unwrap().is_empty());
+    let missing = r#"<!DOCTYPE root SYSTEM "r.dtd"><root><b link="one"/></root>"#;
+    assert!(validate_dtd(missing, Some(rules)).unwrap().len() >= 2);
+}
+
+#[test]
+fn schema_facet_errors_identify_the_value_that_is_outside_the_range() {
+    let schema = r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="root"><xs:complexType><xs:sequence>
+        <xs:element name="n"><xs:simpleType><xs:restriction base="xs:decimal">
+            <xs:minExclusive value="1"/><xs:maxExclusive value="3"/>
+        </xs:restriction></xs:simpleType></xs:element>
+        <xs:element name="tag"><xs:simpleType><xs:restriction base="xs:string">
+            <xs:length value="2"/>
+        </xs:restriction></xs:simpleType></xs:element>
+      </xs:sequence></xs:complexType></xs:element>
+    </xs:schema>"#;
+    assert!(
+        validate_xsd("<root><n>2</n><tag>ok</tag></root>", schema)
+            .unwrap()
+            .is_empty()
+    );
+    for boundary in ["1", "3"] {
+        let input = format!("<root><n>{boundary}</n><tag>too long</tag></root>");
+        assert_eq!(validate_xsd(&input, schema).unwrap().len(), 2);
+    }
+}

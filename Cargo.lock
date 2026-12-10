@@ -781,7 +781,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-cli"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "interprocess",
  "serde",
@@ -1037,7 +1037,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-plugin"
-version = "0.9.1"
+version = "0.9.5"
 dependencies = [
  "anyhow",
  "birchpad-commands",
@@ -1237,7 +1237,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-tools"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "birchpad-core",
  "birchpad-i18n",
@@ -1250,13 +1250,14 @@ dependencies = [
  "serde_json",
  "similar",
  "spellbook",
+ "tempfile",
  "thiserror 2.0.21",
  "yaml-rust2",
 ]
 
 [[package]]
 name = "birchpad-tray"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "anyhow",
  "birchpad-tray",

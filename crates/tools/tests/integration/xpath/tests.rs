@@ -228,3 +228,19 @@ fn steps_from_attributes_comments_and_other_nodes() {
     assert!(evaluate(DOC, "name(1)").is_err());
     assert!(evaluate(DOC, "(1").is_err());
 }
+
+#[test]
+fn attribute_context_has_a_parent_and_self_but_no_children() {
+    assert_eq!(labels("//book/@id/.."), ["<book>", "<book>", "<book>"]);
+    assert_eq!(labels("//book/@id/./.."), ["<book>", "<book>", "<book>"]);
+    assert!(labels("//book/@id/title").is_empty());
+    assert!(labels("//book/@id/text()").is_empty());
+    assert_eq!(texts("//book/@id[1]/../title/text()"), ["Rust", "Go", "C"]);
+}
+
+#[test]
+fn name_requires_a_node_set_and_handles_an_empty_one() {
+    assert_eq!(texts("name(/missing)"), [""]);
+    assert!(evaluate(DOC, "name('book')").is_err());
+    assert!(evaluate(DOC, "local-name(1)").is_err());
+}

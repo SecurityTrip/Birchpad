@@ -15,6 +15,9 @@ use std::rc::Rc;
 use anyhow::{Result, anyhow};
 use birchpad_config::{Paper, PrintColors, PrintSettings};
 use birchpad_core::motion::line_of;
+// The test printer records a request instead of calling the Windows spooler.
+#[cfg(all(windows, feature = "test-support"))]
+use birchpad_print_dialog as _;
 use birchpad_theme::{EditorColors, Style};
 use birchpad_tools::html::to_html;
 use birchpad_tools::print::{self as layout, Document, PageSetup, Pages, Variables};
