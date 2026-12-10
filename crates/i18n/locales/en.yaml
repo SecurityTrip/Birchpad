@@ -2119,6 +2119,13 @@ announcements:
   homepage: "Project homepage"
 
 csv-large:
+  destination-exists: "That file already exists. Choose a new name."
+  json-raw: "Original"
+  json-pretty: "Formatted JSON"
+  json-prefix: "Only the start is shown. Save the original value for the complete text."
+  json-unvalidated-prefix: "Only the start was formatted; the rest of the JSON was not verified."
+  formatting-json: "Formatting JSON…"
+  copy-raw-fragment: "Copy original fragment"
   title: "Large CSV Viewer"
   starts-scan: "Preparing to scan…"
   scan-progress: "Scanning {bytes} of {total} bytes · {rows} records"

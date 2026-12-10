@@ -7,9 +7,7 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         input::Input,
     },
-    div,
-    prelude::*,
-    px, uniform_list,
+    div, px, uniform_list,
 };
 
 use super::*;
@@ -89,10 +87,24 @@ impl Viewer {
 
     fn detail_panel(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let detail = self.detail.as_ref()?;
-        let piece = detail.piece.as_ref();
+        let piece = detail.shown_fragment();
+        let pretty = detail.json.as_ref().is_some_and(|json| json.shown);
+        let prefix_notice = detail
+            .json
+            .as_ref()
+            .filter(|json| json.shown)
+            .and_then(|json| {
+                if !json.preview.validated {
+                    Some(t!("csv-large.json-unvalidated-prefix"))
+                } else if !json.preview.complete {
+                    Some(t!("csv-large.json-prefix"))
+                } else {
+                    None
+                }
+            });
         let colors = ui();
         let available = self.phase == Phase::Idle;
-        let can_previous = available && !detail.previous.is_empty();
+        let can_previous = available && !detail.shown_history().is_empty();
         let can_next = available && piece.is_some_and(|piece| piece.more);
         let text = piece.map_or_else(|| t!("csv-large.reading-cell"), |piece| piece.text.clone());
         let offset = piece.map_or(0, |piece| piece.offset);
@@ -142,6 +154,44 @@ impl Viewer {
                                 .on_click(cx.listener(|this, _, _, cx| this.close_detail(cx))),
                         ),
                 )
+                .when(detail.json.is_some(), |panel| {
+                    panel.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_1()
+                            .items_center()
+                            .child(
+                                Button::new("csv-large-json-raw")
+                                    .debug_selector(|| "csv-large-json-raw".into())
+                                    .small()
+                                    .outline()
+                                    .when(!pretty, |button| button.primary())
+                                    .label(t!("csv-large.json-raw"))
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| {
+                                            this.show_formatted(false, cx)
+                                        }),
+                                    ),
+                            )
+                            .child(
+                                Button::new("csv-large-json-pretty")
+                                    .debug_selector(|| "csv-large-json-pretty".into())
+                                    .small()
+                                    .outline()
+                                    .when(pretty, |button| button.primary())
+                                    .label(t!("csv-large.json-pretty"))
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.show_formatted(true, cx)),
+                                    ),
+                            )
+                            .when_some(prefix_notice, |row, hint| {
+                                row.child(
+                                    div().text_xs().text_color(paint(colors.muted)).child(hint),
+                                )
+                            }),
+                    )
+                })
                 .child(
                     div()
                         .id("csv-large-snippet")
@@ -193,8 +243,12 @@ impl Viewer {
                             Button::new("csv-large-copy")
                                 .small()
                                 .outline()
-                                .label(t!("csv-large.copy-fragment"))
-                                .disabled(!available || piece.is_none())
+                                .label(if pretty {
+                                    t!("csv-large.copy-raw-fragment")
+                                } else {
+                                    t!("csv-large.copy-fragment")
+                                })
+                                .disabled(!available || detail.piece.is_none())
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     if let Some(piece) =
                                         this.detail.as_ref().and_then(|d| d.piece.as_ref())
@@ -472,6 +526,7 @@ impl Viewer {
                 }
             }
             Phase::Page => Some(t!("csv-large.reading-page")),
+            Phase::Json => Some(t!("csv-large.formatting-json")),
             Phase::Export => Some(t!("csv-large.saving")),
             Phase::Idle | Phase::Fragment => None,
         }

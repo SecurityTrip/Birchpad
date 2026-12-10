@@ -1262,8 +1262,8 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
       ([ADR 0083](adr/0083-local-data-format-conversion.md)).
 - [x] Make CSV Viewer easier to read and navigate while keeping the source read-only in the viewer.
 - [x] Tint CSV and TSV columns in the regular text editor, with a View menu switch.
-- [ ] Browse multi-gigabyte CSV files without loading the complete table into memory; read or
-      export long cell values in bounded chunks.
+- [x] Browse multi-gigabyte CSV files without loading the complete table into memory; inspect
+      formatted JSON and export long cell values in bounded chunks ([ADR 0085](adr/0085-streamed-csv-viewer.md)).
 - [ ] Verify responsiveness and cancellation on large comparisons and CSV exports, including
       long individual lines and cells.
 - [ ] Release 0.9.4: finalize the changelog and verify the draft artifacts.

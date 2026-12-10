@@ -2131,6 +2131,13 @@ announcements:
   homepage: "Страница проекта"
 
 csv-large:
+  destination-exists: "Такой файл уже существует. Выберите новое имя."
+  json-raw: "Оригинал"
+  json-pretty: "Форматированный JSON"
+  json-prefix: "Показано только начало. Сохраните исходное значение, чтобы получить весь текст."
+  json-unvalidated-prefix: "Отформатировано только начало; остальной JSON не проверен."
+  formatting-json: "Форматирование JSON…"
+  copy-raw-fragment: "Копировать исходный фрагмент"
   title: "Просмотр большого CSV"
   starts-scan: "Подготовка к сканированию…"
   scan-progress: "Сканирование: {bytes} из {total} байт · записей: {rows}"

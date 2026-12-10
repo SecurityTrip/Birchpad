@@ -13,6 +13,7 @@ use std::{
 
 use birchpad_tools::{
     csv::Delimiter,
+    csv_json::{JsonPreview, PrettyPreview, preview_cell},
     csv_stream::{Cell, CellFragment, Error, Index, MAX_PAGE_ROWS, Page, Progress},
 };
 use gpui_kit::{
@@ -99,6 +100,7 @@ enum Phase {
     Scan,
     Page,
     Fragment,
+    Json,
     Export,
 }
 
@@ -137,6 +139,32 @@ struct Detail {
     bytes: u64,
     piece: Option<CellFragment>,
     previous: Vec<u64>,
+    json_checked: bool,
+    json: Option<Formatted>,
+}
+
+struct Formatted {
+    preview: PrettyPreview,
+    piece: CellFragment,
+    previous: Vec<u64>,
+    shown: bool,
+}
+
+impl Detail {
+    fn shown_fragment(&self) -> Option<&CellFragment> {
+        self.json
+            .as_ref()
+            .filter(|json| json.shown)
+            .map(|json| &json.piece)
+            .or(self.piece.as_ref())
+    }
+
+    fn shown_history(&self) -> &[u64] {
+        self.json
+            .as_ref()
+            .filter(|json| json.shown)
+            .map_or(&self.previous, |json| &json.previous)
+    }
 }
 
 struct Viewer {
@@ -381,7 +409,7 @@ impl Viewer {
     }
 
     fn select_cell(&mut self, at: Coordinates, bytes: u64, cx: &mut Context<Self>) {
-        if !matches!(self.phase, Phase::Idle | Phase::Fragment) {
+        if !matches!(self.phase, Phase::Idle | Phase::Fragment | Phase::Json) {
             return;
         }
         self.detail = Some(Detail {
@@ -389,6 +417,8 @@ impl Viewer {
             bytes,
             piece: None,
             previous: Vec::new(),
+            json_checked: false,
+            json: None,
         });
         self.request_fragment(0, Vec::new(), cx);
     }
@@ -410,11 +440,18 @@ impl Viewer {
                 }
                 match result {
                     Ok(piece) => {
-                        if let Some(detail) = &mut this.detail {
+                        let detect = this.detail.as_mut().is_some_and(|detail| {
+                            let detect =
+                                !detail.json_checked && offset == 0 && looks_like_json(&piece);
+                            detail.json_checked = true;
                             detail.piece = Some(piece);
                             detail.previous = previous;
-                        }
+                            detect
+                        });
                         this.phase = Phase::Idle;
+                        if detect {
+                            this.request_json(cx);
+                        }
                     }
                     Err(error) => this.failed(error),
                 }
@@ -425,33 +462,75 @@ impl Viewer {
         .detach();
     }
 
+    fn request_json(&mut self, cx: &mut Context<Self>) {
+        let (Some(index), Some(detail)) = (self.index.clone(), self.detail.as_ref()) else {
+            return;
+        };
+        let at = detail.at;
+        let (revision, stop) = self.begin(Phase::Json, cx);
+        let task = cx
+            .background_executor()
+            .spawn(async move { preview_cell(&index, at.row, at.column, || stop.active()) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                if !this.current(revision) {
+                    return;
+                }
+                this.phase = Phase::Idle;
+                match result {
+                    Ok(JsonPreview::Pretty(preview)) => {
+                        if let Ok(piece) = preview.fragment(0, FRAGMENT_BYTES)
+                            && let Some(detail) = &mut this.detail
+                        {
+                            detail.json = Some(Formatted {
+                                preview,
+                                piece,
+                                previous: Vec::new(),
+                                shown: true,
+                            });
+                        }
+                    }
+                    Ok(JsonPreview::Raw) => {}
+                    Err(error) => this.failed(error),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn step_fragment(&mut self, forward: bool, cx: &mut Context<Self>) {
-        let Some(detail) = self.detail.as_ref().filter(|_| self.phase == Phase::Idle) else {
+        let Some(detail) = self.detail.as_mut().filter(|_| self.phase == Phase::Idle) else {
             return;
         };
-        let Some(piece) = &detail.piece else {
-            return;
-        };
-        let mut previous = detail.previous.clone();
-        // Keep navigation memory bounded even for fields encoded in many GiB.
-        let offset = if forward && piece.more {
-            if previous.len() >= 256 {
-                previous.remove(0);
+        if let Some(json) = detail.json.as_mut().filter(|json| json.shown) {
+            let Some((offset, previous)) = fragment_step(&json.piece, &json.previous, forward)
+            else {
+                return;
+            };
+            if let Ok(piece) = json.preview.fragment(offset, FRAGMENT_BYTES) {
+                json.piece = piece;
+                json.previous = previous;
+                cx.notify();
             }
-            previous.push(piece.offset);
-            Some(piece.next_offset)
-        } else if !forward {
-            previous.pop()
-        } else {
-            None
-        };
-        if let Some(offset) = offset {
+        } else if let Some(piece) = &detail.piece
+            && let Some((offset, previous)) = fragment_step(piece, &detail.previous, forward)
+        {
             self.request_fragment(offset, previous, cx);
         }
     }
 
+    fn show_formatted(&mut self, shown: bool, cx: &mut Context<Self>) {
+        if let Some(json) = self.detail.as_mut().and_then(|detail| detail.json.as_mut()) {
+            json.shown = shown;
+            cx.notify();
+        }
+    }
+
     fn close_detail(&mut self, cx: &mut Context<Self>) {
-        if self.phase == Phase::Fragment {
+        if matches!(self.phase, Phase::Fragment | Phase::Json) {
             self.begin(Phase::Idle, cx);
         }
         if self.phase != Phase::Export {
@@ -506,6 +585,13 @@ impl Viewer {
                 this.phase = Phase::Idle;
                 this.notice = Some(match result {
                     Ok(()) => (t!("csv-large.saved"), false),
+                    Err(error)
+                        if error
+                            .downcast_ref::<io::Error>()
+                            .is_some_and(|error| error.kind() == io::ErrorKind::AlreadyExists) =>
+                    {
+                        (t!("csv-large.destination-exists"), true)
+                    }
                     Err(error) => (t!("csv-large.save-failed", error = error), true),
                 });
                 cx.notify();
@@ -514,6 +600,28 @@ impl Viewer {
         })
         .detach();
     }
+}
+
+fn looks_like_json(piece: &CellFragment) -> bool {
+    let beginning = piece.text.trim_start();
+    beginning.starts_with(['{', '[']) || (beginning.is_empty() && piece.more)
+}
+
+fn fragment_step(piece: &CellFragment, previous: &[u64], forward: bool) -> Option<(u64, Vec<u64>)> {
+    let mut previous = previous.to_vec();
+    let offset = if forward && piece.more {
+        // Keep navigation memory bounded even for fields encoded in many GiB.
+        if previous.len() >= 256 {
+            previous.remove(0);
+        }
+        previous.push(piece.offset);
+        piece.next_offset
+    } else if !forward {
+        previous.pop()?
+    } else {
+        return None;
+    };
+    Some((offset, previous))
 }
 
 fn row_input(value: &str) -> Option<u64> {
@@ -651,7 +759,8 @@ mod tests {
     ) {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("large.csv");
-        let data = format!("order_id,note\n1,\"{}\"\n", "á".repeat(3000));
+        let json = r#"{"note":[1,2],"active":true}"#.replace('"', r#""""#);
+        let data = format!("order_id,note\n1,\"{}\"\n2,\"{json}\"\n", "á".repeat(3000));
         fs::write(&file, &data).unwrap();
         let (window, workspace) = test.update(|cx| {
             gpui_kit::init(cx);
@@ -696,6 +805,18 @@ mod tests {
         visual.run_until_parked();
         assert!(visual.debug_bounds("csv-large-detail").is_some());
         assert!(visual.debug_bounds("csv-large-save").is_some());
+        assert!(visual.debug_bounds("csv-large-json-pretty").is_none());
+        let json_cell = visual
+            .debug_bounds("csv-large-cell-2-1")
+            .expect("JSON cell");
+        visual.simulate_click(json_cell.center(), gpui_kit::Modifiers::none());
+        visual.run_until_parked();
+        let raw_toggle = visual
+            .debug_bounds("csv-large-json-raw")
+            .expect("JSON mode available");
+        visual.simulate_click(raw_toggle.center(), gpui_kit::Modifiers::none());
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("csv-large-json-pretty").is_some());
         visual.update(|_, cx| {
             let workspace = workspace.read(cx);
             assert_eq!(workspace.all_views(cx).len(), 1);

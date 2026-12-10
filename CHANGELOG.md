@@ -17,6 +17,10 @@ version's release notes from its section here.
 - Optional CSV/TSV field shading in the text editor distinguishes columns without editing
   the source or treating quoted delimiters as column separators.
 
+- Open Large CSV browses saved multi-gigabyte UTF-8 files with cancellable indexing, row
+  jumps, bounded pages, cell previews and streamed cell export. Cell details can show formatted
+  JSON without changing the saved or copied value.
+
 ### Changed
 
 - CSV Viewer now has a scrollable table with fixed headings and resizable columns, optional
