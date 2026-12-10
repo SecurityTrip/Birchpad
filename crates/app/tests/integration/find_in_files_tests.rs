@@ -470,7 +470,8 @@ fn typing_a_directory_overrides_following_a_saved_document(cx: &mut TestAppConte
             .any(|row| row.contains(&shown(&active)))
     );
     assert_eq!(path(cx), shown(chosen.path()));
-    cx.simulate_keystrokes("escape");
+    crate::workspace::click_on("close-find", gpui_kit::MouseButton::Left, cx);
+    assert!(!workspace.read_with(cx, |workspace, cx| workspace.find_bar.read(cx).visible));
     cx.simulate_keystrokes(&secondary("shift-f"));
     assert_eq!(path(cx), shown(chosen.path()));
     let remembered = cx.update(|_, cx| AppState::global(cx).state.find_in_files.clone());

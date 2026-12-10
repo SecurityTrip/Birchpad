@@ -220,12 +220,17 @@ impl FindBar {
 
     /// Choose a directory via the folder picker or the workspace context menu.
     pub fn set_directory(&mut self, directory: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        self.write_directory(directory, window, cx);
         self.choose_directory(cx);
-        self.set_document_directory(directory, window, cx);
     }
 
     /// Suggest a directory without treating it as a manual choice.
     pub fn set_document_directory(&mut self, directory: &Path, window: &mut Window, cx: &mut App) {
+        self.directory_chosen = false;
+        self.write_directory(directory, window, cx);
+    }
+
+    fn write_directory(&self, directory: &Path, window: &mut Window, cx: &mut App) {
         let directory = directory.display().to_string();
         self.directory_input
             .update(cx, |input, cx| input.set_value(directory, window, cx));
