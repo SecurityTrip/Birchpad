@@ -19,7 +19,7 @@ use birchpad_theme::{EditorColors, Style};
 use birchpad_tools::html::to_html;
 use birchpad_tools::print::{self as layout, Document, PageSetup, Pages, Variables};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::DialogFooter;
+use gpui_kit::component::dialog::{DialogFooter, DialogId};
 use gpui_kit::component::{Disableable as _, WindowExt as _};
 use gpui_kit::{
     App, AppContext as _, Context, Task, WeakEntity, Window, div, prelude::*, px, relative,
@@ -351,17 +351,20 @@ pub fn open_preview(
     } else {
         t!("print.print-preview")
     };
-    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
+    let content = preview.clone();
+    let id = birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         dialog
             .title(title.clone())
             .w(px(640.))
-            .child(preview.clone())
+            .child(content.clone())
             .footer(DialogFooter::new().child(crate::workspace::dialog_close("common.close")))
     });
+    preview.update(cx, |preview, _| preview.dialog = Some(id));
 }
 
 /// File > Print...: the pages as they will be printed, one at a time.
 pub struct PrintPreview {
+    dialog: Option<DialogId>,
     workspace: WeakEntity<Workspace>,
     pub source: Rc<PrintSource>,
     pub setup: PageSetup,
@@ -379,6 +382,7 @@ impl PrintPreview {
         let setup = page_setup(cx);
         let pages = source.paginate(&setup);
         Self {
+            dialog: None,
             workspace,
             source: Rc::new(source),
             setup,
@@ -416,7 +420,11 @@ impl PrintPreview {
             window,
             cx,
         ) {
-            Ok(()) => window.close_dialog(cx),
+            Ok(()) => {
+                if let Some(id) = self.dialog.take() {
+                    window.close_dialog_by_id(id, cx);
+                }
+            }
             Err(error) => {
                 self.error = Some(format!("{error:#}"));
                 cx.notify();

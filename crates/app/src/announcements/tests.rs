@@ -4,7 +4,7 @@ use serde_json::json;
 use super::*;
 
 fn window(test: &mut TestAppContext) -> &mut VisualTestContext {
-    let (window, _) = test.update(|cx| {
+    let opening = test.update(|cx| {
         gpui_kit::init(cx);
         cx.set_reduce_motion(true);
         cx.set_global(AppState::new(
@@ -16,8 +16,8 @@ fn window(test: &mut TestAppContext) -> &mut VisualTestContext {
         gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
             cx.new(|cx| crate::workspace::Workspace::new(window, cx))
         })
-        .unwrap()
     });
+    let (window, _) = test.foreground_executor().block_test(opening).unwrap();
     let visual = VisualTestContext::from_window(window, test).into_mut();
     visual.update(|window, _| window.activate_window());
     visual.run_until_parked();

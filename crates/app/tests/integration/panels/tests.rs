@@ -332,7 +332,7 @@ fn dock_widths_survive_divider_drag_reopening_and_restore(cx: &mut TestAppContex
             state.panels.right_width = Some(1); // malformed/old hand-edited state
         });
     });
-    let other = workspace.update_in(cx, |_, _, cx| {
+    let opening = workspace.update_in(cx, |_, _, cx| {
         gpui_kit::open_window(Default::default(), cx, |window, cx| {
             cx.new(|cx| {
                 let mut workspace = Workspace::new(window, cx);
@@ -340,9 +340,8 @@ fn dock_widths_survive_divider_drag_reopening_and_restore(cx: &mut TestAppContex
                 workspace
             })
         })
-        .unwrap()
-        .0
     });
+    let (other, _) = cx.cx.foreground_executor().block_test(opening).unwrap();
     cx.run_until_parked();
     other
         .update(cx, |_, window, cx| window.draw(cx).clear(cx))

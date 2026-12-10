@@ -283,7 +283,10 @@ pub fn run() {
             let initial_placement = options
                 .window_bounds
                 .expect("main window options have bounds");
-            let opened = gpui_kit::open_window(options, cx, |window, cx| {
+            let startup_command_line = command_line.clone();
+            #[cfg(windows)]
+            let admin_handoff = admin_session.as_ref().map(|session| session.handoff.clone());
+            let opened = gpui_kit::open_window(options, cx, move |window, cx| {
                 cx.new(|cx| {
                     let mut workspace = Workspace::new(window, cx);
                     if track_window {
@@ -293,23 +296,23 @@ pub fn run() {
                     workspace.title_add = if admin_editor {
                         Some(t!("file-ops.administrator-window"))
                     } else {
-                        command_line.title_add.clone()
+                        startup_command_line.title_add.clone()
                     };
-                    workspace.modes.no_tab_bar = command_line.no_tab_bar;
+                    workspace.modes.no_tab_bar = startup_command_line.no_tab_bar;
                     workspace.restore_last_session(window, cx);
                     workspace.restore_panels(window, cx);
                     workspace.show_tabs(cx);
-                    if !command_line.no_plugins {
+                    if !startup_command_line.no_plugins {
                         workspace.load_plugins(window, cx);
                     }
                     #[cfg(windows)]
-                    if let Some(session) = &admin_session {
-                        workspace.restore_admin_session(&session.handoff, window, cx);
+                    if let Some(handoff) = &admin_handoff {
+                        workspace.restore_admin_session(handoff, window, cx);
                     }
                     if let Some(path) = &admin_path {
                         workspace.open_path_with(path, false, window, cx);
                     } else {
-                        workspace.open_command_line(&command_line, window, cx);
+                        workspace.open_command_line(&startup_command_line, window, cx);
                     }
                     workspace.open_startup_document(window, cx);
                     workspace.apply_full_read_only(cx);
@@ -319,116 +322,124 @@ pub fn run() {
                     workspace
                 })
             });
-            let (window, workspace) = match opened {
-                Ok(opened) => opened,
-                Err(error) => {
-                    eprintln!("failed to open the main window: {error:#}");
-                    cx.quit();
-                    return;
-                }
-            };
-            #[cfg(windows)]
-            if let Some(mut session) = admin_session.take() {
-                let expected = session
-                    .handoff
-                    .session
-                    .views()
-                    .into_iter()
-                    .map(|view| view.tabs.len())
-                    .sum::<usize>();
-                let child = workspace.clone();
-                cx.spawn(async move |cx| {
-                    let poll = std::time::Duration::from_millis(50);
-                    // Do not release the original if a file failed to load into the new editor.
-                    for _ in 0..500 {
-                        let ready = cx.update(|cx| {
-                            let views = child.read(cx).all_views(cx);
-                            let loading = views.iter().any(|view| {
-                                view.read(cx).buffer.read(cx).read_only()
-                                    == Some(crate::buffer::ReadOnly::Loading)
-                            });
-                            (!loading).then_some(expected == 0 || views.len() == expected)
-                        });
-                        if let Some(ready) = ready {
-                            if ready && let Err(error) = session.acknowledge() {
-                                eprintln!(
-                                    "birchpad: could not acknowledge administrator session: {error}"
-                                );
-                            }
-                            return;
-                        }
-                        cx.background_executor().timer(poll).await;
+            let finish = move |opened: anyhow::Result<(AnyWindowHandle, Entity<Workspace>)>,
+                               cx: &mut App| {
+                let (window, workspace) = match opened {
+                    Ok(opened) => opened,
+                    Err(error) => {
+                        eprintln!("failed to open the main window: {error:#}");
+                        cx.quit();
+                        return;
                     }
+                };
+                #[cfg(windows)]
+                if let Some(mut session) = admin_session.take() {
+                    let expected = session
+                        .handoff
+                        .session
+                        .views()
+                        .into_iter()
+                        .map(|view| view.tabs.len())
+                        .sum::<usize>();
+                    let child = workspace.clone();
+                    cx.spawn(async move |cx| {
+                        let poll = std::time::Duration::from_millis(50);
+                        // Do not release the original if a file failed to load into the new editor.
+                        for _ in 0..500 {
+                            let ready = cx.update(|cx| {
+                                let views = child.read(cx).all_views(cx);
+                                let loading = views.iter().any(|view| {
+                                    view.read(cx).buffer.read(cx).read_only()
+                                        == Some(crate::buffer::ReadOnly::Loading)
+                                });
+                                (!loading).then_some(expected == 0 || views.len() == expected)
+                            });
+                            if let Some(ready) = ready {
+                                if ready && let Err(error) = session.acknowledge() {
+                                    eprintln!(
+                                        "birchpad: could not acknowledge administrator session: {error}"
+                                    );
+                                }
+                                return;
+                            }
+                            cx.background_executor().timer(poll).await;
+                        }
+                    })
+                    .detach();
+                }
+                // Quitting from the macOS Dock, logging out: no chance to ask, but the session (with
+                // backups, the unsaved changes too) is saved.
+                let quitting = workspace.downgrade();
+                cx.on_app_quit(move |cx| {
+                    quitting
+                        .update(cx, |workspace, cx| workspace.save_session_for_quit(cx))
+                        .ok();
+                    // Language servers are processes of their own: they stop with Birchpad.
+                    language_servers::stop_all_now(cx);
+                    async {}
                 })
                 .detach();
-            }
-            // Quitting from the macOS Dock, logging out: no chance to ask, but the session (with
-            // backups, the unsaved changes too) is saved.
-            let quitting = workspace.downgrade();
-            cx.on_app_quit(move |cx| {
-                quitting
-                    .update(cx, |workspace, cx| workspace.save_session_for_quit(cx))
+                if !admin_editor {
+                    updates::start_background_checks(window, workspace.downgrade(), cx);
+                    announcements::start(window, cx);
+                    window
+                        .update(cx, |_, window, cx| default_app::offer(window, cx))
+                        .ok();
+                }
+                window
+                    .update(cx, |_, window, cx| {
+                        if command_line.always_on_top {
+                            let invocation = birchpad_commands::Invocation::new("view.always-on-top");
+                            workspace
+                                .update(cx, |workspace, cx| workspace.run(&invocation, window, cx));
+                        }
+                        // Preferences > MISC > Minimize to system tray, on Windows and macOS.
+                        tray::apply(AppState::global(cx).settings.misc.minimize_to_tray);
+                        if tray::SUPPORTED
+                            && let Err(error) = tray::watch(window)
+                        {
+                            eprintln!("tray: {error:#}");
+                        }
+                        // `-systemtray`: in the tray, or minimized where there is none.
+                        match tray::start(command_line.minimized, tray::SUPPORTED) {
+                            tray::Start::Normal => {}
+                            tray::Start::Minimized => window.minimize_window(),
+                            tray::Start::InTray => {
+                                if let Err(error) = tray::send(window) {
+                                    eprintln!("tray: {error:#}");
+                                    window.minimize_window();
+                                }
+                            }
+                        }
+                    })
                     .ok();
-                // Language servers are processes of their own: they stop with Birchpad.
-                language_servers::stop_all_now(cx);
-                async {}
+                // `-quickPrint`: Birchpad quits once the files are printed.
+                if command_line.quick_print {
+                    let printing = workspace.update(cx, |workspace, _| {
+                        std::mem::take(&mut workspace.quick_prints)
+                    });
+                    cx.spawn(async move |cx| {
+                        for print in printing {
+                            print.await;
+                        }
+                        cx.update(|cx| cx.quit());
+                    })
+                    .detach();
+                }
+                #[cfg(feature = "e2e")]
+                if !admin_editor {
+                    e2e::run_script(window, workspace.clone(), cx);
+                }
+                if let Some(server) = server {
+                    serve_later_launches(server, window, workspace, cx);
+                }
+                cx.activate(true);
+            };
+            cx.spawn(async move |cx| {
+                let opened = opened.await;
+                cx.update(move |cx| finish(opened, cx));
             })
             .detach();
-            if !admin_editor {
-                updates::start_background_checks(window, workspace.downgrade(), cx);
-                announcements::start(window, cx);
-                window
-                    .update(cx, |_, window, cx| default_app::offer(window, cx))
-                    .ok();
-            }
-            window
-                .update(cx, |_, window, cx| {
-                    if command_line.always_on_top {
-                        let invocation = birchpad_commands::Invocation::new("view.always-on-top");
-                        workspace
-                            .update(cx, |workspace, cx| workspace.run(&invocation, window, cx));
-                    }
-                    // Preferences > MISC > Minimize to system tray, on Windows and macOS.
-                    tray::apply(AppState::global(cx).settings.misc.minimize_to_tray);
-                    if tray::SUPPORTED
-                        && let Err(error) = tray::watch(window)
-                    {
-                        eprintln!("tray: {error:#}");
-                    }
-                    // `-systemtray`: in the tray, or minimized where there is none.
-                    match tray::start(command_line.minimized, tray::SUPPORTED) {
-                        tray::Start::Normal => {}
-                        tray::Start::Minimized => window.minimize_window(),
-                        tray::Start::InTray => {
-                            if let Err(error) = tray::send(window) {
-                                eprintln!("tray: {error:#}");
-                                window.minimize_window();
-                            }
-                        }
-                    }
-                })
-                .ok();
-            // `-quickPrint`: Birchpad quits once the files are printed.
-            if command_line.quick_print {
-                let printing = workspace.update(cx, |workspace, _| {
-                    std::mem::take(&mut workspace.quick_prints)
-                });
-                cx.spawn(async move |cx| {
-                    for print in printing {
-                        print.await;
-                    }
-                    cx.update(|cx| cx.quit());
-                })
-                .detach();
-            }
-            #[cfg(feature = "e2e")]
-            if !admin_editor {
-                e2e::run_script(window, workspace.clone(), cx);
-            }
-            if let Some(server) = server {
-                serve_later_launches(server, window, workspace, cx);
-            }
-            cx.activate(true);
         });
 }
 

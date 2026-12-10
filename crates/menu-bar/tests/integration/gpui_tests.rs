@@ -92,7 +92,7 @@ fn open_window(cx: &mut TestAppContext) -> (Entity<TestWindow>, &mut VisualTestC
         init(cx);
         GlobalState::global_mut(cx).set_app_menus(menus());
     });
-    let (window, root) = cx.update(|cx| {
+    let opening = cx.update(|cx| {
         gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
             cx.new(|cx| {
                 let editor = cx.focus_handle();
@@ -104,8 +104,11 @@ fn open_window(cx: &mut TestAppContext) -> (Entity<TestWindow>, &mut VisualTestC
                 }
             })
         })
-        .expect("open the test window")
     });
+    let (window, root) = cx
+        .foreground_executor()
+        .block_test(opening)
+        .expect("open the test window");
     let cx = VisualTestContext::from_window(window, cx).into_mut();
     // Active like the window the user works in: Alt only arms the menu bar then.
     cx.update(|window, _| window.activate_window());

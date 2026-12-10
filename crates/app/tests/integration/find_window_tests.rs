@@ -14,6 +14,7 @@ use birchpad::app_state::AppState;
 use birchpad::find::window::placement;
 use birchpad::find::*;
 use birchpad::workspace::Workspace;
+use birchpad_commands::Invocation;
 
 const TEXT: &str = "cat Cat category\ncat";
 
@@ -76,6 +77,7 @@ fn open_find(
     cx.simulate_input(TEXT);
     cx.simulate_keystrokes(document_start());
     cx.simulate_keystrokes(&secondary("f"));
+    cx.run_until_parked();
     let handle = find_window(workspace, cx).expect("the panel's window is open");
     (handle, VisualTestContext::from_window(handle, cx))
 }
@@ -149,6 +151,7 @@ fn the_panel_opens_in_a_window_of_its_own_and_searches_from_there(cx: &mut TestA
 
     // Ctrl+F again does not open another window.
     cx.simulate_keystrokes(&secondary("f"));
+    cx.run_until_parked();
     assert_eq!(cx.windows().len(), 2);
     assert_eq!(find_window(&workspace, cx), Some(handle));
 
@@ -162,6 +165,7 @@ fn the_panel_opens_in_a_window_of_its_own_and_searches_from_there(cx: &mut TestA
 
     // Opened again: what it held is there.
     cx.simulate_keystrokes(&secondary("f"));
+    cx.run_until_parked();
     assert_eq!(cx.windows().len(), 2);
     assert_eq!(bar(&workspace, |bar, cx| bar.query(cx).pattern, cx), "cat");
 }
@@ -289,8 +293,61 @@ fn the_close_button_of_the_window_closes_the_panel(cx: &mut TestAppContext) {
     assert_eq!(selection(&workspace, cx), (0, 3));
     // Ctrl+F opens a new window.
     cx.simulate_keystrokes(&secondary("f"));
+    cx.run_until_parked();
     assert!(find_window(&workspace, cx).is_some());
     assert_eq!(cx.windows().len(), 2);
+}
+
+#[gpui_kit::test]
+fn the_latest_command_selects_the_tab_while_find_is_opening(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    let _settings = floating(cx);
+    workspace.update_in(cx, |workspace, window, cx| {
+        for command in ["search.find", "search.replace"] {
+            workspace
+                .dispatch(&Invocation::new(command), window, cx)
+                .unwrap();
+        }
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 2, "only one floating panel opens");
+    assert!(find_window(&workspace, cx).is_some());
+    assert_eq!(bar(&workspace, |bar, _| bar.tab, cx), FindTab::Replace);
+}
+
+#[gpui_kit::test]
+fn closing_find_while_opening_does_not_leave_an_extra_window(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    let _settings = floating(cx);
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace
+            .dispatch(&Invocation::new("search.find"), window, cx)
+            .unwrap();
+        workspace
+            .dispatch(&Invocation::new("search.close"), window, cx)
+            .unwrap();
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 1);
+    assert!(find_window(&workspace, cx).is_none());
+    assert!(!bar(&workspace, |bar, _| bar.visible, cx));
+}
+
+#[gpui_kit::test]
+fn the_folder_command_supplies_the_path_to_the_new_floating_panel(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    let _settings = floating(cx);
+    let folder = tempfile::tempdir().unwrap();
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace.find_in_folder(folder.path(), window, cx);
+    });
+    cx.run_until_parked();
+    assert!(find_window(&workspace, cx).is_some());
+    assert_eq!(bar(&workspace, |bar, _| bar.tab, cx), FindTab::FindInFiles);
+    assert_eq!(
+        bar(&workspace, |bar, cx| bar.directory(cx), cx),
+        folder.path().display().to_string()
+    );
 }
 
 #[gpui_kit::test]

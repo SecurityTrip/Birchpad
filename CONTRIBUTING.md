@@ -13,6 +13,8 @@ Thanks for your interest in Birchpad!
 
 ## Development
 
+Use Rust 1.100, pinned in `rust-toolchain.toml`. Rustup selects it in this checkout.
+
 ```bash
 cargo fmt --all
 cargo clippy --workspace --all-targets

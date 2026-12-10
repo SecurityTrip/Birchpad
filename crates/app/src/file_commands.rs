@@ -213,17 +213,18 @@ fn open_in_browser(browser: &str, path: &Path) -> Result<()> {
 
 /// Moves the file or folder `path` to the system's recycle bin (in tests, deletes it).
 pub fn trash(path: &Path) -> Result<()> {
-    #[cfg(feature = "test-support")]
-    {
+    // Keep the production path type-checked with test-support; only that configuration
+    // deletes temporary fixtures rather than asking the system recycle bin.
+    if cfg!(feature = "test-support") {
         if path.is_dir() {
             std::fs::remove_dir_all(path)?;
         } else {
             std::fs::remove_file(path)?;
         }
         Ok(())
+    } else {
+        trash::delete(path).map_err(|error| anyhow!("{error}"))
     }
-    #[cfg(not(feature = "test-support"))]
-    trash::delete(path).map_err(|error| anyhow!("{error}"))
 }
 
 /// Why a name cannot be a document's new name, if it cannot.

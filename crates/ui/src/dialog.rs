@@ -1,6 +1,6 @@
 //! Shared chrome for Birchpad-owned dialogs; operating-system dialogs keep their own chrome.
 
-use gpui_kit::component::dialog::Dialog;
+use gpui_kit::component::dialog::{Dialog, DialogId};
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
 use gpui_kit::{App, Window, prelude::*, px};
 
@@ -11,7 +11,7 @@ pub fn open_dialog(
     window: &mut Window,
     cx: &mut App,
     build: impl Fn(Dialog, &mut Window, &mut App) -> Dialog + 'static,
-) {
+) -> DialogId {
     window.open_dialog(cx, move |dialog, window, cx| {
         let dialog = build(dialog, window, cx);
         if !cx
@@ -28,5 +28,5 @@ pub fn open_dialog(
             .pt(px(12.))
             .pb(px(10.))
             .gap(px(8.))
-    });
+    })
 }

@@ -26,6 +26,14 @@ version's release notes from its section here.
 
 - The notification center follows the Workbench layout, with grouped controls and cards.
 
+### Changed
+
+- Updated GPUI Kit to 0.13 and the build toolchain to Rust 1.100. The main and Find
+  windows now use GPUI's asynchronous window creation.
+- Printing from the preview closes that preview without dismissing another dialog.
+- The HTTP transport for updates and notifications uses AWS-LC with Rustls and continues to
+  verify certificates against the platform trust store.
+
 ### Fixed
 
 - Replace keeps the text around regex matches available to lookaround assertions.
@@ -35,11 +43,6 @@ version's release notes from its section here.
 
 - The Workbench character table opens with enough space for all columns without making the
   navigation dock wider.
-
-### Changed
-
-- The HTTP transport for updates and notifications uses AWS-LC with Rustls and continues to
-  verify certificates against the platform trust store.
 
 ### Performance
 

@@ -13,6 +13,8 @@
 
 ## Разработка
 
+Версия Rust 1.100 закреплена в `rust-toolchain.toml`. Rustup выбирает её в этом репозитории.
+
 ```bash
 cargo fmt --all
 cargo clippy --workspace --all-targets

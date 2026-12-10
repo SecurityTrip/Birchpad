@@ -849,7 +849,7 @@ mod tests {
         fs::write(&c, "<a>102</a>\n").unwrap();
         fs::write(&a, "<a>100</a>\n").unwrap();
         fs::write(&b, "<a>101</a>\n").unwrap();
-        let (window, workspace) = test.update(|cx| {
+        let opening = test.update(|cx| {
             gpui_kit::init(cx);
             cx.set_reduce_motion(true);
             cx.set_global(AppState::new(
@@ -860,8 +860,8 @@ mod tests {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
                 cx.new(|cx| Workspace::new(window, cx))
             })
-            .unwrap()
         });
+        let (window, workspace) = test.foreground_executor().block_test(opening).unwrap();
         let visual = VisualTestContext::from_window(window, test).into_mut();
         visual.update(|window, cx| {
             window.activate_window();

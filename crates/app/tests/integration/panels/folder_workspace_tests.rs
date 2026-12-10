@@ -378,7 +378,7 @@ fn the_visible_expanded_tree_survives_a_restart(cx: &mut TestAppContext) {
     // A folder deleted while the application was not running must not be resurrected.
     fs::remove_dir_all(dir.path().join("gone")).unwrap();
 
-    let (window, workspace) = cx.update(|cx| {
+    let opening = cx.update(|cx| {
         cx.set_global(AppState::new(
             birchpad_config::resolve(birchpad_config::Sources::default()),
             paths,
@@ -390,8 +390,8 @@ fn the_visible_expanded_tree_survives_a_restart(cx: &mut TestAppContext) {
                 workspace
             })
         })
-        .unwrap()
     });
+    let (window, workspace) = cx.foreground_executor().block_test(opening).unwrap();
     let restarted = VisualTestContext::from_window(window, cx).into_mut();
     restarted.run_until_parked();
 
