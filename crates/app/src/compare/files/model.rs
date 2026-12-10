@@ -517,7 +517,8 @@ mod tests {
             ]
         );
         assert_eq!(diff.changes, [1]);
-        assert_eq!(diff.rows[1].marks[1], [0..3]);
+        assert_eq!(diff.rows[1].marks[1].len(), 1);
+        assert_eq!(diff.rows[1].marks[1][0], 0..3);
         assert_eq!(diff.line(0, 0), "a");
     }
     #[test]
