@@ -131,6 +131,50 @@ fn the_panel_opens_in_a_window_of_its_own_and_searches_from_there(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+fn the_floating_panel_keeps_fields_and_actions_visible_when_narrow(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    let _settings = floating(cx);
+    let (_, mut find) = open_find(&workspace, cx);
+    let action = find.debug_bounds("find-next").unwrap();
+    let query = find.debug_bounds("find-input").unwrap();
+    assert!(
+        action.left() > query.right(),
+        "wide actions sit beside the field"
+    );
+
+    let narrow = size(px(448.), px(500.));
+    find.simulate_resize(narrow);
+    find.run_until_parked();
+    let query = find.debug_bounds("find-input").unwrap();
+    let action = find.debug_bounds("find-next").unwrap();
+    assert!(
+        query.right() <= narrow.width,
+        "query fits the resized window"
+    );
+    assert!(
+        action.top() > query.bottom(),
+        "narrow actions sit below the fields"
+    );
+    for id in [
+        "wrap-around",
+        "find-next",
+        "count",
+        "find-all-in-all",
+        "close-find",
+    ] {
+        let bounds = find.debug_bounds(id).unwrap();
+        assert!(
+            bounds.right() <= narrow.width && bounds.bottom() <= narrow.height,
+            "{id} fits the resized window: {bounds:?}"
+        );
+    }
+
+    find.simulate_input("cat");
+    click_on("find-next", MouseButton::Left, &mut find);
+    assert_eq!(selection(&workspace, cx), (0, 3));
+}
+
+#[gpui_kit::test]
 fn the_button_docks_the_panel_and_floats_it_again(cx: &mut TestAppContext) {
     let (workspace, cx) = open_workspace(cx);
     let settings = floating(cx);

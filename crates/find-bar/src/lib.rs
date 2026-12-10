@@ -448,9 +448,12 @@ impl FindBar {
 }
 
 impl Render for FindBar {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let monospaced = AppState::global(cx).settings.searching.monospaced;
         let floats = Self::floats(cx);
+        // Keep the side column at the normal width, but put the actions under the
+        // fields when narrowing the floating window.
+        let compact = floats && window.viewport_size().width < px(780.);
         let options = self.options;
         let tab = self.tab;
         let regex = options.mode == SearchMode::Regex;
@@ -468,6 +471,8 @@ impl Render for FindBar {
         let tabs = TabBar::new("find-tabs")
             .underline()
             .small()
+            .flex_shrink_0()
+            .menu(compact)
             .selected_index(FindTab::ALL.iter().position(|t| *t == tab).unwrap_or(0))
             .on_click(cx.listener(|this, index: &usize, _, cx| {
                 this.tab = FindTab::ALL[*index];
@@ -606,35 +611,30 @@ impl Render for FindBar {
         };
         // As wide as the longest label of the languages the interface has.
         let label = |text: String| div().w(px(110.)).flex_none().child(text);
-        let find_row = div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_2()
-            .child(label(t!("find.find-what-label")))
-            .child(
-                Input::new(&self.find_input)
-                    .id("find-input")
-                    .w(px(360.))
-                    .small()
-                    .when(monospaced, |input| {
-                        input.font_family(birchpad_widgets::MONOSPACE)
-                    }),
-            )
-            .children(inline_actions);
         let row = || div().flex().flex_row().items_center().gap_2();
-        let replace_row = matches!(tab, FindTab::Replace | FindTab::FindInFiles).then(|| {
-            row()
-                .child(label(t!("find.replace-with-label")))
+        let field = |id: &'static str, input: &Entity<InputState>, monospace| {
+            div()
+                .debug_selector(move || id.to_owned())
+                .when(floats, |field| field.flex_1().min_w_0())
+                .when(!floats, |field| field.w(px(360.)).flex_shrink_0())
                 .child(
-                    Input::new(&self.replace_input)
-                        .id("replace-input")
-                        .w(px(360.))
+                    Input::new(input)
+                        .id(id)
+                        .w_full()
                         .small()
-                        .when(monospaced, |input| {
+                        .when(monospaced && monospace, |input| {
                             input.font_family(birchpad_widgets::MONOSPACE)
                         }),
                 )
+        };
+        let find_row = row()
+            .child(label(t!("find.find-what-label")))
+            .child(field("find-input", &self.find_input, true))
+            .children(inline_actions);
+        let replace_row = matches!(tab, FindTab::Replace | FindTab::FindInFiles).then(|| {
+            row()
+                .child(label(t!("find.replace-with-label")))
+                .child(field("replace-input", &self.replace_input, true))
                 .children(inline_replace)
         });
         let files_rows = (tab == FindTab::FindInFiles).then(|| {
@@ -642,21 +642,11 @@ impl Render for FindBar {
             [
                 row()
                     .child(label(t!("find.filters-label")))
-                    .child(
-                        Input::new(&self.filters_input)
-                            .id("filters-input")
-                            .w(px(360.))
-                            .small(),
-                    )
+                    .child(field("filters-input", &self.filters_input, false))
                     .into_any_element(),
                 row()
                     .child(label(t!("find.directory-label")))
-                    .child(
-                        Input::new(&self.directory_input)
-                            .id("directory-input")
-                            .w(px(360.))
-                            .small(),
-                    )
+                    .child(field("directory-input", &self.directory_input, false))
                     .child(button("browse-folder", "...".to_owned(), || {
                         FindBarEvent::BrowseFolder
                     }))
@@ -842,25 +832,49 @@ impl Render for FindBar {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .w(px(480.))
+                .min_w_0()
+                .when(compact, |fields| fields.w_full())
+                .when(!compact, |fields| fields.flex_1())
                 .child(find_row)
                 .children(replace_row)
                 .children(files_rows.into_iter().flatten())
                 .child(options_row)
                 .child(mode_row);
-            // The buttons in a column at the right, as in Notepad++'s Find dialog.
             let buttons = div()
                 .flex()
-                .flex_col()
                 .gap_1()
-                .w(px(290.))
-                .children(column.into_iter().map(|button| button.w_full()));
+                .when(compact, |buttons| buttons.w_full().flex_row().flex_wrap())
+                .when(!compact, |buttons| {
+                    buttons.w(px(290.)).flex_none().flex_col()
+                })
+                .children(column.into_iter().map(|button| {
+                    button
+                        .when(compact, |button| button.max_w_full())
+                        .when(!compact, |button| button.w_full())
+                }));
             return self
                 .frame(cx)
                 .size_full()
                 .child(tabs)
-                .child(div().flex().flex_row().gap_3().child(fields).child(buttons))
-                .children(status)
+                .child(
+                    div()
+                        .id("floating-find-body")
+                        .flex_1()
+                        .min_h_0()
+                        .min_w_0()
+                        .overflow_y_scroll()
+                        .child(
+                            div()
+                                .w_full()
+                                .flex()
+                                .gap_3()
+                                .when(compact, |body| body.flex_col())
+                                .when(!compact, |body| body.flex_row())
+                                .child(fields)
+                                .child(buttons),
+                        )
+                        .children(status),
+                )
                 .into_any_element();
         }
         self.frame(cx)
