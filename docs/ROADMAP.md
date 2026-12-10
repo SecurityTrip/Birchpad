@@ -1250,8 +1250,15 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
 - [x] Local inbox with unread count, archive and a separate receiving setting.
 - [x] Signed feed with version, platform and channel targeting, offline publishing tools
       and automated contract tests ([ADR 0081](adr/0081-independent-announcements.md)).
-- [ ] Before publishing the release draft, verify the production feed signature and ETag.
+- [x] Before publishing the release draft, verify the production feed signature and ETag.
 - [x] Release 0.9.3: prepare the stable build and release draft.
+
+### Release 0.9.4: everyday file tools
+
+- [ ] Start a side-by-side file comparison from Folder as Workspace, using the existing Compare view.
+- [ ] Convert JSON to YAML or YAML to JSON locally, with the result in a new tab.
+- [ ] Make CSV Viewer easier to read and navigate while keeping the source read-only in the viewer.
+- [ ] Release 0.9.4: finalize the changelog and verify the draft artifacts.
 
 ### Release 1.0.0
 
