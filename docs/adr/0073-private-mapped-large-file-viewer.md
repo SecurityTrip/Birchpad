@@ -40,4 +40,6 @@ The narrow unsafe call requires a reviewer who agrees with this invariant.
 
 Tests cover truncation and replacement of the original path after open, UTF-8 at a page
 edge, literal matches spanning windows, cancellation, an invalid file type, and searching
-past 2 GiB in a sparse file. No public API exposes a mapping slice or writable handle.
+past 2 GiB in a sparse file. No public API exposes a mapping slice or writable handle. In 0.9.5,
+Windows mappings start with read-only protection and skip probing for writable and
+executable rights, since a preview or search never promotes them.

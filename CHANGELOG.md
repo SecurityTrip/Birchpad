@@ -43,6 +43,9 @@ version's release notes from its section here.
 
 ### Performance
 
+- The large-file viewer on Windows skips mapping permission probes when paging and
+  searching its private read-only snapshot.
+
 - Folder as Workspace skips rebuilding unchanged listings and reconciles changed folders
   without repeatedly scanning their previous entries.
 

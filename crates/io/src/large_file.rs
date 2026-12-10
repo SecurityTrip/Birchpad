@@ -168,12 +168,14 @@ impl LargeFile {
         // our private handles (e.g. debugger or administrator) are outside this isolation
         // boundary. The original source path is never mapped. Windows keeps the file
         // handle alive through unmapping: maps are local to page/find and dropped first.
-        unsafe {
-            MmapOptions::new()
-                .offset(range.start)
-                .len((range.end - range.start) as usize)
-                .map(&self.snapshot)
-        }
+        let mut options = MmapOptions::new();
+        // These views never become writable or executable. On Windows this requests
+        // read-only protection directly instead of probing the handle for either right.
+        options
+            .offset(range.start)
+            .len((range.end - range.start) as usize)
+            .no_probe_handle();
+        unsafe { options.map(&self.snapshot) }
     }
 }
 

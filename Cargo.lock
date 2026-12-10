@@ -870,7 +870,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-io"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "birchpad-core",
  "birchpad-i18n",
