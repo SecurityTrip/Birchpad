@@ -421,3 +421,67 @@ fn the_folder_follows_the_current_document_and_is_remembered(cx: &mut TestAppCon
         }
     );
 }
+
+#[gpui_kit::test]
+fn typing_a_directory_overrides_following_a_saved_document(cx: &mut TestAppContext) {
+    let source = tempfile::tempdir().unwrap();
+    let chosen = tempfile::tempdir().unwrap();
+    let active = source.path().join("active.txt");
+    let result = chosen.path().join("result.txt");
+    fs::write(&active, "needle in the active file").unwrap();
+    fs::write(&result, "needle in the selected folder").unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    open(&workspace, &active, cx);
+
+    cx.update(|_, cx| {
+        cx.global_mut::<AppState>()
+            .settings
+            .searching
+            .folder_from_document = true;
+    });
+    cx.simulate_keystrokes(&secondary("shift-f"));
+    cx.simulate_input("needle");
+    let path = |cx: &mut VisualTestContext| {
+        workspace.read_with(cx, |workspace, cx| {
+            workspace.find_bar.read(cx).directory(cx)
+        })
+    };
+    assert_eq!(path(cx), shown(source.path()));
+    crate::workspace::click_on("follow-current", gpui_kit::MouseButton::Left, cx);
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace.find_bar.update(cx, |bar, cx| {
+            bar.focus_directory_for_tests(window, cx);
+        });
+    });
+    cx.simulate_input(&shown(chosen.path()));
+    assert_eq!(path(cx), shown(chosen.path()));
+
+    // Searching from the directory field and reopening the tab both keep the override.
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(
+        rows(&workspace, cx)
+            .iter()
+            .any(|row| row.contains(&shown(&result)))
+    );
+    assert!(
+        !rows(&workspace, cx)
+            .iter()
+            .any(|row| row.contains(&shown(&active)))
+    );
+    assert_eq!(path(cx), shown(chosen.path()));
+    cx.simulate_keystrokes("escape");
+    cx.simulate_keystrokes(&secondary("shift-f"));
+    assert_eq!(path(cx), shown(chosen.path()));
+    let remembered = cx.update(|_, cx| AppState::global(cx).state.find_in_files.clone());
+    assert_eq!(remembered.directory.as_deref(), Some(chosen.path()));
+    assert!(!remembered.follow_current_document);
+
+    // Re-enabling the checkbox explicitly switches back to the active file's folder.
+    crate::workspace::click_on("follow-current", gpui_kit::MouseButton::Left, cx);
+    assert_eq!(
+        find_all(&workspace, cx).as_deref(),
+        Some("Find in Files: 1 hit in 1 file of 1 searched")
+    );
+    assert_eq!(path(cx), shown(source.path()));
+}

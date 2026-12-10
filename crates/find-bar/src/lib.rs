@@ -67,6 +67,7 @@ pub struct FindBarContents {
     pub replace: String,
     pub filters: String,
     pub directory: String,
+    directory_chosen: bool,
     pub options: FindOptions,
     pub folder: FolderSearch,
     pub project_panels: [bool; 3],
@@ -81,6 +82,7 @@ pub struct FindBar {
     pub replace_input: Entity<InputState>,
     filters_input: Entity<InputState>,
     directory_input: Entity<InputState>,
+    directory_chosen: bool,
     pub options: FindOptions,
     pub folder: FolderSearch,
     /// Find in Projects: the project panels whose files are searched.
@@ -153,18 +155,21 @@ impl FindBar {
                 }
             },
         );
-        let mut subscriptions = vec![find_events, replace_events];
-        for input in [&filters_input, &directory_input] {
-            subscriptions.push(cx.subscribe_in(
-                input,
-                window,
-                |_, _, event: &InputEvent, _, cx| {
-                    if let InputEvent::PressEnter { .. } = event {
-                        cx.emit(FindBarEvent::FindInFiles);
-                    }
-                },
-            ));
-        }
+        let filters_events =
+            cx.subscribe_in(&filters_input, window, |_, _, event: &InputEvent, _, cx| {
+                if let InputEvent::PressEnter { .. } = event {
+                    cx.emit(FindBarEvent::FindInFiles);
+                }
+            });
+        let directory_events = cx.subscribe_in(
+            &directory_input,
+            window,
+            |this, _, event: &InputEvent, _, cx| match event {
+                InputEvent::Change => this.choose_directory(cx),
+                InputEvent::PressEnter { .. } => cx.emit(FindBarEvent::FindInFiles),
+                _ => {}
+            },
+        );
         Self {
             visible: false,
             tab: FindTab::Find,
@@ -172,6 +177,7 @@ impl FindBar {
             replace_input,
             filters_input,
             directory_input,
+            directory_chosen: remembered.directory.is_some() && !remembered.follow_current_document,
             options: FindOptions::default(),
             folder: FolderSearch {
                 subfolders: remembered.subfolders,
@@ -182,7 +188,12 @@ impl FindBar {
             files_running: None,
             status: None,
             focus_handle: cx.focus_handle(),
-            _subscriptions: subscriptions,
+            _subscriptions: vec![
+                find_events,
+                replace_events,
+                filters_events,
+                directory_events,
+            ],
         }
     }
 
@@ -196,10 +207,36 @@ impl FindBar {
         self.directory_input.read(cx).value().to_string()
     }
 
-    pub fn set_directory(&mut self, directory: &Path, window: &mut Window, cx: &mut App) {
+    /// Whether the directory was chosen rather than suggested by the current document.
+    pub fn directory_chosen(&self) -> bool {
+        self.directory_chosen
+    }
+
+    fn choose_directory(&mut self, cx: &mut Context<Self>) {
+        self.directory_chosen = true;
+        self.folder.follow_current_document = false;
+        cx.notify();
+    }
+
+    /// Choose a directory via the folder picker or the workspace context menu.
+    pub fn set_directory(&mut self, directory: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        self.choose_directory(cx);
+        self.set_document_directory(directory, window, cx);
+    }
+
+    /// Suggest a directory without treating it as a manual choice.
+    pub fn set_document_directory(&mut self, directory: &Path, window: &mut Window, cx: &mut App) {
         let directory = directory.display().to_string();
         self.directory_input
             .update(cx, |input, cx| input.set_value(directory, window, cx));
+    }
+
+    #[cfg(feature = "test-support")]
+    pub fn focus_directory_for_tests(&self, window: &mut Window, cx: &mut App) {
+        self.directory_input.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
     }
 
     #[cfg(any(feature = "test-support", feature = "e2e"))]
@@ -235,6 +272,7 @@ impl FindBar {
             replace: self.replacement(cx),
             filters: self.filters(cx),
             directory: self.directory(cx),
+            directory_chosen: self.directory_chosen,
             options: self.options,
             folder: self.folder,
             project_panels: self.project_panels,
@@ -263,6 +301,7 @@ impl FindBar {
         bar.tab = contents.tab;
         bar.options = contents.options;
         bar.folder = contents.folder;
+        bar.directory_chosen = contents.directory_chosen;
         bar.project_panels = contents.project_panels;
         bar.files_running = contents.files_running;
         bar.status = contents.status;
