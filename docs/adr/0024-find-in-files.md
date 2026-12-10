@@ -45,7 +45,9 @@ folder whose name matches a filter, and lists the matches in the Search results 
   result past the end of a file that changed since goes to its end.
 - **Remembered:** the filters, the folder and the options are kept in `state.toml` between
   runs. Follow current doc. takes the folder of the active document whenever the tab opens, and
-  an empty Directory field is filled in that way too.
+  an empty Directory field is filled in that way too. Since 0.9.4, typing or picking a
+  directory turns off following and keeps that folder; re-enabling Follow current doc.
+  restores the automatic directory.
 
 ## Consequences
 

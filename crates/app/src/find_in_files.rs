@@ -223,13 +223,14 @@ impl Workspace {
         self.find_bar.read(cx).files_running.is_some()
     }
 
-    /// Follow current doc.: the Directory field becomes the folder of the active document. An
-    /// empty field is filled in that way too.
+    /// Suggest the active document's folder for an empty field or an enabled preference.
+    /// Only the explicit Follow current doc. checkbox can replace a manually chosen folder.
     pub fn follow_current_document(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let bar = self.find_bar.read(cx);
-        let always = AppState::global(cx).settings.searching.folder_from_document;
+        let suggest =
+            AppState::global(cx).settings.searching.folder_from_document && !bar.directory_chosen();
         if bar.tab != FindTab::FindInFiles
-            || !(always
+            || !(suggest
                 || bar.folder.follow_current_document
                 || bar.directory(cx).trim().is_empty())
         {
@@ -240,8 +241,9 @@ impl Workspace {
             buffer.path().and_then(Path::parent).map(Path::to_owned)
         });
         if let Some(folder) = folder {
-            self.find_bar
-                .update(cx, |bar, cx| bar.set_directory(&folder, window, cx));
+            self.find_bar.update(cx, |bar, cx| {
+                bar.set_document_directory(&folder, window, cx)
+            });
         }
     }
 
@@ -254,7 +256,6 @@ impl Workspace {
         )
         .ok();
         self.find_bar.update(cx, |bar, cx| {
-            bar.folder.follow_current_document = false;
             bar.set_directory(folder, window, cx);
         });
     }

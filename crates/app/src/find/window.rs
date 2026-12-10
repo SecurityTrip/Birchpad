@@ -140,6 +140,7 @@ impl Workspace {
                 ..TitlebarOptions::default()
             }),
             kind: WindowKind::Floating,
+            window_min_size: Some(size(px(360.), px(230.))),
             is_minimizable: false,
             app_id: Some(crate::APP_ID.to_owned()),
             ..WindowOptions::default()

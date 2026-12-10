@@ -26,6 +26,7 @@ pub mod close_to_tray;
 pub mod commands;
 pub mod compare;
 pub mod context_menu;
+mod csv_large;
 pub mod date_time;
 pub mod default_app;
 pub mod disk;

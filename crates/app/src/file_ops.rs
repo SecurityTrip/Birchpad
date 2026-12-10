@@ -629,11 +629,18 @@ async fn ask_to_save(
     }
 }
 
-/// "new 1.txt" for untitled buffers, the file name otherwise.
+/// For untitled buffers, suggest the data format extension (or .txt).
 fn suggested_name(buffer: &Buffer) -> String {
     match buffer.path().and_then(Path::file_name) {
         Some(name) => name.to_string_lossy().into_owned(),
-        None => format!("{}.txt", buffer.display_name()),
+        None => {
+            let extension = match buffer.language().map(|language| language.id) {
+                Some("yaml") => "yaml",
+                Some("json") => "json",
+                _ => "txt",
+            };
+            format!("{}.{extension}", buffer.display_name())
+        }
     }
 }
 

@@ -6,6 +6,8 @@
 use anyhow::{Result, anyhow, bail};
 use birchpad_core::hash::{HashKind, hash_hex};
 use birchpad_core::ops::{Conversion, encode_selections};
+use birchpad_core::{Document, Format, LineEnding, Rope, Selection, Transaction, UndoGrouping};
+use birchpad_tools::convert_formats::{self, ConversionError, Direction};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::{Disableable as _, WindowExt as _};
@@ -14,6 +16,7 @@ use gpui_kit::{
 };
 use serde::Deserialize;
 
+use crate::buffer::Buffer;
 use crate::commands::{CommandRegistry, Register as _};
 use crate::editor::EditorView;
 use crate::theme::{paint, ui};
@@ -100,6 +103,15 @@ pub fn register_commands(registry: &mut CommandRegistry) {
     registry.editor("edit.convert", |this, args: ConvertArgs, _, cx| {
         convert(this, args.to.into(), cx)
     });
+
+    for (id, direction, language) in [
+        ("tools.json-to-yaml", Direction::JsonToYaml, "yaml"),
+        ("tools.yaml-to-json", Direction::YamlToJson, "json"),
+    ] {
+        registry.workspace(id, move |this, (), window, cx| {
+            this.convert_document(direction, language, window, cx)
+        });
+    }
     registry.workspace("tools.hash-text", |_, args: HashArgs, window, cx| {
         open_hash_text(args.hash.into(), window, cx);
         Ok(())
@@ -246,6 +258,56 @@ impl Render for HashesDialog {
 }
 
 impl Workspace {
+    /// Converts the current document's snapshot, never writes it back, and opens an editable
+    /// untitled UTF-8 result. Parse and generate off the UI thread.
+    fn convert_document(
+        &mut self,
+        direction: Direction,
+        language: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        let view = self
+            .active_view(cx)
+            .ok_or_else(|| anyhow!("{}", t!("convert-formats.no-document")))?;
+        let text = view.read(cx).buffer.read(cx).doc().text();
+        if text.len() > convert_formats::MAX_INPUT_BYTES {
+            return Err(ConversionError::InputLimit.into());
+        }
+        let text = text.clone();
+        let conversion =
+            cx.background_spawn(
+                async move { convert_formats::convert(&text.to_string(), direction) },
+            );
+        cx.spawn_in(window, async move |this, cx| {
+            let result = conversion.await;
+            this.update_in(cx, |this, window, cx| match result {
+                Ok(text) => {
+                    let mut doc = Document::with_format(
+                        Rope::new(),
+                        Format::new().with_line_ending(LineEnding::Lf),
+                    );
+                    let selection = Selection::point(0);
+                    let edit = Transaction::replace_selections(doc.text(), &selection, &text)
+                        .expect("an insertion into an empty document");
+                    // Treat the generated text as an unsaved edit, including on clean exit.
+                    doc.apply(&edit, &selection, UndoGrouping::NewStep);
+                    let number = this.next_untitled_number(cx);
+                    let buffer = cx.new(|cx| {
+                        let mut buffer = Buffer::untitled_with(number, doc);
+                        buffer.set_language(birchpad_syntax::by_id(language), cx);
+                        buffer
+                    });
+                    this.add_buffer(buffer, window, cx);
+                }
+                Err(error) => report_error(&error.into(), window, cx),
+            })
+            .ok();
+        })
+        .detach();
+        Ok(())
+    }
+
     /// Asks for files, and shows their hashes.
     fn hash_files(&mut self, kind: HashKind, window: &mut Window, cx: &mut Context<Self>) {
         let start = self.default_directory(cx);

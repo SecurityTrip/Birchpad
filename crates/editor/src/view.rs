@@ -155,6 +155,7 @@ pub struct EditorView {
     /// Lines targeted by the current right-click: a whole selection or just the clicked row.
     pub git_context_lines: Option<(ByteRange<usize>, bool)>,
     pub(crate) highlight_cache: Option<layout::HighlightCache>,
+    pub(crate) csv_columns: Option<layout::csv_columns::Cache>,
     /// Occurrences of the selected word around the visible text.
     pub smart_highlight: Option<smart_highlight::SmartHighlight>,
     /// Headers of this view's collapsed folds.
@@ -210,6 +211,7 @@ impl EditorView {
             BufferEvent::Reloaded {
                 previous: Some(previous),
             } => {
+                this.csv_columns = None;
                 this.follow_reload(previous, cx);
             }
             BufferEvent::FollowEnd => {
@@ -224,6 +226,7 @@ impl EditorView {
                 this.fold_cache = None;
                 // A new document starts its revisions over.
                 this.smart_highlight = None;
+                this.csv_columns = None;
                 this.sync_hidden(cx);
                 this.selection = Selection::point(0);
                 this.begin_select = None;
@@ -295,6 +298,7 @@ impl EditorView {
             layout: None,
             git_context_lines: None,
             highlight_cache: None,
+            csv_columns: None,
             smart_highlight: None,
             collapsed: LineMarkers::new(),
             user_hidden: LineMarkers::new(),
