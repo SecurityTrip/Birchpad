@@ -1266,6 +1266,8 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
       formatted JSON and export long cell values in bounded chunks ([ADR 0085](adr/0085-streamed-csv-viewer.md)).
 - [x] Verify responsiveness and cancellation on large comparisons and CSV exports, including
       long individual lines and cells.
+- [x] Keep search controls usable when resizing the detached Find window, and preserve an
+      explicitly chosen folder in Find in Files.
 - [ ] Release 0.9.4: finalize the changelog and verify the draft artifacts.
 
 ### Release 1.0.0

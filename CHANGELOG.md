@@ -28,6 +28,9 @@ version's release notes from its section here.
 
 ### Fixed
 
+- Resizing the detached Find window no longer clips search controls horizontally.
+- Find in Files keeps the folder you entered or picked instead of switching to the active
+  document’s folder.
 - Updated the regex engine to 1.13.2 for upstream fixes to match offsets and search stability.
 
 ## [0.9.3] - 2026-12-09
