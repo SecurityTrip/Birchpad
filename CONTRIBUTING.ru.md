@@ -13,6 +13,8 @@
 
 ## Разработка
 
+Версия Rust 1.100 закреплена в `rust-toolchain.toml`. Rustup выбирает её в этом репозитории.
+
 ```bash
 cargo fmt --all
 cargo clippy --workspace --all-targets
@@ -45,6 +47,11 @@ pull request ждать проверки, которая никогда не п�
 Clippy работает в собственном задании рядом с тестами, а сборки в CI хранят из отладочной
 информации только номера строк (`CARGO_PROFILE_DEV_DEBUG=line-tables-only`), чтобы тестовые
 файлы быстрее компоновались и кешировались.
+
+Транспорт обновлений использует Rustls с AWS-LC без FIPS. Для сборки под Windows
+ARM64/MSVC установите инструменты Visual C++ для ARM64 и ClangCL. Под Windows x64 при
+отсутствии NASM библиотека может использовать готовые объектные файлы из пакета. См.
+[требования AWS-LC для Windows](https://aws.github.io/aws-lc-rs/requirements/windows).
 
 ### Основные правила для кода
 

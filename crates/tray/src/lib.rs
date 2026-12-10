@@ -6,6 +6,11 @@
 
 use anyhow::Result;
 use raw_window_handle::HasWindowHandle;
+// The test tray uses thread-local state instead of the native APIs.
+#[cfg(all(target_os = "macos", feature = "test-support"))]
+use objc2_app_kit as _;
+#[cfg(all(windows, feature = "test-support"))]
+use windows_sys as _;
 
 /// Whether this platform has a tray Birchpad can go to.
 pub const SUPPORTED: bool = cfg!(any(windows, target_os = "macos"));

@@ -35,7 +35,7 @@ fn set_up(cx: &mut TestAppContext, data: &Path, configure: impl FnOnce(&mut Sett
 
 /// A window as a launch opens it: with the last session, or "new 1".
 fn launch(cx: &mut TestAppContext) -> (Entity<Workspace>, &'static mut VisualTestContext) {
-    let (window, workspace) = cx.update(|cx| {
+    let opening = cx.update(|cx| {
         let options = gpui_kit::WindowOptions {
             window_bounds: Some(gpui_kit::WindowBounds::Windowed(
                 gpui_kit::Bounds::maximized(None, cx),
@@ -49,8 +49,11 @@ fn launch(cx: &mut TestAppContext) -> (Entity<Workspace>, &'static mut VisualTes
                 workspace
             })
         })
-        .expect("open test window")
     });
+    let (window, workspace) = cx
+        .foreground_executor()
+        .block_test(opening)
+        .expect("open test window");
     let cx = VisualTestContext::from_window(window, cx).into_mut();
     cx.update(|window, _| window.activate_window());
     cx.run_until_parked();

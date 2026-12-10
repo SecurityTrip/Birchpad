@@ -1,11 +1,12 @@
 //! Folder as Workspace, as Notepad++'s: folders shown as trees, from which files open.
 //!
 //! Folders come from File > Open Folder as Workspace..., from folders dropped on the window or
-//! named on the command line, and are remembered with their expanded branches in `state.toml`.
-//! A folder's contents are read when it is first unfolded, folders before files, each in name
-//! order without regard to case, and read again every two seconds while it is unfolded, so
-//! changes on disk show in the tree. A double-click or Enter opens a file; a click on a folder
-//! folds or unfolds it. The right-click menu copies paths and names, searches with Find in Files,
+//! named on the command line, and are remembered with their expanded branches in `state.toml`. A folder's contents are read
+//! when it is first unfolded, folders before files, each in name order without regard to
+//! case, and read again every two seconds while it is unfolded, so files that appear, go or
+//! are renamed show. A double-click or Enter opens a file; a click on a folder folds or unfolds
+//! it. Git working trees show changed files and folder summaries from a background status poll.
+//! The right-click menu copies paths and names, searches the folder with Find in Files,
 //! shows it in the system's file manager, opens a terminal there, or removes a top folder from
 //! the workspace.
 //!
@@ -18,13 +19,14 @@
 //! unless they have unsaved changes. Top folders are renamed but not moved, duplicated or
 //! deleted from here.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Result, bail};
+use birchpad_git::status::{FileStatus, RepositoryStatus};
 use gpui_kit::component::Sizable;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
@@ -136,30 +138,57 @@ impl Node {
         }
     }
 
-    /// Takes a new listing, keeping what is known of the folders that are still there.
-    pub fn set_listing(&mut self, listing: io::Result<Vec<Entry>>) {
+    /// Reconciles a listing without losing the children of unchanged directories.
+    /// Returns whether the displayed contents or error changed.
+    pub fn set_listing(&mut self, listing: io::Result<Vec<Entry>>) -> bool {
         match listing {
             Ok(entries) => {
-                let mut old: Vec<Node> = self.children.take().unwrap_or_default();
+                if self.error.is_none()
+                    && self.children.as_ref().is_some_and(|children| {
+                        children.len() == entries.len()
+                            && children.iter().zip(&entries).all(|(node, entry)| {
+                                node.name == entry.name && node.is_dir == entry.is_dir
+                            })
+                    })
+                {
+                    return false;
+                }
+
+                // Preserve opened subtrees by name and kind. On a changed listing,
+                // look up each old node once instead of scanning the remaining siblings.
+                let mut old: HashMap<_, _> = self
+                    .children
+                    .take()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|mut node| ((std::mem::take(&mut node.name), node.is_dir), node))
+                    .collect();
                 let children = entries
                     .into_iter()
                     .map(|entry| {
-                        let path = self.path.join(&entry.name);
-                        match old
-                            .iter()
-                            .position(|node| node.path == path && node.is_dir == entry.is_dir)
-                        {
-                            Some(index) => old.swap_remove(index),
-                            None => Node::new(path, entry.name, entry.is_dir),
+                        let key = (entry.name, entry.is_dir);
+                        if let Some(mut node) = old.remove(&key) {
+                            node.name = key.0;
+                            node
+                        } else {
+                            Node::new(self.path.join(&key.0), key.0, key.1)
                         }
                     })
                     .collect();
                 self.children = Some(children);
                 self.error = None;
+                true
             }
             Err(error) => {
+                let message = error.to_string();
+                if self.error.as_deref() == Some(&message)
+                    && self.children.as_ref().is_some_and(Vec::is_empty)
+                {
+                    return false;
+                }
                 self.children = Some(Vec::new());
-                self.error = Some(error.to_string());
+                self.error = Some(message);
+                true
             }
         }
     }
@@ -236,6 +265,7 @@ pub struct Row {
     pub is_root: bool,
     /// A folder that could not be read says why.
     pub error: Option<String>,
+    pub git_status: Option<FileStatus>,
 }
 
 pub fn push_rows(node: &Node, depth: usize, is_root: bool, rows: &mut Vec<Row>) {
@@ -247,6 +277,7 @@ pub fn push_rows(node: &Node, depth: usize, is_root: bool, rows: &mut Vec<Row>) 
         expanded: node.expanded,
         is_root,
         error: node.error.clone(),
+        git_status: None,
     });
     if node.expanded {
         for child in node.children.iter().flatten() {
@@ -300,6 +331,9 @@ pub struct FolderWorkspace {
     /// What Copy or Cut set aside.
     pub clipboard: Option<Clip>,
     scroll: UniformListScrollHandle,
+    git_statuses: HashMap<PathBuf, FileStatus>,
+    git_rollbacks: HashSet<PathBuf>,
+    git_refresh_pending: bool,
     pub focus_handle: FocusHandle,
     _poll: Task<()>,
 }
@@ -342,6 +376,9 @@ impl FolderWorkspace {
             selected: None,
             clipboard: None,
             scroll: UniformListScrollHandle::new(),
+            git_statuses: HashMap::new(),
+            git_rollbacks: HashSet::new(),
+            git_refresh_pending: false,
             focus_handle: cx.focus_handle(),
             _poll: poll,
         }
@@ -381,10 +418,15 @@ impl FolderWorkspace {
         }
         self.selected = Some(folder.clone());
         self.expand(&folder, cx);
+        self.refresh_git(cx);
     }
 
     pub fn remove_root(&mut self, folder: &Path, cx: &mut Context<Self>) {
         self.roots.retain(|root| root.path != folder);
+        self.git_statuses
+            .retain(|path, _| self.roots.iter().any(|root| path.starts_with(&root.path)));
+        self.git_rollbacks
+            .retain(|path| self.roots.iter().any(|root| path.starts_with(&root.path)));
         if self
             .selected
             .as_deref()
@@ -398,6 +440,8 @@ impl FolderWorkspace {
 
     pub fn remove_all(&mut self, cx: &mut Context<Self>) {
         self.roots.clear();
+        self.git_statuses.clear();
+        self.git_rollbacks.clear();
         self.selected = None;
         self.remember(cx);
         cx.notify();
@@ -452,6 +496,7 @@ impl FolderWorkspace {
 
     /// Reads the unfolded folders again, in the background.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.refresh_git(cx);
         let mut folders = Vec::new();
         for root in &self.roots {
             root.open_folders(&mut folders);
@@ -477,23 +522,74 @@ impl FolderWorkspace {
                     let Some(node) = this.node_mut(&folder) else {
                         continue;
                     };
-                    let before: Vec<(PathBuf, bool)> = node
-                        .children
-                        .iter()
-                        .flatten()
-                        .map(|child| (child.path.clone(), child.is_dir))
-                        .collect();
-                    let error = node.error.clone();
-                    node.set_listing(listing);
-                    let after: Vec<(PathBuf, bool)> = node
-                        .children
-                        .iter()
-                        .flatten()
-                        .map(|child| (child.path.clone(), child.is_dir))
-                        .collect();
-                    changed |= before != after || error != node.error;
+                    changed |= node.set_listing(listing);
                 }
                 if changed {
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn refresh_git(&mut self, cx: &mut Context<Self>) {
+        if !AppState::global(cx).settings.git.enabled {
+            if !self.git_statuses.is_empty() {
+                self.git_statuses.clear();
+                self.git_rollbacks.clear();
+                cx.notify();
+            }
+            return;
+        }
+        if self.git_refresh_pending || self.roots.is_empty() {
+            return;
+        }
+        self.git_refresh_pending = true;
+        let roots = self.roots();
+        let git = crate::git::git(cx);
+        let scan = cx.background_spawn({
+            let roots = roots.clone();
+            let git = git.clone();
+            async move {
+                let mut badges = HashMap::new();
+                let mut rollbacks = HashSet::new();
+                // Resolve each explicitly opened root; one may be a nested repository.
+                for folder in roots {
+                    let Ok(Some(snapshot)) = git.workspace_status(&folder) else {
+                        continue;
+                    };
+                    let (Ok(canonical), Ok(repo)) =
+                        (folder.canonicalize(), snapshot.root.canonicalize())
+                    else {
+                        continue;
+                    };
+                    if let Ok(prefix) = canonical.strip_prefix(&repo) {
+                        add_git_badges(&mut badges, &folder, prefix, &snapshot);
+                        rollbacks.extend(
+                            snapshot
+                                .entries
+                                .iter()
+                                .filter(|entry| entry.can_rollback_file())
+                                .filter_map(|entry| entry.path.strip_prefix(prefix).ok())
+                                .map(|path| folder.join(path)),
+                        );
+                    }
+                }
+                (badges, rollbacks)
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            let (statuses, rollbacks) = scan.await;
+            this.update(cx, |this, cx| {
+                this.git_refresh_pending = false;
+                if AppState::global(cx).settings.git.enabled
+                    && crate::git::git(cx) == git
+                    && this.roots() == roots
+                    && (this.git_statuses != statuses || this.git_rollbacks != rollbacks)
+                {
+                    this.git_statuses = statuses;
+                    this.git_rollbacks = rollbacks;
                     cx.notify();
                 }
             })
@@ -535,6 +631,9 @@ impl FolderWorkspace {
         let mut rows = Vec::new();
         for root in &self.roots {
             push_rows(root, 0, true, &mut rows);
+        }
+        for row in &mut rows {
+            row.git_status = self.git_statuses.get(&row.path).copied();
         }
         rows
     }
@@ -1049,6 +1148,9 @@ impl FolderWorkspace {
         let workspace = self.workspace.clone();
         let row = row.clone();
         let pasting = self.clipboard.is_some();
+        let rollback = !row.is_dir
+            && self.git_rollbacks.contains(&row.path)
+            && crate::file_rollback::enabled(cx);
         move |menu, _, _| {
             let path = row.path.clone();
             let folder = if row.is_dir {
@@ -1132,68 +1234,92 @@ impl FolderWorkspace {
                     |this, path, window, cx| this.delete_entry(path, window, cx),
                 ));
             }
+            if rollback {
+                menu = menu.item(crate::file_rollback::menu_item(
+                    workspace.clone(),
+                    path.clone(),
+                ));
+            }
             menu = menu.separator();
             if !row.is_dir {
                 let (workspace, file) = (workspace.clone(), path.clone());
-                menu = menu.item(PopupMenuItem::new("Open").on_click(move |_, window, cx| {
-                    workspace
-                        .update(cx, |workspace, cx| workspace.open_path(&file, window, cx))
-                        .ok();
-                }));
+                menu = menu.item(
+                    PopupMenuItem::new(t!("panels.folder-workspace.open")).on_click(
+                        move |_, window, cx| {
+                            workspace
+                                .update(cx, |workspace, cx| workspace.open_path(&file, window, cx))
+                                .ok();
+                        },
+                    ),
+                );
                 let file = path.clone();
                 menu = menu.item(
-                    PopupMenuItem::new("Run by System")
+                    PopupMenuItem::new(t!("panels.folder-workspace.open-with-system"))
                         .on_click(move |_, _, cx| cx.open_with_system(&file)),
                 );
                 menu = menu.separator();
             }
             menu = menu
-                .item(PopupMenuItem::new("Copy Path").on_click(copy(path.display().to_string())))
-                .item(PopupMenuItem::new("Copy File Name").on_click(copy(row.name.clone())));
+                .item(
+                    PopupMenuItem::new(t!("panels.folder-workspace.copy-path"))
+                        .on_click(copy(path.display().to_string())),
+                )
+                .item(
+                    PopupMenuItem::new(t!("panels.folder-workspace.copy-file-name"))
+                        .on_click(copy(row.name.clone())),
+                );
             if row.is_dir {
                 let (workspace, searched) = (workspace.clone(), folder.clone());
-                menu = menu
-                    .separator()
-                    .item(
-                        PopupMenuItem::new("Find in Files...").on_click(move |_, window, cx| {
+                menu = menu.separator().item(
+                    PopupMenuItem::new(t!("panels.folder-workspace.find-in-files")).on_click(
+                        move |_, window, cx| {
                             workspace
                                 .update(cx, |workspace, cx| {
                                     workspace.find_in_folder(&searched, window, cx)
                                 })
                                 .ok();
-                        }),
-                    );
+                        },
+                    ),
+                );
             }
             let (shown, terminal) = (path.clone(), folder.clone());
             let revealing = this.clone();
-            menu = menu
-                .separator()
-                .item(
-                    PopupMenuItem::new("Explorer Here").on_click(move |_, window, cx| {
-                        revealing
-                            .update(cx, |this, cx| this.reveal(&shown, window, cx))
-                            .ok();
-                    }),
-                )
-                .item(
-                    PopupMenuItem::new("Terminal Here").on_click(move |_, window, cx| {
-                        if let Err(error) = open_terminal(&terminal) {
-                            report_error(&error, window, cx);
-                        }
-                    }),
-                );
+            menu =
+                menu.separator()
+                    .item(
+                        PopupMenuItem::new(t!("panels.folder-workspace.reveal-in-file-manager"))
+                            .on_click(move |_, window, cx| {
+                                revealing
+                                    .update(cx, |this, cx| this.reveal(&shown, window, cx))
+                                    .ok();
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new(t!("panels.folder-workspace.open-terminal-here"))
+                            .on_click(move |_, window, cx| {
+                                if let Err(error) = open_terminal(&terminal) {
+                                    report_error(&error, window, cx);
+                                }
+                            }),
+                    );
             if row.is_root {
                 let (this, removed) = (this.clone(), path.clone());
                 let all = this.clone();
-                menu = menu
-                    .separator()
-                    .item(PopupMenuItem::new("Remove").on_click(move |_, _, cx| {
-                        this.update(cx, |this, cx| this.remove_root(&removed, cx))
-                            .ok();
-                    }))
-                    .item(PopupMenuItem::new("Remove All").on_click(move |_, _, cx| {
-                        all.update(cx, |this, cx| this.remove_all(cx)).ok();
-                    }));
+                menu =
+                    menu.separator()
+                        .item(
+                            PopupMenuItem::new(t!("panels.folder-workspace.remove-folder"))
+                                .on_click(move |_, _, cx| {
+                                    this.update(cx, |this, cx| this.remove_root(&removed, cx))
+                                        .ok();
+                                }),
+                        )
+                        .item(
+                            PopupMenuItem::new(t!("panels.folder-workspace.remove-all-folders"))
+                                .on_click(move |_, _, cx| {
+                                    all.update(cx, |this, cx| this.remove_all(cx)).ok();
+                                }),
+                        );
             }
             menu
         }
@@ -1215,6 +1341,9 @@ impl FolderWorkspace {
         };
         let clicked = row.clone();
         let menu = self.context_menu(row, cx);
+        let status = row
+            .git_status
+            .filter(|_| AppState::global(cx).settings.git.enabled);
         let dragged = DraggedEntry {
             path: row.path.clone(),
             name: row.name.clone().into(),
@@ -1241,8 +1370,12 @@ impl FolderWorkspace {
             .child(div().w(px(INDENT)).flex_none().child(arrow))
             .child(
                 div()
+                    .when(status.is_some(), |name| name.min_w_0().flex_1().truncate())
                     .when(row.is_dir, |name| {
                         name.text_color(crate::theme::paint(crate::theme::ui().directory))
+                    })
+                    .when_some(status, |name, status| {
+                        name.text_color(git_badge_color(status))
                     })
                     .when(row.is_root, |name| name.font_weight(FontWeight::SEMIBOLD))
                     .when(row.error.is_some(), |name| {
@@ -1250,6 +1383,19 @@ impl FolderWorkspace {
                     })
                     .child(label),
             )
+            .when_some(status, |row, status| {
+                row.child(
+                    div()
+                        .debug_selector(move || {
+                            format!("folder-row-{index}-git-{}", git_badge_id(status))
+                        })
+                        .flex_none()
+                        .pr_1()
+                        .text_xs()
+                        .text_color(git_badge_color(status))
+                        .child(git_badge_label(status)),
+                )
+            })
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener({
@@ -1282,6 +1428,74 @@ impl FolderWorkspace {
             )
             .context_menu(menu)
     }
+}
+
+/// Project a repository's paths under the opened root. A deleted file is not put into the
+/// tree, but its nearest visible ancestor still carries the deleted badge.
+fn add_git_badges(
+    badges: &mut HashMap<PathBuf, FileStatus>,
+    folder: &Path,
+    prefix: &Path,
+    snapshot: &RepositoryStatus,
+) {
+    let mut record = |path: &Path, status: FileStatus| {
+        let Ok(relative) = path.strip_prefix(prefix) else {
+            return;
+        };
+        for ancestor in relative.ancestors() {
+            let path = if ancestor.as_os_str().is_empty() {
+                folder.to_owned()
+            } else {
+                folder.join(ancestor)
+            };
+            badges
+                .entry(path)
+                .and_modify(|previous| *previous = (*previous).max(status))
+                .or_insert(status);
+        }
+    };
+    for entry in &snapshot.entries {
+        record(&entry.path, entry.status());
+        if (entry.index == b'R' || entry.worktree == b'R')
+            && let Some(parent) = entry.original.as_deref().and_then(Path::parent)
+        {
+            record(parent, FileStatus::Renamed);
+        }
+    }
+}
+
+fn git_badge_id(status: FileStatus) -> &'static str {
+    match status {
+        FileStatus::Untracked => "untracked",
+        FileStatus::Added => "added",
+        FileStatus::Modified => "modified",
+        FileStatus::Renamed => "renamed",
+        FileStatus::Deleted => "deleted",
+        FileStatus::Conflict => "conflict",
+    }
+}
+
+fn git_badge_label(status: FileStatus) -> String {
+    let label = match status {
+        FileStatus::Untracked => "Untracked",
+        FileStatus::Added => "Added",
+        FileStatus::Modified => "Modified",
+        FileStatus::Renamed => "Renamed",
+        FileStatus::Deleted => "Deleted",
+        FileStatus::Conflict => "Conflict",
+    };
+    crate::i18n::get_or(&format!("git.status-{}", git_badge_id(status)), label)
+}
+
+fn git_badge_color(status: FileStatus) -> gpui_kit::Rgba {
+    use crate::theme::{editor, paint, ui};
+    paint(match status {
+        FileStatus::Untracked => ui().muted,
+        FileStatus::Added => editor().git_added,
+        FileStatus::Modified | FileStatus::Renamed => editor().git_modified,
+        FileStatus::Deleted => editor().git_deleted,
+        FileStatus::Conflict => ui().error,
+    })
 }
 
 /// Opens the system's terminal in `folder`.

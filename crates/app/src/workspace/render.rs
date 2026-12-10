@@ -23,6 +23,7 @@ impl Render for Workspace {
         let ansi = AppState::global(cx).ansi;
         let appearance = &AppState::global(cx).settings.appearance;
         let (show_menu_bar, show_status_bar) = (appearance.menu_bar, appearance.status_bar);
+        let workbench = appearance.workbench && !self.modes.text_only();
         // Hidden, the menu bar still shows while one of its menus is open (Alt, F10).
         let find_shown = self.find_bar.read(cx).visible;
         let find_floats = FindBar::floats(cx);
@@ -76,7 +77,8 @@ impl Render for Workspace {
                             .flex_none()
                             .h(px(30.))
                             .px_1()
-                            .border_b_1()
+                            .when(workbench, |bar| bar.px_2())
+                            .when(!workbench, |bar| bar.border_b_1())
                             .border_color(crate::theme::paint(crate::theme::ui().border))
                             .child(menu_bar),
                     )
@@ -86,7 +88,7 @@ impl Render for Workspace {
                 this.children(self.render_toolbar(cx))
             })
             .child({
-                let center = self.render_main_area(cx);
+                let center = self.render_main_area(workbench, cx);
                 let main = if self.modes.distraction_free {
                     // The text in a column in the middle, as wide as Preferences > Margins >
                     // Distraction Free padding leaves it.
@@ -105,23 +107,38 @@ impl Render for Workspace {
                 } else if self.modes.post_it {
                     center
                 } else {
-                    self.render_with_docks(center, window, cx)
+                    self.render_with_docks(center, workbench, window, cx)
                 };
                 div()
                     .relative()
                     .flex_1()
                     .min_h(px(0.))
-                    .child(main)
+                    .when(workbench, |area| {
+                        area.flex()
+                            .gap(px(crate::workbench::GAP))
+                            .p(px(crate::workbench::INSET))
+                            .child(self.render_tool_rail(cx))
+                    })
+                    .child(if workbench {
+                        div()
+                            .h_full()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .child(main)
+                            .into_any_element()
+                    } else {
+                        main
+                    })
                     .when(self.modes.text_only(), |this| {
                         this.child(self.render_leave_button(cx))
                     })
             })
             // Floating, the panel is in a window of its own.
             .when(find_shown && !find_floats, |this| {
-                this.child(self.find_bar.clone())
+                this.child(self.tool_strip(self.find_bar.clone().into_any_element(), workbench))
             })
             .when(self.incremental.read(cx).visible, |this| {
-                this.child(self.incremental.clone())
+                this.child(self.tool_strip(self.incremental.clone().into_any_element(), workbench))
             })
             .when(!self.modes.text_only() && show_status_bar, |this| {
                 this.child(crate::status_bar::render(status, ansi, cx))
@@ -130,6 +147,27 @@ impl Render for Workspace {
 }
 
 impl Workspace {
+    /// Match the docks without stretching a one-row find bar to the workspace's height.
+    fn tool_strip(&self, tool: AnyElement, workbench: bool) -> AnyElement {
+        if !workbench {
+            return tool;
+        }
+        let colors = crate::theme::ui();
+        div()
+            .flex_none()
+            .px(px(crate::workbench::INSET))
+            .pb(px(crate::workbench::GAP))
+            .child(
+                div()
+                    .rounded(px(9.))
+                    .border_1()
+                    .border_color(crate::theme::paint(colors.border))
+                    .overflow_hidden()
+                    .child(tool),
+            )
+            .into_any_element()
+    }
+
     /// The way out of Post-It and Distraction Free, whose menus are hidden: a faint button in
     /// the top right corner.
     fn render_leave_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -152,24 +190,37 @@ impl Workspace {
 
     /// The documents, and the search results and the terminal under them when they are
     /// shown, the terminal last.
-    fn render_main_area(&self, cx: &App) -> AnyElement {
+    fn render_main_area(&self, workbench: bool, cx: &App) -> AnyElement {
+        let panes = self.render_panes(cx);
+        let panes = if workbench {
+            crate::workbench::surface()
+                .debug_selector(|| "workbench-documents".into())
+                .child(panes)
+                .into_any_element()
+        } else {
+            panes
+        };
         let results = self.search_results.read(cx).visible;
         let terminal = self.terminal.read(cx).visible;
         if !results && !terminal {
-            return self.render_panes(cx);
+            return panes;
         }
         let panel = |id: &'static str, child: AnyElement| {
+            let frame = div().id(id).size_full();
+            let frame = if workbench {
+                frame
+                    .pt(px(crate::workbench::GAP))
+                    .child(crate::workbench::surface().child(child))
+            } else {
+                frame
+                    .border_t_1()
+                    .border_color(crate::theme::paint(crate::theme::ui().border))
+                    .child(child)
+            };
             resizable_panel()
                 .size(px(220.))
                 .size_range(px(60.)..px(2000.))
-                .child(
-                    div()
-                        .id(id)
-                        .size_full()
-                        .border_t_1()
-                        .border_color(crate::theme::paint(crate::theme::ui().border))
-                        .child(child),
-                )
+                .child(frame)
         };
         let split_id = match (results, terminal) {
             (true, false) => "results-split",
@@ -177,7 +228,7 @@ impl Workspace {
             _ => "results-terminal-split",
         };
         v_resizable(split_id)
-            .child(resizable_panel().child(self.render_panes(cx)))
+            .child(resizable_panel().child(panes))
             .when(results, |split| {
                 split.child(panel(
                     "results-panel",

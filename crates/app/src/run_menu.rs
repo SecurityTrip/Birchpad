@@ -6,7 +6,6 @@
 use anyhow::{Context as _, Result, anyhow, bail};
 use birchpad_commands::{RunEntry, RunVariables, is_url, shell_command};
 use birchpad_core::motion::{line_of, line_range, word_at};
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputState};
@@ -256,7 +255,7 @@ pub struct RunDialog {
 fn open(workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut App) {
     let dialog = cx.new(|cx| RunDialog::new(workspace, window, cx));
     let focus = dialog.read(cx).line.clone();
-    window.open_dialog(cx, move |modal, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |modal, _, _| {
         let run = dialog.clone();
         modal
             .title(t!("run-menu.run"))

@@ -177,3 +177,17 @@ fn values_lose_every_escape() {
     let at = tree.find("$.s").unwrap();
     assert_eq!(tree.value(at, text), "a\r\u{8}\u{c}\n\t\"\\/é");
 }
+
+#[test]
+fn the_viewer_refuses_more_values_than_its_node_budget() {
+    // One array node and MAX_NODES scalar nodes would exceed the viewer's limit.
+    let mut text = String::with_capacity(MAX_NODES * 2 + 1);
+    text.push('[');
+    for _ in 1..MAX_NODES {
+        text.push_str("0,");
+    }
+    text.push_str("0]");
+    let error = JsonTree::parse(&text).unwrap_err();
+    assert_eq!(error.offset, text.len() - 2);
+    assert!(error.message.contains(&MAX_NODES.to_string()));
+}

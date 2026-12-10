@@ -6,6 +6,7 @@ mod documents;
 mod menus;
 mod panes;
 mod render;
+pub(crate) mod tool_rail;
 
 pub use commands::register_commands;
 pub use documents::new_document;
@@ -51,6 +52,7 @@ pub struct Workspace {
     pub(crate) find_events: Subscription,
     /// The find panel's window, when it floats in one (ADR 0070).
     pub(crate) find_window_handle: Option<gpui_kit::AnyWindowHandle>,
+    pub(crate) pending_find_window: Option<crate::find::window::PendingFindWindow>,
     pub incremental: Entity<IncrementalBar>,
     pub search_results: Entity<SearchResults>,
     /// View > Terminal (ADR 0067).
@@ -118,6 +120,7 @@ impl Workspace {
             find_bar,
             find_events,
             find_window_handle: None,
+            pending_find_window: None,
             incremental,
             search_results,
             terminal,

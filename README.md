@@ -6,7 +6,7 @@ English · [Русский](README.ru.md)
 
 A fast, extensible, cross-platform text editor in the spirit of Notepad++, written in Rust.
 
-> **Version: 0.9.4.** A Notepad++-like editor: tabs and split views, encodings, syntax
+> **Development version: 0.9.5.** A Notepad++-like editor: tabs and split views, encodings, syntax
 > highlighting for 50 languages with folding, multi-cursor and column editing, bookmarks,
 > sessions that keep unsaved work, Find in Files, macros, themes, an interface in English,
 > German, Spanish, French and Russian, plugins as WebAssembly components and scripts in Rhai, with Compare, JSON and XML
@@ -97,6 +97,13 @@ pre-releases; set `updates.channel = "nightly"` to get them as updates.
   `sftp://[user@]host/absolute/path`. Install OpenSSH and configure keys and a trusted host
   first. Save writes to the remote file; Save As makes a local copy. Remote text files are
   limited to 32 MiB. See [save and recovery limits](docs/adr/0074-remote-editing-over-sftp.md).
+
+## Workbench layout
+
+Workbench keeps the editor and its preview in one frame, with separate spaces for panels and
+bottom tools. Turn off **Workbench layout** in **Preferences > Appearance** to use the classic
+layout. Choose **Birch** or **Forest** in **Settings > Theme** for the website palettes; they are
+optional, and the layout works with existing themes.
 
 ## Preview font (0.9.1)
 

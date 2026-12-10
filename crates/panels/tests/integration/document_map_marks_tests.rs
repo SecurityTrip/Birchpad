@@ -105,3 +105,31 @@ fn diagnostic_tooltips_drop_controls_and_limit_unicode_text() {
     assert!(long.ends_with('…'));
     assert!(short_diagnostic(" \n\u{202a}\u{1b} ").is_empty());
 }
+
+#[test]
+fn uneven_overview_bands_keep_the_first_match_at_each_boundary() {
+    // Split marks across two sets; neither alone covers all bands.
+    for total in [MAX_ROWS - 1, MAX_ROWS, MAX_ROWS + 1, MAX_ROWS * 2 + 17] {
+        let text = Rope::from("a\r\n".repeat(total - 1) + "a");
+        let matches = |parity| {
+            RangeSet::from_sorted(
+                (parity..total)
+                    .step_by(2)
+                    .map(|line| (3 * line..3 * line + 1, ())),
+            )
+        };
+        let odd = matches(1);
+        let even = matches(0);
+        let map = overview(&text, &[&odd, &even], &LineMarkers::new(), &[]);
+        let rows = total.min(MAX_ROWS);
+        assert_eq!(map.rows, rows);
+        assert_eq!(map.marks.len(), rows);
+        for (row, mark) in map.marks.iter().enumerate() {
+            let first_line = (row * total).div_ceil(rows);
+            assert_eq!(mark.row, row);
+            assert_eq!(mark.line, first_line);
+            assert_eq!(mark.target, 3 * first_line..3 * first_line + 1);
+            assert_eq!(mark.kind, MarkKind::Search);
+        }
+    }
+}

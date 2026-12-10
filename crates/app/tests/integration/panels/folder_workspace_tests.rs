@@ -91,6 +91,51 @@ fn a_new_listing_keeps_what_is_known_of_folders_still_there() {
     assert!(root.find_mut(Path::new("/elsewhere")).is_none());
 }
 
+#[test]
+fn unchanged_listings_leave_expanded_children_in_place() {
+    let dir = tree(&["keep/nested/child.txt", "a.txt", "z.txt"]);
+    let mut root = Node::root(dir.path().to_owned());
+    assert!(root.set_listing(list_folder(dir.path())));
+    let path = dir.path().join("keep");
+    let keep = root.find_mut(&path).unwrap();
+    keep.expanded = true;
+    assert!(keep.set_listing(list_folder(&path)));
+    assert!(!root.set_listing(list_folder(dir.path())));
+    let keep = root.find_mut(&path).unwrap();
+    assert!(keep.expanded);
+    assert!(keep.find_mut(&path.join("nested")).is_some());
+}
+
+#[test]
+fn replacement_and_error_recovery_clear_only_obsolete_listing_state() {
+    let dir = tree(&["replace/old.txt", "keep/stays.txt"]);
+    let path = dir.path().join("replace");
+    let kept = dir.path().join("keep");
+    let mut root = Node::root(dir.path().to_owned());
+    assert!(root.set_listing(list_folder(dir.path())));
+    for child in [&path, &kept] {
+        let node = root.find_mut(child).unwrap();
+        node.expanded = true;
+        node.set_listing(list_folder(child));
+    }
+    fs::remove_dir_all(&path).unwrap();
+    fs::write(&path, "now a file").unwrap();
+    assert!(root.set_listing(list_folder(dir.path())));
+    let replaced = root.find_mut(&path).unwrap();
+    assert!(!replaced.expanded);
+    assert!(replaced.children.is_none());
+    assert!(root.find_mut(&kept).unwrap().expanded);
+    assert!(root.find_mut(&path.join("old.txt")).is_none());
+
+    let error = || Err(io::Error::other("transient read failure"));
+    assert!(root.set_listing(error()));
+    assert!(!root.set_listing(error()));
+    assert!(root.error.is_some());
+    assert!(root.set_listing(list_folder(dir.path())));
+    assert!(root.error.is_none());
+    assert!(root.find_mut(&path).is_some());
+}
+
 // --- In the window -------------------------------------------------------------------------
 
 fn panel(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Entity<FolderWorkspace> {
@@ -333,7 +378,7 @@ fn the_visible_expanded_tree_survives_a_restart(cx: &mut TestAppContext) {
     // A folder deleted while the application was not running must not be resurrected.
     fs::remove_dir_all(dir.path().join("gone")).unwrap();
 
-    let (window, workspace) = cx.update(|cx| {
+    let opening = cx.update(|cx| {
         cx.set_global(AppState::new(
             birchpad_config::resolve(birchpad_config::Sources::default()),
             paths,
@@ -345,8 +390,8 @@ fn the_visible_expanded_tree_survives_a_restart(cx: &mut TestAppContext) {
                 workspace
             })
         })
-        .unwrap()
     });
+    let (window, workspace) = cx.foreground_executor().block_test(opening).unwrap();
     let restarted = VisualTestContext::from_window(window, cx).into_mut();
     restarted.run_until_parked();
 
@@ -887,4 +932,161 @@ fn the_file_manager_shows_the_entry_itself(cx: &mut TestAppContext) {
         SHELL.with(|shell| std::mem::take(&mut *shell.borrow_mut())),
         [Shell::Reveal(dir.path().join("a.txt"))]
     );
+}
+
+#[gpui_kit::test]
+fn the_folder_tree_marks_git_changes_and_refreshes_external_adds(cx: &mut TestAppContext) {
+    use birchpad_git::Git;
+    use birchpad_git::status::FileStatus;
+
+    let git = Git::default();
+    if git.run(Path::new("."), &["--version"], None).is_err() {
+        return;
+    }
+    let dir = tree(&[
+        ".gitignore",
+        "sub/kept.txt",
+        "sub/gone.txt",
+        "modified.txt",
+        "swap/old.txt",
+    ]);
+    let root = dir.path();
+    let run = |args: &[&str]| git.run(root, args, None).unwrap();
+    fs::write(root.join(".gitignore"), "ignored.txt\n").unwrap();
+    run(&["init", "-q"]);
+    run(&["config", "user.name", "Ada Lovelace"]);
+    run(&["config", "user.email", "ada@example.com"]);
+    run(&["config", "commit.gpgsign", "false"]);
+    run(&["add", "--all"]);
+    run(&["commit", "-qm", "Initial"]);
+    fs::write(root.join("modified.txt"), "changed").unwrap();
+    fs::write(root.join("new.txt"), "new").unwrap();
+    fs::write(root.join("ignored.txt"), "ignored").unwrap();
+    fs::remove_file(root.join("sub/gone.txt")).unwrap();
+
+    let (workspace, cx) = open_workspace(cx);
+    add(&workspace, root, cx);
+    let panel = panel(&workspace, cx);
+    let statuses = |cx: &mut VisualTestContext| panel.read_with(cx, |panel, _| panel.rows());
+    cx.run_until_parked();
+    let first = statuses(cx);
+    for (name, status) in [
+        ("new.txt", Some(FileStatus::Untracked)),
+        ("modified.txt", Some(FileStatus::Modified)),
+        ("sub", Some(FileStatus::Deleted)),
+        ("ignored.txt", None),
+    ] {
+        let index = first.iter().position(|row| row.name == name).unwrap();
+        assert_eq!(first[index].git_status, status, "{name}");
+    }
+    assert!(first.iter().all(|row| row.name != "gone.txt"));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let new_index = first.iter().position(|row| row.name == "new.txt").unwrap();
+    let selector: &'static str = format!("folder-row-{new_index}-git-untracked").leak();
+    assert!(
+        cx.debug_bounds(selector).is_some(),
+        "untracked text badge is visible"
+    );
+
+    run(&["add", "--", "new.txt"]);
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
+    assert_eq!(statuses(cx)[new_index].git_status, Some(FileStatus::Added));
+
+    // Refresh both the filesystem listing and Git state while an unrelated subtree is open.
+    panel.update(cx, |panel, cx| panel.expand(&root.join("sub"), cx));
+    assert!(statuses(cx).iter().any(|row| row.name == "kept.txt"));
+    fs::remove_dir_all(root.join("swap")).unwrap();
+    fs::write(root.join("swap"), "now a file").unwrap();
+    fs::write(root.join("sub/fresh.txt"), "new").unwrap();
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
+    let refreshed = statuses(cx);
+    let at = |path: &str| refreshed.iter().find(|row| row.path == root.join(path));
+    assert!(at("sub").unwrap().expanded);
+    assert!(at("sub/kept.txt").is_some());
+    assert_eq!(
+        at("sub/fresh.txt").unwrap().git_status,
+        Some(FileStatus::Untracked)
+    );
+    assert!(!at("swap").unwrap().is_dir);
+    assert!(at("swap/old.txt").is_none());
+
+    cx.update(|_, cx| cx.global_mut::<AppState>().settings.git.enabled = false);
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
+    assert!(statuses(cx).iter().all(|row| row.git_status.is_none()));
+}
+
+#[gpui_kit::test]
+fn rollback_file_requires_confirmation_and_keeps_unsaved_editor_changes(cx: &mut TestAppContext) {
+    use birchpad_git::Git;
+    let git = Git::default();
+    if git.run(Path::new("."), &["--version"], None).is_err() {
+        return;
+    }
+    let dir = tree(&["note.txt"]);
+    let root = dir.path();
+    let file = root.join("note.txt");
+    let run = |args: &[&str]| git.run(root, args, None).unwrap();
+    run(&["init", "-q"]);
+    run(&["config", "user.name", "Ada Lovelace"]);
+    run(&["config", "user.email", "ada@example.com"]);
+    run(&["config", "commit.gpgsign", "false"]);
+    run(&["config", "core.autocrlf", "false"]);
+    run(&["add", "note.txt"]);
+    run(&["commit", "-qm", "Initial"]);
+    fs::write(&file, "staged text").unwrap();
+    run(&["add", "note.txt"]);
+    let index = fs::read(root.join(".git/index")).unwrap();
+    fs::write(&file, "unstaged text").unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    add(&workspace, root, cx);
+    let panel = panel(&workspace, cx);
+    let ask = |cx: &mut VisualTestContext| {
+        let index = panel.read_with(cx, |panel, _| {
+            panel
+                .rows()
+                .iter()
+                .position(|row| row.path == file)
+                .unwrap()
+        });
+        let selector: &'static str = format!("folder-row-{index}").leak();
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        use crate::workspace::click_on;
+        click_on(selector, gpui_kit::MouseButton::Right, cx);
+        cx.run_until_parked();
+        click_on("rollback-file-menu-item", gpui_kit::MouseButton::Left, cx);
+        cx.run_until_parked();
+    };
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace.open_path(&file, window, cx)
+    });
+    cx.run_until_parked();
+    ask(cx);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "unstaged text");
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "unstaged text");
+    ask(cx);
+    cx.simulate_prompt_answer("Roll Back File");
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "staged text");
+    assert_eq!(crate::workspace::active_text(&workspace, cx), "staged text");
+    assert_eq!(fs::read(root.join(".git/index")).unwrap(), index);
+    let _ = birchpad_ui::take_errors();
+    fs::write(&file, "later disk text").unwrap();
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace.open_path(&file, window, cx)
+    });
+    cx.run_until_parked();
+    cx.simulate_input("unsaved ");
+    cx.executor().advance_clock(POLL);
+    cx.run_until_parked();
+    ask(cx);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "later disk text");
+    assert!(crate::workspace::active_text(&workspace, cx).contains("unsaved "));
+    assert!(!birchpad_ui::take_errors().is_empty());
 }

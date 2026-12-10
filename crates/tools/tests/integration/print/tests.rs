@@ -423,3 +423,15 @@ fn a_form_feed_ends_its_page_when_asked_to() {
     assert_eq!(pages_of("one\u{c}", &feeding).pages.len(), 1);
     assert_eq!(pages_of("", &feeding).pages.len(), 1);
 }
+
+#[test]
+fn browser_printout_escapes_quotes_in_the_title_and_page_labels() {
+    let mut setup = grid(20, 10);
+    setup.header[0] = r#"Before "quoted" title"#.into();
+    setup.footer[2] = r#""$(CURRENT_PRINTING_PAGE)""#.into();
+    let pages = pages_of("body", &setup);
+    let html = to_html(r#"Report "A""#, &pages, &setup, false);
+    assert!(html.contains("<title>Report &quot;A&quot;</title>"));
+    assert!(html.contains("Before &quot;quoted&quot; title"));
+    assert!(html.contains("&quot;1&quot;"));
+}

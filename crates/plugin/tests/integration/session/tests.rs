@@ -322,3 +322,17 @@ fn has_a_document_or_not() {
     assert!(session("", 0, 0).has_document());
     assert!(!Session::empty().has_document());
 }
+
+#[test]
+fn granted_file_access_respects_the_read_size_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("too-large.txt");
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len(MAX_FILE_BYTES + 1)
+        .unwrap();
+    let session = granted(true);
+    let error = session.read_file(path.to_str().unwrap()).unwrap_err();
+    assert!(error.contains("too-large.txt"), "{error}");
+    assert!(error.contains(&MAX_FILE_BYTES.to_string()), "{error}");
+}

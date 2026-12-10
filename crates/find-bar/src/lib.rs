@@ -459,6 +459,10 @@ impl Render for FindBar {
         // Keep the side column at the normal width, but put the actions under the
         // fields when narrowing the floating window.
         let compact = floats && window.viewport_size().width < px(780.);
+        let workbench = AppState::global(cx).settings.appearance.workbench;
+        let framed = workbench && floats;
+        let colors = birchpad_widgets::theme::ui();
+        let paint = birchpad_widgets::theme::paint;
         let options = self.options;
         let tab = self.tab;
         let regex = options.mode == SearchMode::Regex;
@@ -475,6 +479,7 @@ impl Render for FindBar {
 
         let tabs = TabBar::new("find-tabs")
             .underline()
+            .when(workbench, TabBar::segmented)
             .small()
             .flex_shrink_0()
             .menu(compact)
@@ -829,15 +834,29 @@ impl Render for FindBar {
 
         let status = self.status.clone().map(|(message, failed)| {
             div()
-                .text_color(rgb(if failed { 0xcf222e } else { 0x57606a }))
+                .when(workbench, |status| {
+                    status.text_color(paint(if failed { colors.error } else { colors.muted }))
+                })
+                .when(!workbench, |status| {
+                    status.text_color(rgb(if failed { 0xcf222e } else { 0x57606a }))
+                })
                 .child(message)
         });
         if floats {
-            let fields = div()
+            let surface = || {
+                div().min_w_0().when(framed, |surface| {
+                    surface
+                        .rounded(px(7.))
+                        .border_1()
+                        .border_color(paint(colors.border))
+                        .bg(paint(colors.surface))
+                        .p_2()
+                })
+            };
+            let fields = surface()
                 .flex()
                 .flex_col()
                 .gap_1()
-                .min_w_0()
                 .when(compact, |fields| fields.w_full())
                 .when(!compact, |fields| fields.flex_1())
                 .child(find_row)
@@ -845,12 +864,15 @@ impl Render for FindBar {
                 .children(files_rows.into_iter().flatten())
                 .child(options_row)
                 .child(mode_row);
-            let buttons = div()
+            let buttons = surface()
                 .flex()
                 .gap_1()
                 .when(compact, |buttons| buttons.w_full().flex_row().flex_wrap())
                 .when(!compact, |buttons| {
-                    buttons.w(px(290.)).flex_none().flex_col()
+                    buttons
+                        .w(px(if framed { 240. } else { 290. }))
+                        .flex_none()
+                        .flex_col()
                 })
                 .children(column.into_iter().map(|button| {
                     button
@@ -861,6 +883,7 @@ impl Render for FindBar {
                 .frame(cx)
                 .size_full()
                 .child(tabs)
+                .when(framed, |frame| frame.bg(paint(colors.background)))
                 .child(
                     div()
                         .id("floating-find-body")

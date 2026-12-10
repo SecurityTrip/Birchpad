@@ -1270,9 +1270,23 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
       explicitly chosen folder in Find in Files.
 - [x] Release 0.9.4: finalize the changelog and verify the draft artifacts.
 
+### Release 0.9.5: Workbench
+
+- [x] Group the editor, docks and bottom tools into framed surfaces; update the tab rail
+      and Preferences without changing existing theme palettes or editor behavior.
+      Preferences > Appearance can restore the classic layout. Add Birch and Forest palettes
+      separately ([ADR 0076](adr/0076-workbench-layout.md)).
+- [x] Apply Workbench chrome to application dialogs, group controls in the Find window,
+      settings, tools and print preview, and keep native file pickers and print dialogs.
+      The preview switch has its own rail and does not cover the document.
+- [x] Add a left Workbench tool rail with per-user pins and ordering in Appearance.
+- [x] Show Git statuses in Folder as Workspace and add a local Commits tool to the Workbench rail. ([ADR 0078](adr/0078-workbench-git.md))
+- [x] Roll back tracked files and changed editor fragments from their context menus without changing the Git index. ([ADR 0078](adr/0078-workbench-git.md))
+- [x] Adapt the notification center to Workbench surfaces and the compact status bar.
+- [ ] Release 0.9.5: update the changelog and check the draft's artifacts before publishing.
+
 ### Release 1.0.0
 
-- [ ] 7.12 Collaborative editing of a document by several users
 - [ ] 7.13 Verified on real systems: input methods (Windows TSF, macOS, IBus/Fcitx), screen
       readers *(from Phase 1)*
 - [ ] Release 1.0.0: the workspace version, `CHANGELOG.md` and this roadmap updated; the

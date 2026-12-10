@@ -7,6 +7,10 @@ extern crate birchpad_i18n;
 
 pub mod blame;
 pub mod changes;
+pub mod commits;
+pub mod rollback_file;
+pub mod rollback_lines;
+pub mod status;
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -69,6 +73,16 @@ impl Git {
         args: &[&str],
         input: Option<&[u8]>,
     ) -> Result<Vec<u8>, GitError> {
+        self.run_with_env(folder, args, input, &[])
+    }
+
+    fn run_with_env(
+        &self,
+        folder: &Path,
+        args: &[&str],
+        input: Option<&[u8]>,
+        envs: &[(&str, Option<&str>)],
+    ) -> Result<Vec<u8>, GitError> {
         let mut command = Command::new(&self.program);
         command
             .arg("-C")
@@ -81,6 +95,13 @@ impl Git {
             })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        for (key, value) in envs {
+            if let Some(value) = value {
+                command.env(key, value);
+            } else {
+                command.env_remove(key);
+            }
+        }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt as _;

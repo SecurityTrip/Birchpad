@@ -6,6 +6,52 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
+### Added
+
+- Workbench groups the editor, docks and bottom panels into framed surfaces, with optional
+  Birch and Forest palettes. Preferences > Appearance can restore the classic layout.
+- Workbench extends to application dialogs, floating and docked Find, and print preview.
+  Native operating-system dialogs are unchanged. The editor/preview switch has its own row,
+  so it no longer covers the document title.
+
+- Workbench adds a left tool rail for the terminal, search, folders and other panels.
+  Pin, remove, and reorder tools in Preferences > Appearance.
+
+- Folder as Workspace marks new, staged, modified, renamed, deleted and conflicted paths in
+  Git worktrees. The Workbench Commits tool can stage and unstage individual paths, commit the
+  staged changes locally and show recent commits.
+
+- Roll back unstaged Git changes from the context menu of a tracked file or changed editor
+  lines. The editor action is undoable, and both actions preserve the Git index.
+
+- The notification center follows the Workbench layout, with grouped controls and cards.
+
+### Changed
+
+- Updated GPUI Kit to 0.13 and the build toolchain to Rust 1.100. The main and Find
+  windows now use GPUI's asynchronous window creation.
+- Printing from the preview closes that preview without dismissing another dialog.
+- The HTTP transport for updates and notifications uses AWS-LC with Rustls and continues to
+  verify certificates against the platform trust store.
+
+### Fixed
+
+- Replace keeps the text around regex matches available to lookaround assertions.
+
+- Localized all Folder as Workspace context menu actions. Input context menus and toolkit dialog
+  buttons now follow the selected interface language.
+
+- The Workbench character table opens with enough space for all columns without making the
+  navigation dock wider.
+
+### Performance
+
+- The large-file viewer on Windows skips mapping permission probes when paging and
+  searching its private read-only snapshot.
+
+- Folder as Workspace skips rebuilding unchanged listings and reconciles changed folders
+  without repeatedly scanning their previous entries.
+
 ## [0.9.4] - 2026-12-10
 
 ### Added

@@ -35,12 +35,14 @@ fn file(name: &str, lines: Vec<LineHit>) -> FileResults {
 /// lines) and b.txt (one), of five documents searched.
 fn panel_with_results(cx: &mut TestAppContext) -> (Entity<SearchResults>, &mut VisualTestContext) {
     cx.update(gpui_kit::init);
-    let (window, results) = cx
-        .update(|cx| {
-            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
-                cx.new(SearchResults::new)
-            })
+    let opening = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+            cx.new(SearchResults::new)
         })
+    });
+    let (window, results) = cx
+        .foreground_executor()
+        .block_test(opening)
         .expect("open the test window");
     let cx = VisualTestContext::from_window(window, cx).into_mut();
     results.update_in(cx, |results, window, cx| {

@@ -13,6 +13,8 @@ Thanks for your interest in Birchpad!
 
 ## Development
 
+Use Rust 1.100, pinned in `rust-toolchain.toml`. Rustup selects it in this checkout.
+
 ```bash
 cargo fmt --all
 cargo clippy --workspace --all-targets
@@ -45,6 +47,11 @@ check that never comes.
 
 Clippy runs in a job of its own beside the tests, and CI builds keep only line numbers as debug
 information (`CARGO_PROFILE_DEV_DEBUG=line-tables-only`), so test binaries link and cache faster.
+
+The update transport uses Rustls with the non-FIPS AWS-LC backend. On Windows ARM64/MSVC
+install the ARM64 Visual C++ build tools and ClangCL; on Windows x64, the upstream crate
+can use bundled NASM objects when NASM is not installed. See the
+[AWS-LC Windows build requirements](https://aws.github.io/aws-lc-rs/requirements/windows).
 
 ### Ground rules for the code
 

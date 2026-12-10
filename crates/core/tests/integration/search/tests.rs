@@ -165,6 +165,20 @@ fn regular_expressions_in_a_selection_see_the_text_around_it() {
 }
 
 #[test]
+fn replace_keeps_lookaround_context_without_extending_the_match() {
+    let text = Rope::from_str("prefix foobar and food");
+    let ahead = regex(r"(?<= )(foo)(?=bar)");
+    assert_eq!(ahead.find_all(&text), [7..10]);
+    assert!(ahead.is_match(&text, 7..10));
+    assert_eq!(ahead.replacement(&text, 7..10, "[$1]"), "[foo]");
+    assert!(!ahead.is_match(&text, 7..11));
+    assert!(!regex(r"foo(?!bar)").is_match(&text, 7..10));
+    let longer = regex(r"(fo+)");
+    assert!(!longer.is_match(&text, 7..9));
+    assert!(longer.replacement(&text, 7..9, "[$1]").is_empty());
+}
+
+#[test]
 fn invalid_regular_expressions_are_errors() {
     let error = Searcher::new(&Query {
         pattern: "(unclosed".into(),

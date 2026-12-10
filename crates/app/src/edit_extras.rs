@@ -247,11 +247,10 @@ fn set_read_only_flag(path: &Path) -> Result<()> {
 
 /// Edit > Column Mode...: how to select columns, as Notepad++ tells it.
 fn show_column_mode(window: &mut gpui_kit::Window, cx: &mut App) {
-    use gpui_kit::component::WindowExt as _;
     use gpui_kit::component::dialog::DialogFooter;
     use gpui_kit::{ParentElement as _, Styled as _, div, px};
     let text = t!("edit-extras.column-mode-help");
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         dialog
             .title(t!("edit-extras.column-mode"))
             .w(px(520.))

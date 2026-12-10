@@ -94,3 +94,37 @@ fn little_evidence_falls_back_to_ansi() {
     let cyrillic = Encoding::Legacy("windows-1251");
     assert_eq!(detect(&bytes, cyrillic).encoding, cyrillic);
 }
+
+#[test]
+fn locale_hints_do_not_override_the_fallback_for_an_ambiguous_byte() {
+    for name in [
+        "GBK",
+        "Big5",
+        "EUC-KR",
+        "windows-1251",
+        "windows-1250",
+        "windows-1253",
+        "windows-1254",
+        "windows-1255",
+        "windows-1256",
+        "windows-1257",
+        "windows-1258",
+        "windows-874",
+    ] {
+        let encoding = Encoding::Legacy(name);
+        assert_eq!(
+            detect(&[0xC0], encoding),
+            Detection {
+                encoding,
+                by: DetectedBy::Ansi
+            }
+        );
+    }
+    assert_eq!(
+        detect_without_guess("élan".as_bytes(), ANSI),
+        Detection {
+            encoding: Encoding::Utf8,
+            by: DetectedBy::Utf8
+        },
+    );
+}

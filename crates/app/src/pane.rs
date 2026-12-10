@@ -288,9 +288,10 @@ impl Pane {
             return self.render_text_with_map(item, cx);
         };
         let mode = preview.read(cx).mode;
+        let in_rail = crate::workbench::enabled(cx) && !self.tabs_hidden;
         let pane = cx.entity().downgrade();
         let workspace = self.workspace.clone();
-        let switch = crate::preview::render_switch(mode, move |mode, _, cx| {
+        let switch = crate::preview::render_switch(mode, in_rail, move |mode, _, cx| {
             if let Some(pane) = pane.upgrade() {
                 pane.update(cx, |pane, cx| pane.set_preview_mode(mode, cx));
             }
@@ -309,12 +310,37 @@ impl Pane {
             .child(resizable_panel().child(preview))
             .into_any_element(),
         };
-        div()
-            .relative()
-            .size_full()
-            .child(body)
-            .child(switch)
-            .into_any_element()
+        if in_rail {
+            // Reserve real layout space; the switch must not cover the document's first line.
+            div()
+                .size_full()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .debug_selector(|| "workbench-preview-rail".into())
+                        .h(px(29.))
+                        .px_2()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_end()
+                        .bg(paint(ui().surface))
+                        .border_b_1()
+                        .border_color(paint(ui().border))
+                        .child(switch),
+                )
+                .child(div().flex_1().min_h_0().min_w_0().child(body))
+                .into_any_element()
+        } else {
+            div()
+                .relative()
+                .size_full()
+                .child(body)
+                .child(switch)
+                .into_any_element()
+        }
     }
 
     /// How a tab dropped at `position` in the text (`bounds`) would split the panes: on the far

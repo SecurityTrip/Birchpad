@@ -280,6 +280,42 @@ fn serve_status(status: u16, body: Vec<u8>) -> (String, std::thread::JoinHandle<
 }
 
 #[test]
+fn https_transport_keeps_platform_trust_and_an_agent_local_provider() {
+    use rustls::crypto::CryptoProvider;
+    use ureq::tls::{RootCerts, TlsProvider};
+
+    let default = CryptoProvider::get_default().cloned();
+    let proxy = ureq::Proxy::new("http://proxy.example:8080").unwrap();
+    let stall = Duration::from_secs(17);
+    let agent = HttpTransport::build("Birchpad (test)", Some(proxy), stall).https_agent();
+    let config = agent.config();
+    let tls = config.tls_config();
+    assert_eq!(tls.provider(), TlsProvider::Rustls);
+    assert!(matches!(tls.root_certs(), RootCerts::PlatformVerifier));
+    assert!(!tls.disable_verification());
+    assert!(tls.use_sni());
+    let crypto = tls.unversioned_rustls_crypto_provider().as_ref().unwrap();
+    assert!(
+        crypto
+            .kx_groups
+            .iter()
+            .any(|group| group.name() == rustls::NamedGroup::X25519MLKEM768)
+    );
+    match (default.as_ref(), CryptoProvider::get_default()) {
+        (None, None) => {}
+        (Some(before), Some(after)) => assert!(std::sync::Arc::ptr_eq(before, after)),
+        _ => panic!("creating the transport changed the process-wide provider"),
+    }
+
+    assert_eq!(config.proxy().unwrap().host(), "proxy.example");
+    assert_eq!(config.timeout_per_read(), Some(stall));
+    let timeouts = config.timeouts();
+    assert_eq!(timeouts.connect, Some(Duration::from_secs(30)));
+    assert_eq!(timeouts.recv_response, Some(Duration::from_secs(30)));
+    assert_eq!(timeouts.recv_body, None);
+}
+
+#[test]
 fn http_transport_reads_and_downloads() {
     let transport = HttpTransport::build("Birchpad/0.1.0 (test)", None, STALL);
     let (base, server) = serve_once(signed(&["1.0.0"]));

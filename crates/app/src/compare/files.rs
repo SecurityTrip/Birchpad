@@ -11,7 +11,7 @@ use std::sync::{
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
-use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _};
+use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, ExternalPaths, FontWeight, HighlightStyle,
     ListAlignment, ListState, SharedString, StyledText, Subscription, Window, div, list,
@@ -90,7 +90,7 @@ type FileSelector = SelectState<SearchableVec<FileOption>>;
 pub(super) fn open(window: &mut Window, cx: &mut App) -> Entity<FileComparison> {
     let compare = cx.new(|cx| FileComparison::new(window, cx));
     let body = compare.clone();
-    window.open_dialog(cx, move |dialog, window, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, window, _| {
         dialog
             .title(t!("file-comparison.title"))
             .w((window.viewport_size().width * 0.94).min(px(1500.)))
@@ -849,7 +849,7 @@ mod tests {
         fs::write(&c, "<a>102</a>\n").unwrap();
         fs::write(&a, "<a>100</a>\n").unwrap();
         fs::write(&b, "<a>101</a>\n").unwrap();
-        let (window, workspace) = test.update(|cx| {
+        let opening = test.update(|cx| {
             gpui_kit::init(cx);
             cx.set_reduce_motion(true);
             cx.set_global(AppState::new(
@@ -860,8 +860,8 @@ mod tests {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
                 cx.new(|cx| Workspace::new(window, cx))
             })
-            .unwrap()
         });
+        let (window, workspace) = test.foreground_executor().block_test(opening).unwrap();
         let visual = VisualTestContext::from_window(window, test).into_mut();
         visual.update(|window, cx| {
             window.activate_window();

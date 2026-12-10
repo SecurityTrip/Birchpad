@@ -851,6 +851,8 @@ pub fn main_menu() -> Vec<Menu> {
             Submenu(Menu::new(
                 "Git",
                 vec![
+                    cmd("panel.commits"),
+                    Separator,
                     cmd("git.blame"),
                     cmd("git.next-change"),
                     cmd("git.previous-change"),
