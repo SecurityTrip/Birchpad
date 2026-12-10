@@ -29,8 +29,16 @@ fn one_line(value: &str) -> String {
 }
 
 fn preview(cell: &Cell) -> String {
-    let mut text = one_line(&cell.text);
-    if cell.truncated {
+    // Keep virtual rows cheap even with long UTF-8/JSON fields and show only a sample.
+    // A clipped preview must not enlarge the hit area or shape hundreds of glyphs.
+    let display = one_line(&cell.text);
+    let mut chars = display.chars();
+    let mut text = chars
+        .by_ref()
+        .take(96)
+        .map(|ch| if ch.is_control() { '�' } else { ch })
+        .collect::<String>();
+    if cell.truncated || chars.next().is_some() {
         text.push('…');
     }
     text
@@ -356,6 +364,7 @@ impl Viewer {
                                         })
                                         .small()
                                         .ghost()
+                                        .min_w_0()
                                         .w_full()
                                         .h_full()
                                         .when(selected == Some(at), |button| button.primary())

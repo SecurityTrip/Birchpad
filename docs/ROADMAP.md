@@ -1264,7 +1264,7 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
 - [x] Tint CSV and TSV columns in the regular text editor, with a View menu switch.
 - [x] Browse multi-gigabyte CSV files without loading the complete table into memory; inspect
       formatted JSON and export long cell values in bounded chunks ([ADR 0085](adr/0085-streamed-csv-viewer.md)).
-- [ ] Verify responsiveness and cancellation on large comparisons and CSV exports, including
+- [x] Verify responsiveness and cancellation on large comparisons and CSV exports, including
       long individual lines and cells.
 - [ ] Release 0.9.4: finalize the changelog and verify the draft artifacts.
 

@@ -32,4 +32,6 @@ does not overwrite an existing file or the source.
 
 The model tests exercise a sparse file larger than 2 GiB and jump to a later record,
 a 2.4 MB JSON value, quoted CRLF, escaped quotes, cancellation and source changes.
-This proves the bounded code path on a synthetic fixture, not typical disk throughput.
+The same sparse fixture can be opened through the GUI test by setting
+`BIRCHPAD_TEST_SPARSE_CSV=1` on Unix. This proves the bounded path on a synthetic fixture,
+not typical disk throughput.

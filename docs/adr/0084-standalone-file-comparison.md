@@ -15,7 +15,8 @@ added when another input is available. Each pane has a searchable file selector.
 can be closed when three are visible, without removing its file from the list.
 
 Only the selected two or three files are read, off the UI thread, with explicit file-size
-and row limits. Align other panes against the leftmost file, with matching insertions
+and row limits (4 MiB and 100,000 logical lines per file). A cancelled or superseded
+comparison stops between bounded stages and its result is not shown. Align other panes against the leftmost file, with matching insertions
 aligned inside the same gap where possible. Whole-line and inline highlighting use the same
 alignment and switch without rereading the files. Navigation visits groups of changed rows.
 

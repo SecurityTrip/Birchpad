@@ -35,6 +35,12 @@ mod view;
 const PAGE_COLUMNS: usize = 6;
 const FRAGMENT_BYTES: usize = 4096;
 
+#[cfg(test)]
+thread_local! {
+    static TEST_VIEW: std::cell::RefCell<Option<gpui_kit::WeakEntity<Viewer>>>
+        = const { std::cell::RefCell::new(None) };
+}
+
 #[derive(Deserialize)]
 struct OpenArgs {
     path: Option<PathBuf>,
@@ -77,6 +83,8 @@ pub(super) fn register_commands(registry: &mut CommandRegistry) {
 
 fn open(path: PathBuf, window: &mut Window, cx: &mut App) {
     let viewer = cx.new(|cx| Viewer::new(path, window, cx));
+    #[cfg(test)]
+    TEST_VIEW.with(|test| *test.borrow_mut() = Some(viewer.downgrade()));
     let closed = viewer.read(cx).closed.clone();
     window.open_dialog(cx, {
         let viewer = viewer.clone();
@@ -757,11 +765,37 @@ mod tests {
     fn direct_command_opens_a_cell_in_a_read_only_dialog_without_new_tabs(
         test: &mut TestAppContext,
     ) {
+        use std::io::{Read as _, Seek as _, SeekFrom};
+
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("large.csv");
-        let json = r#"{"note":[1,2],"active":true}"#.replace('"', r#""""#);
-        let data = format!("order_id,note\n1,\"{}\"\n2,\"{json}\"\n", "á".repeat(3000));
-        fs::write(&file, &data).unwrap();
+        let sparse = cfg!(unix) && std::env::var_os("BIRCHPAD_TEST_SPARSE_CSV").is_some();
+        let mut fixture = fs::File::create(&file).unwrap();
+        fixture
+            .write_all("order_id,note\n1,\"áá".as_bytes())
+            .unwrap();
+        if sparse {
+            fixture
+                .seek(SeekFrom::Start(2 * 1024 * 1024 * 1024 + 137))
+                .unwrap();
+        } else {
+            fixture.write_all("á".repeat(3000).as_bytes()).unwrap();
+        }
+        fixture.write_all(b"\"\n").unwrap();
+        let json_offset = fixture.stream_position().unwrap();
+        let json = if sparse {
+            format!(
+                r#"{{"note":[1,2],"active":true,"text":"{}"}}"#,
+                "x".repeat(2_400_000)
+            )
+        } else {
+            r#"{"note":[1,2],"active":true}"#.to_owned()
+        }
+        .replace('"', r#""""#);
+        let tail = format!("2,\"{json}\"\n");
+        fixture.write_all(tail.as_bytes()).unwrap();
+        let size = fixture.metadata().unwrap().len();
+        drop(fixture);
         let (window, workspace) = test.update(|cx| {
             gpui_kit::init(cx);
             cx.set_reduce_motion(true);
@@ -798,14 +832,17 @@ mod tests {
         });
         visual.run_until_parked();
         assert!(visual.debug_bounds("csv-large-table").is_some());
-        let cell = visual
-            .debug_bounds("csv-large-cell-1-1")
-            .expect("second row and column");
-        visual.simulate_click(cell.center(), gpui_kit::Modifiers::none());
-        visual.run_until_parked();
-        assert!(visual.debug_bounds("csv-large-detail").is_some());
-        assert!(visual.debug_bounds("csv-large-save").is_some());
-        assert!(visual.debug_bounds("csv-large-json-pretty").is_none());
+        let opened = TEST_VIEW.with(|test| test.borrow().as_ref().unwrap().upgrade().unwrap());
+        if !sparse {
+            let cell = visual
+                .debug_bounds("csv-large-cell-1-1")
+                .expect("second row and column");
+            visual.simulate_click(cell.center(), gpui_kit::Modifiers::none());
+            visual.run_until_parked();
+            assert!(visual.debug_bounds("csv-large-detail").is_some());
+            assert!(visual.debug_bounds("csv-large-save").is_some());
+            assert!(visual.debug_bounds("csv-large-json-pretty").is_none());
+        }
         let json_cell = visual
             .debug_bounds("csv-large-cell-2-1")
             .expect("JSON cell");
@@ -813,7 +850,23 @@ mod tests {
         visual.run_until_parked();
         let raw_toggle = visual
             .debug_bounds("csv-large-json-raw")
-            .expect("JSON mode available");
+            .unwrap_or_else(|| {
+                visual.update(|_, cx| {
+                    let viewer = opened.read(cx);
+                    panic!(
+                        "JSON mode not available: row {:?}, notice {:?}, busy={}, cell {:?}",
+                        viewer.page.as_ref().map(|p| p.table.first_row),
+                        viewer.notice,
+                        viewer.phase != Phase::Idle,
+                        viewer.detail.as_ref().map(|d| (
+                            d.at.row,
+                            d.at.column,
+                            d.json_checked,
+                            d.json.is_some()
+                        ))
+                    );
+                })
+            });
         visual.simulate_click(raw_toggle.center(), gpui_kit::Modifiers::none());
         visual.run_until_parked();
         assert!(visual.debug_bounds("csv-large-json-pretty").is_some());
@@ -822,6 +875,11 @@ mod tests {
             assert_eq!(workspace.all_views(cx).len(), 1);
             assert!(!workspace.is_split(cx));
         });
-        assert_eq!(fs::read_to_string(&file).unwrap(), data);
+        let mut source = fs::File::open(&file).unwrap();
+        assert_eq!(source.metadata().unwrap().len(), size);
+        source.seek(SeekFrom::Start(json_offset)).unwrap();
+        let mut unchanged = String::new();
+        source.read_to_string(&mut unchanged).unwrap();
+        assert_eq!(unchanged, tail);
     }
 }
