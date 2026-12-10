@@ -677,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-cli"
-version = "0.8.3"
+version = "0.9.4"
 dependencies = [
  "interprocess",
  "serde",
@@ -846,7 +846,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-io"
-version = "0.9.0"
+version = "0.9.4"
 dependencies = [
  "birchpad-core",
  "birchpad-i18n",
@@ -961,7 +961,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-print-dialog"
-version = "0.7.5"
+version = "0.9.4"
 dependencies = [
  "anyhow",
  "birchpad-theme",
@@ -1030,7 +1030,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-syntax"
-version = "0.9.0"
+version = "0.9.4"
 dependencies = [
  "birchpad-core",
  "birchpad-i18n",
@@ -1151,7 +1151,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-tray"
-version = "0.8.3"
+version = "0.9.4"
 dependencies = [
  "anyhow",
  "birchpad-tray",
