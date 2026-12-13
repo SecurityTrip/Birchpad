@@ -19,7 +19,6 @@ use birchpad_tools::{
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Subscription, UniformListScrollHandle, Window,
     component::{
-        WindowExt as _,
         dialog::DialogFooter,
         input::{InputEvent, InputState},
     },
@@ -86,7 +85,7 @@ fn open(path: PathBuf, window: &mut Window, cx: &mut App) {
     #[cfg(test)]
     TEST_VIEW.with(|test| *test.borrow_mut() = Some(viewer.downgrade()));
     let closed = viewer.read(cx).closed.clone();
-    window.open_dialog(cx, {
+    birchpad_ui::open_dialog(window, cx, {
         let viewer = viewer.clone();
         move |dialog, window, _| {
             let closed = closed.clone();
@@ -822,7 +821,7 @@ mod tests {
         fixture.write_all(tail.as_bytes()).unwrap();
         let size = fixture.metadata().unwrap().len();
         drop(fixture);
-        let (window, workspace) = test.update(|cx| {
+        let opening = test.update(|cx| {
             gpui_kit::init(cx);
             cx.set_reduce_motion(true);
             cx.set_global(AppState::new(
@@ -833,8 +832,8 @@ mod tests {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
                 cx.new(|cx| Workspace::new(window, cx))
             })
-            .unwrap()
         });
+        let (window, workspace) = test.foreground_executor().block_test(opening).unwrap();
         let visual = VisualTestContext::from_window(window, test).into_mut();
         visual.update(|window, cx| {
             window.activate_window();

@@ -152,6 +152,8 @@ pub struct EditorView {
     blink: Task<()>,
     /// Geometry of the last frame, for mouse and IME hit testing.
     pub layout: Option<Layout>,
+    /// Lines targeted by the current right-click: a whole selection or just the clicked row.
+    pub git_context_lines: Option<(ByteRange<usize>, bool)>,
     pub(crate) highlight_cache: Option<layout::HighlightCache>,
     pub(crate) csv_columns: Option<layout::csv_columns::Cache>,
     /// Occurrences of the selected word around the visible text.
@@ -294,6 +296,7 @@ impl EditorView {
             focused: false,
             blink: Task::ready(()),
             layout: None,
+            git_context_lines: None,
             highlight_cache: None,
             csv_columns: None,
             smart_highlight: None,

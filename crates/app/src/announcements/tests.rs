@@ -4,7 +4,7 @@ use serde_json::json;
 use super::*;
 
 fn window(test: &mut TestAppContext) -> &mut VisualTestContext {
-    let (window, _) = test.update(|cx| {
+    let opening = test.update(|cx| {
         gpui_kit::init(cx);
         cx.set_reduce_motion(true);
         cx.set_global(AppState::new(
@@ -16,8 +16,8 @@ fn window(test: &mut TestAppContext) -> &mut VisualTestContext {
         gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
             cx.new(|cx| crate::workspace::Workspace::new(window, cx))
         })
-        .unwrap()
     });
+    let (window, _) = test.foreground_executor().block_test(opening).unwrap();
     let visual = VisualTestContext::from_window(window, test).into_mut();
     visual.update(|window, _| window.activate_window());
     visual.run_until_parked();
@@ -276,6 +276,37 @@ fn opening_from_the_badge_clears_the_counter_and_project_toast(test: &mut TestAp
     visual.run_until_parked();
     assert!(visual.debug_bounds("notification-center-badge").is_none());
     assert!(visual.debug_bounds("open-notifications").is_none());
+}
+
+#[gpui_kit::test]
+fn notification_center_adapts_to_workbench_and_keeps_classic_available(test: &mut TestAppContext) {
+    let visual = window(test);
+    visual.simulate_resize(gpui_kit::size(px(470.), px(410.)));
+    visual.update(|window, cx| {
+        cx.global_mut::<AppState>().settings.appearance.workbench = true;
+        complete(Ok(Some((fresh(1), None))), window, cx);
+    });
+    visual.run_until_parked();
+    click(visual, "notification-center-badge");
+    let actions = visual
+        .debug_bounds("workbench-notification-actions")
+        .expect("Workbench groups notification actions");
+    assert!(actions.origin.x >= px(0.) && actions.origin.x + actions.size.width <= px(470.));
+    assert!(visual.debug_bounds("notification-center-card").is_some());
+    assert!(visual.debug_bounds("notification-center-badge").is_none());
+    click(visual, "notification-close");
+
+    visual.update(|window, cx| {
+        cx.global_mut::<AppState>().settings.appearance.workbench = false;
+        show(window, cx);
+    });
+    visual.run_until_parked();
+    assert!(
+        visual
+            .debug_bounds("workbench-notification-actions")
+            .is_none()
+    );
+    assert!(visual.debug_bounds("notification-center-card").is_some());
 }
 
 #[gpui_kit::test]

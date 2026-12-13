@@ -1,0 +1,22 @@
+# The dark palette of birchpad.ru, over the complete Dark theme.
+[editor]
+text = "#e6e0cf"
+background = "#171d19"
+selection = "#284739"
+caret = "#6cc08b"
+current-line = "#1f2722"
+gutter-background = "#1a211c"
+gutter-text = "#a29686"
+gutter-border = "#2b3630"
+
+[ui]
+background = "#121814"
+surface = "#18201b"
+border = "#2b3630"
+text = "#ece6d6"
+muted = "#bdb4a3"
+selected = "#294337"
+hovered = "#223229"
+accent = "#6cc08b"
+directory = "#d6b574"
+heading = "#1c2520"

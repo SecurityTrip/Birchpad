@@ -5,12 +5,14 @@
 
 mod app_state;
 mod commands;
+mod dialog;
 mod keymap;
 pub mod path_dialog;
 mod report;
 
 pub use app_state::{AppState, SessionPaths};
 pub use commands::{CommandRegistry, CommandTarget, Handler, RunCommand};
+pub use dialog::open_dialog;
 pub use keymap::{
     ActiveKeymap, bind_keymap, key_bindings, reload_keymap, replace_command_bindings,
 };

@@ -111,14 +111,18 @@ pub fn translated_line_ending(line_ending: LineEnding) -> String {
     t!(key)
 }
 
-fn section(child: impl IntoElement) -> gpui_kit::Div {
+fn section(child: impl IntoElement, workbench: bool) -> gpui_kit::Div {
     div()
         .flex()
         .items_center()
         .h_full()
         .px_3()
-        .border_l_1()
-        .border_color(crate::theme::paint(crate::theme::ui().border))
+        .when(workbench, |section| section.px_2())
+        .when(!workbench, |section| {
+            section
+                .border_l_1()
+                .border_color(crate::theme::paint(crate::theme::ui().border))
+        })
         .child(child)
 }
 
@@ -127,15 +131,17 @@ pub fn render<V: 'static>(
     ansi: Encoding,
     cx: &mut Context<V>,
 ) -> impl IntoElement {
+    let workbench = crate::workbench::enabled(cx);
     let mut bar = widgets::bar(BarColors::surface(), Line::Over)
-        .h(px(24.))
+        .h(px(if workbench { 26. } else { 24. }))
+        .when(workbench, |bar| bar.px_2())
         .text_size(px(12.));
     // A download of an update that no window shows.
     let update = crate::updates::Updates::download(cx)
         .filter(|download| download.in_status_bar())
         .cloned()
-        .map(|download| section(crate::updates::status_bar_item(download)));
-    let badge = crate::announcements::badge(cx).map(section);
+        .map(|download| section(crate::updates::status_bar_item(download), workbench));
+    let badge = crate::announcements::badge(cx).map(|badge| section(badge, workbench));
     let Some(info) = info else {
         return bar
             .child(
@@ -159,9 +165,9 @@ pub fn render<V: 'static>(
     bar = bar
         .children(update)
         .children(badge)
-        .child(section(length))
-        .child(section(position))
-        .child(section(selection))
+        .child(section(length, workbench))
+        .child(section(position, workbench))
+        .child(section(selection, workbench))
         .child(section(
             Button::new("status-eol")
                 .debug_selector(|| "status-eol".into())
@@ -171,6 +177,7 @@ pub fn render<V: 'static>(
                 .dropdown_menu_with_anchor(gpui_kit::Anchor::BottomLeft, move |menu, _, _| {
                     eol_menu(menu, format.line_ending)
                 }),
+            workbench,
         ))
         .child(section(
             Button::new("status-encoding")
@@ -182,8 +189,9 @@ pub fn render<V: 'static>(
                     gpui_kit::Anchor::BottomLeft,
                     move |menu, window, cx| encoding_menu(menu, format, ansi, window, cx),
                 ),
+            workbench,
         ))
-        .child(section(mode));
+        .child(section(mode, workbench));
     bar
 }
 

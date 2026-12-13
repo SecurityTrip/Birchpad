@@ -325,7 +325,8 @@ impl HttpTransport {
     pub fn build(user_agent: &str, proxy: Option<ureq::Proxy>, stall: Duration) -> Self {
         use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
-        let crypto = Arc::new(rustls::crypto::ring::default_provider());
+        // Select the backend for this agent only; other HTTP clients own their TLS settings.
+        let crypto = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let tls = TlsConfig::builder()
             .provider(TlsProvider::Rustls)
             .root_certs(RootCerts::PlatformVerifier)

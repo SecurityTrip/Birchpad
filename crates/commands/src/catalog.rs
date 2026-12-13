@@ -296,6 +296,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     workspace("panel.document-map", "Document Map"),
     workspace("panel.plugin", "Plugin Panel"),
     workspace("panel.document-list", "Document List"),
+    workspace("panel.commits", "Commits"),
     workspace("panel.function-list", "Function List"),
     workspace("panel.clipboard-history", "Clipboard History"),
     workspace("panel.character-panel", "Character Panel"),
@@ -530,7 +531,8 @@ pub const COMMANDS: &[CommandSpec] = &[
     workspace("hex.find", "Find in HEX"),
     workspace("hex.switch-column", "Switch Between Hex and Text"),
     // Compare: the active document with the other view's, or with the tab before it
-    workspace("compare.compare", "Compare"),
+    workspace("compare.compare", "Quick Compare Tabs"),
+    workspace("compare.choose-tab", "Compare Tabs…"),
     workspace("compare.clear", "Clear Results"),
     workspace("compare.with-saved", "Diff since Last Save"),
     workspace("compare.with-clipboard", "Compare to Clipboard"),

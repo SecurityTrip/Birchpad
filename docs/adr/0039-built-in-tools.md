@@ -12,7 +12,8 @@ third-party ports.
 ## Decision
 
 - **They are compiled into Birchpad,** as pure functions in `birchpad-tools` (no window), with
-  their commands and menus in the application, under the Plugins menu as in Notepad++.
+  their commands and menus in the application, originally under the Plugins menu as in
+  Notepad++. Starting in 0.9.5, Compare is under Tools → Compare ([ADR 0084](0084-standalone-file-comparison.md)).
 - **JSON:** checking against RFC 8259 with the place of the first error; formatting one value
   or member per line with the editor's indentation and line ending; putting it on one line.
   Strings and numbers are copied as written, so formatting never changes a value; nesting is
