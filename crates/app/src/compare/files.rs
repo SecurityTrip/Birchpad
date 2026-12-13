@@ -1,4 +1,4 @@
-//! Tools > Compare Files: a read-only diff with separate on-disk inputs, no editor tabs.
+//! Tools > Compare > Compare Files: a read-only diff with separate on-disk inputs, no editor tabs.
 
 mod model;
 
@@ -97,6 +97,12 @@ pub(super) fn open(window: &mut Window, cx: &mut App) -> Entity<FileComparison> 
             .child(body.clone())
     });
     compare
+}
+
+pub(super) fn open_pair(first: PathBuf, second: PathBuf, window: &mut Window, cx: &mut App) {
+    open(window, cx).update(cx, |comparison, cx| {
+        comparison.accept_paths(vec![first, second], true, window, cx);
+    });
 }
 
 enum Status {
@@ -253,6 +259,16 @@ impl FileComparison {
     }
 
     fn accept(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        self.accept_paths(paths, false, window, cx);
+    }
+
+    fn accept_paths(
+        &mut self,
+        paths: Vec<PathBuf>,
+        require_pair: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if paths.len() > MAX_FILES {
             crate::workspace::report_error(
                 &anyhow::anyhow!("{}", t!("file-comparison.file-limit", limit = MAX_FILES)),
@@ -271,6 +287,18 @@ impl FileComparison {
                             Ok::<_, anyhow::Error>(FileInput { path, canonical })
                         })
                         .collect::<Result<Vec<_>, _>>()
+                        .and_then(|inputs| {
+                            if require_pair
+                                && let [first, second] = inputs.as_slice()
+                                && first.canonical == second.canonical
+                            {
+                                anyhow::bail!(
+                                    "{}",
+                                    t!("compare.a-document-is-the-same-as-itself-open-another-on")
+                                );
+                            }
+                            Ok(inputs)
+                        })
                 })
                 .await;
             this.update_in(cx, |this, window, cx| {

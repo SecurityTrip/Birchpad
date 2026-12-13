@@ -58,7 +58,8 @@ command:
     refresh: "Actualizar lista en línea"
   compare:
     clear: "Limpiar resultados"
-    compare: "Comparar"
+    compare: "Comparar pestañas rápidamente"
+    choose-tab: "Comparar pestañas…"
     ignore-case: "Ignorar mayúsculas y minúsculas"
     ignore-spaces: "Ignorar espacios"
     next: "Siguiente diferencia"
@@ -497,6 +498,9 @@ file-comparison:
   file-limit: "Puedes añadir hasta {limit} archivos distintos."
 
 compare:
+  compare-with: "Comparar con…"
+  choose-tab-partner: "Elige otra pestaña abierta"
+  choose-file-partner: "Elige un segundo archivo para comparar"
   a-document-is-the-same-as-itself-open-another-on: "Un documento es igual a sí mismo: abra otro para compararlo"
   clipboard-title: "Portapapeles"
   git-cannot-run: "Git no puede ser ejecutado: {reason}"
@@ -879,6 +883,7 @@ menu:
   collapse-level: "Plegar nivel"
   comment-uncomment: "Comentar/Descomentar"
   compare: "Comparar"
+  compare-current-document-with: "Comparar el documento actual con…"
   compare-with-last-commit: "Comparar con Último Commit"
   content-length-ascending: "Longitud del Contenido Ascendente"
   content-length-descending: "Longitud de contenido descendente"

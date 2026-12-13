@@ -1090,3 +1090,51 @@ fn rollback_file_requires_confirmation_and_keeps_unsaved_editor_changes(cx: &mut
     assert!(crate::workspace::active_text(&workspace, cx).contains("unsaved "));
     assert!(!birchpad_ui::take_errors().is_empty());
 }
+
+#[gpui_kit::test]
+fn folder_file_compare_with_picks_the_second_file_without_opening_editor_tabs(
+    test: &mut TestAppContext,
+) {
+    use crate::workspace::click_on;
+    use birchpad::path_dialog::NO_SYSTEM_DIALOG;
+    use gpui_kit::MouseButton;
+
+    let dir = tree(&["first.txt", "second.txt"]);
+    let first = dir.path().join("first.txt");
+    let second = dir.path().join("second.txt");
+    fs::write(&second, "changed").unwrap();
+    let (workspace, cx) = open_workspace(test);
+    add(&workspace, dir.path(), cx);
+    let panel = panel(&workspace, cx);
+    let row = panel.read_with(cx, |panel, _| {
+        panel
+            .rows()
+            .iter()
+            .position(|row| row.path == first)
+            .unwrap()
+    });
+    let selector: &'static str = format!("folder-row-{row}").leak();
+    let before = tab_names(&workspace, cx);
+    let open = |cx: &mut VisualTestContext| {
+        click_on(selector, MouseButton::Right, cx);
+        cx.run_until_parked();
+        click_on("compare-with-file-menu-item", MouseButton::Left, cx);
+        cx.run_until_parked();
+    };
+    NO_SYSTEM_DIALOG.set(true);
+    open(cx);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("file-compare").is_none());
+
+    open(cx);
+    cx.simulate_input(second.to_str().unwrap());
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    NO_SYSTEM_DIALOG.set(false);
+
+    assert!(cx.debug_bounds("file-compare-result").is_some());
+    assert_eq!(tab_names(&workspace, cx), before);
+    assert_eq!(fs::read_to_string(first).unwrap(), "text");
+    assert_eq!(fs::read_to_string(second).unwrap(), "changed");
+}

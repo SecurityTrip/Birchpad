@@ -531,7 +531,8 @@ pub const COMMANDS: &[CommandSpec] = &[
     workspace("hex.find", "Find in HEX"),
     workspace("hex.switch-column", "Switch Between Hex and Text"),
     // Compare: the active document with the other view's, or with the tab before it
-    workspace("compare.compare", "Compare"),
+    workspace("compare.compare", "Quick Compare Tabs"),
+    workspace("compare.choose-tab", "Compare Tabs…"),
     workspace("compare.clear", "Clear Results"),
     workspace("compare.with-saved", "Diff since Last Save"),
     workspace("compare.with-clipboard", "Compare to Clipboard"),

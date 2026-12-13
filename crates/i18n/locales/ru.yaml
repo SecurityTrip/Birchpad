@@ -58,7 +58,8 @@ command:
     refresh: "Обновить онлайн-список"
   compare:
     clear: "Очистить результаты"
-    compare: "Сравнение"
+    compare: "Быстро сравнить вкладки"
+    choose-tab: "Сравнить вкладки…"
     ignore-case: "Игнорировать регистр"
     ignore-spaces: "Игнорировать пробелы"
     next: "Следующее различие"
@@ -497,6 +498,9 @@ file-comparison:
   file-limit: "Можно добавить до {limit} разных файлов."
 
 compare:
+  compare-with: "Сравнить с…"
+  choose-tab-partner: "Выберите другую открытую вкладку"
+  choose-file-partner: "Выберите второй файл для сравнения"
   a-document-is-the-same-as-itself-open-another-on: "документ совпадает сам с собой: откройте другой, чтобы сравнить"
   clipboard-title: "Буфер обмена"
   git-cannot-run: "не удаётся запустить Git: {reason}"
@@ -879,6 +883,7 @@ menu:
   collapse-level: "Свернуть уровень"
   comment-uncomment: "Комментирование"
   compare: "Сравнение"
+  compare-current-document-with: "Сравнить текущий документ с…"
   compare-with-last-commit: "Сравнить с последним коммитом"
   content-length-ascending: "По размеру, по возрастанию"
   content-length-descending: "По размеру, по убыванию"

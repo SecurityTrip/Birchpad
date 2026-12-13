@@ -1242,11 +1242,11 @@ impl FolderWorkspace {
             }
             menu = menu.separator();
             if !row.is_dir {
-                let (workspace, file) = (workspace.clone(), path.clone());
+                let (open_workspace, file) = (workspace.clone(), path.clone());
                 menu = menu.item(
                     PopupMenuItem::new(t!("panels.folder-workspace.open")).on_click(
                         move |_, window, cx| {
-                            workspace
+                            open_workspace
                                 .update(cx, |workspace, cx| workspace.open_path(&file, window, cx))
                                 .ok();
                         },
@@ -1257,6 +1257,10 @@ impl FolderWorkspace {
                     PopupMenuItem::new(t!("panels.folder-workspace.open-with-system"))
                         .on_click(move |_, _, cx| cx.open_with_system(&file)),
                 );
+                menu = menu.item(crate::compare::compare_file_menu_item(
+                    workspace.clone(),
+                    path.clone(),
+                ));
                 menu = menu.separator();
             }
             menu = menu

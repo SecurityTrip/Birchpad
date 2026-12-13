@@ -17,7 +17,10 @@ A fast, extensible, cross-platform text editor in the spirit of Notepad++, writt
 
 ## Everyday file tools (0.9.4)
 
-- **Tools → Compare Files…** compares local text files in two or three read-only panes,
+- **Tools → Compare → Compare Tabs…** compares the current editor tab with another open
+  tab and follows edits. Use **Compare With…** from the tab or a file in the tree to start
+  from that source.
+- **Tools → Compare → Compare Files…** compares local text files in two or three read-only panes,
   with a searchable file list and whole-line or inline differences.
 - **Tools → JSON to YAML / YAML to JSON** converts the active document locally and opens
   the result in a new editable tab.

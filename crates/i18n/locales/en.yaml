@@ -59,7 +59,8 @@ command:
     refresh: "Refresh Online List"
   compare:
     clear: "Clear Results"
-    compare: "Compare"
+    compare: "Quick Compare Tabs"
+    choose-tab: "Compare Tabs…"
     ignore-case: "Ignore Case"
     ignore-spaces: "Ignore Spaces"
     next: "Next Difference"
@@ -498,6 +499,9 @@ file-comparison:
   file-limit: "You can add up to {limit} different files."
 
 compare:
+  compare-with: "Compare with…"
+  choose-tab-partner: "Choose another open tab"
+  choose-file-partner: "Choose a file to compare with"
   a-document-is-the-same-as-itself-open-another-on: "a document is the same as itself: open another one to compare it with"
   clipboard-title: "Clipboard"
   git-cannot-run: "Git cannot be run: {reason}"
@@ -880,6 +884,7 @@ menu:
   collapse-level: "Collapse Level"
   comment-uncomment: "Comment/Uncomment"
   compare: "Compare"
+  compare-current-document-with: "Compare Current Document With"
   compare-with-last-commit: "Compare with Last Commit"
   content-length-ascending: "Content Length Ascending"
   content-length-descending: "Content Length Descending"

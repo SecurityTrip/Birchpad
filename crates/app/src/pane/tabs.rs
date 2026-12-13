@@ -57,16 +57,17 @@ impl Pane {
         let view = item.clone();
         let marks = item.read(cx).tab;
         move |menu, _, _| {
-            let entry = |invocation: Invocation, label: String| {
+            let bind = |invocation: Invocation, item: PopupMenuItem| {
                 let pane = pane.clone();
                 let view = view.clone();
-                PopupMenuItem::new(label).on_click(move |_: &ClickEvent, _, cx| {
+                item.on_click(move |_: &ClickEvent, _, cx| {
                     let invocation = invocation.clone();
                     let view = Some(view.clone());
                     pane.update(cx, |_, cx| cx.emit(PaneEvent::Command { view, invocation }))
                         .ok();
                 })
             };
+            let entry = |invocation, label: String| bind(invocation, PopupMenuItem::new(label));
             let command = |id: &str| entry(Invocation::new(id), crate::menus::command_title(id));
             let mut menu = menu
                 .item(command("file.close"))
@@ -83,6 +84,14 @@ impl Pane {
                 .item(command("file.rename"))
                 .item(command("file.move-to-recycle-bin"))
                 .item(command("file.reload"))
+                .item(bind(
+                    Invocation::new("compare.choose-tab"),
+                    PopupMenuItem::element(|_, _| {
+                        div()
+                            .debug_selector(|| "compare-with-tab-menu-item".into())
+                            .child(t!("compare.compare-with"))
+                    }),
+                ))
                 .separator()
                 .item(entry(
                     Invocation::with_args(

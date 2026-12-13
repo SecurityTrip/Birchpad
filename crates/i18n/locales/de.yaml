@@ -57,7 +57,8 @@ command:
     refresh: "Online-Liste aktualisieren"
   compare:
     clear: "Ergebnisse löschen"
-    compare: "Vergleichen"
+    compare: "Tabs schnell vergleichen"
+    choose-tab: "Tabs vergleichen…"
     ignore-case: "Groß-/Kleinschreibung ignorieren"
     ignore-spaces: "Leerzeichen ignorieren"
     next: "Nächster Unterschied"
@@ -496,6 +497,9 @@ file-comparison:
   file-limit: "Du kannst bis zu {limit} verschiedene Dateien hinzufügen."
 
 compare:
+  compare-with: "Vergleichen mit…"
+  choose-tab-partner: "Anderen geöffneten Tab auswählen"
+  choose-file-partner: "Zweite Datei zum Vergleich auswählen"
   a-document-is-the-same-as-itself-open-another-on: "Ein Dokument gleicht sich selbst: Öffnen Sie ein anderes, um es damit zu vergleichen"
   clipboard-title: "Zwischenablage"
   git-cannot-run: "Git kann nicht ausgeführt werden: {reason}"
@@ -878,6 +882,7 @@ menu:
   collapse-level: "Ebene einklappen"
   comment-uncomment: "Kommentieren/Auskommentieren"
   compare: "Vergleichen"
+  compare-current-document-with: "Aktuelles Dokument vergleichen mit…"
   compare-with-last-commit: "Mit letztem Commit vergleichen"
   content-length-ascending: "Inhaltslänge aufsteigend"
   content-length-descending: "Inhaltslänge absteigend"

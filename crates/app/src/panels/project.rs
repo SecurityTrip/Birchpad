@@ -722,6 +722,8 @@ impl ProjectPanel {
                 }
                 RowKind::File { path, .. } => {
                     let (opened, modified) = (path.clone(), address.clone());
+                    let compare =
+                        crate::compare::compare_file_menu_item(workspace.clone(), path.clone());
                     let workspace = workspace.clone();
                     let menu = menu
                         .item(PopupMenuItem::new("Open").on_click(move |_, window, cx| {
@@ -731,6 +733,7 @@ impl ProjectPanel {
                                 })
                                 .ok();
                         }))
+                        .item(compare)
                         .item(item(
                             "Modify File Path...",
                             Box::new(move |panel, window, cx| {

@@ -29,3 +29,8 @@ remain the workflow for those buffers.
 The application can compare local files with no dependencies on a workspace, network or
 existing tabs. Switching panes reuses the same view. The window never saves inputs or
 changes an existing editor comparison.
+
+In 0.9.5 both entry points move under **Tools → Compare**. A tab's **Compare With…**
+chooses another open buffer for live comparison, while the file tree's **Compare With…**
+chooses another local path and fills the two read-only panes. The two modes and their
+command IDs remain separate.

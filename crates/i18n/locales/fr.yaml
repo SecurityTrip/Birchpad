@@ -59,7 +59,8 @@ command:
     refresh: "Actualiser la liste en ligne"
   compare:
     clear: "Effacer les résultats"
-    compare: "Comparer"
+    compare: "Comparer rapidement les onglets"
+    choose-tab: "Comparer les onglets…"
     ignore-case: "Ignorer la casse"
     ignore-spaces: "Ignorer les espaces"
     next: "Différence suivante"
@@ -498,6 +499,9 @@ file-comparison:
   file-limit: "Vous pouvez ajouter jusqu’à {limit} fichiers différents."
 
 compare:
+  compare-with: "Comparer avec…"
+  choose-tab-partner: "Choisissez un autre onglet ouvert"
+  choose-file-partner: "Choisissez un second fichier à comparer"
   a-document-is-the-same-as-itself-open-another-on: "un document est identique à lui-même : ouvrez-en un autre pour le comparer"
   clipboard-title: "Presse-papiers"
   git-cannot-run: "Impossible de lancer Git : {reason}"
@@ -880,6 +884,7 @@ menu:
   collapse-level: "Replier le niveau"
   comment-uncomment: "Commenter/décommenter"
   compare: "Comparer"
+  compare-current-document-with: "Comparer le document actif avec…"
   compare-with-last-commit: "Comparer au dernier commit"
   content-length-ascending: "Longueur du contenu croissante"
   content-length-descending: "Longueur du contenu décroissante"
