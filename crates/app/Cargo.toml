@@ -42,7 +42,7 @@ birchpad-update = { workspace = true, features = ["installer"] }
 birchpad-view.workspace = true
 jiff = { workspace = true, features = ["tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 futures = "0.3"
-gpui-kit = "0.11"
+gpui-kit = "1.0"
 raw-window-handle = "0.6"
 semver = "1"
 serde.workspace = true
@@ -80,7 +80,7 @@ birchpad-editor = { workspace = true, features = ["test-support"] }
 birchpad-ui = { workspace = true, features = ["test-support"] }
 # Tests switch the language each in its own thread.
 birchpad-i18n = { workspace = true, features = ["per-thread"] }
-gpui-kit = { version = "0.11", features = ["test-support"] }
+gpui-kit = { version = "1.0", features = ["test-support"] }
 # The SHA-256 of an update package served in a test.
 sha2 = "0.11"
 # The PlantUML packages served in tests; the version birchpad-update builds.
