@@ -138,6 +138,22 @@ cargo +nightly fuzz run session fuzz/corpus/session fuzz/seeds/session
 cargo test -p birchpad --features e2e --test e2e
 ```
 
+Для интерактивной проверки окон запустите отдельный экземпляр отладочной сборки с
+драйвером GPUI Kit. Вводите в терминале по одной команде на строку. Попробуйте `windows`,
+`type Birchpad`, `key ctrl-a` и `quit`. На каждую команду драйвер отвечает в формате JSON.
+По умолчанию драйвер выключен. Релизная сборка игнорирует переменную окружения.
+В Windows работает ввод, а снимки экрана и запись видео недоступны.
+Запускайте эту сборку без прав администратора.
+
+```powershell
+$env:GPUI_KIT_DRIVER = "stdin"
+try {
+    cargo run -p birchpad --features ui-driver -- -multiInst -nosession -noPlugin -settingsDir=target/driver-profile
+} finally {
+    Remove-Item Env:GPUI_KIT_DRIVER
+}
+```
+
 Проверки времени — тесты с пометкой `#[ignore = "... run in release"]`: каждая печатает то, что
 измерила, и падает, если вышла за свой предел (`birchpad_core::timing::within`). Процесс
 Performance выполняет их каждую ночь; чтобы запустить самому:

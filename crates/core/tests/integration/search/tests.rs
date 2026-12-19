@@ -113,8 +113,24 @@ fn empty_matches_replace_like_notepad_plus_plus() {
             (4..4, "// ".to_owned())
         ]
     );
+    let reversed = text.len()..0;
+    assert!(regex("^").find_all_in(&text, reversed.clone()).is_empty());
+    assert!(regex("^").replacements(&text, reversed, "// ").is_empty());
     // No empty match right where a match ended.
     assert_eq!(regex("a*").find_all(&Rope::from_str("aab")), [0..2, 3..3]);
+}
+
+#[test]
+fn replace_all_keeps_captures_outside_the_consumed_match() {
+    let text = Rope::from_str("x1 x2 x3");
+    assert_eq!(
+        regex(r"(x)\K(\d)").replacements(&text, 3..8, "$2$1"),
+        [(4..5, "2x".into()), (7..8, "3x".into())]
+    );
+    assert_eq!(
+        regex(r"x(?=(\d))").replacements(&text, 0..5, "$1"),
+        [(0..1, "1".into()), (3..4, "2".into())]
+    );
 }
 
 #[test]

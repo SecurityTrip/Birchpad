@@ -53,6 +53,8 @@ toml.workspace = true
 trash = "5"
 
 [features]
+# Interactive inspection of debug windows via GPUI_KIT_DRIVER.
+ui-driver = ["gpui-kit/driver"]
 # Runs the script named by BIRCHPAD_E2E_SCRIPT once started, for the end-to-end tests
 # (`cargo test -p birchpad --features e2e --test e2e`). Release builds leave it out.
 e2e = ["birchpad-find-bar/e2e", "birchpad-search-results/test-support"]

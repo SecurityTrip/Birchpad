@@ -139,6 +139,12 @@ fn uninstalling() {
 
 /// Runs Birchpad with the process's command line, until its last window closes.
 pub fn run() {
+    // A restart as administrator can inherit the debug driver's input channel.
+    #[cfg(all(windows, debug_assertions, feature = "ui-driver"))]
+    if std::env::var_os("GPUI_KIT_DRIVER").is_some() && admin_file::is_admin() {
+        eprintln!("birchpad: unset GPUI_KIT_DRIVER before running as administrator");
+        return;
+    }
     #[cfg(windows)]
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     #[cfg(windows)]

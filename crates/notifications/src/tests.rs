@@ -176,6 +176,42 @@ fn persisted_attempt_throttles_restarts_and_handles_clock_changes() {
 }
 
 #[test]
+fn feed_limit_accepts_exact_size_and_rejects_one_more_byte() {
+    let agent = ureq::Agent::new_with_config(ureq::Agent::config_builder().proxy(None).build());
+    for size in [MAX_FEED_BYTES, MAX_FEED_BYTES + 1] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/feed", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            for line in BufReader::new(&stream).lines() {
+                if line.unwrap().is_empty() {
+                    break;
+                }
+            }
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {size}\r\n\r\n"
+            )
+            .unwrap();
+            stream.write_all(&vec![b'x'; size as usize]).unwrap();
+        });
+        let result = fetch(&agent, &url, None);
+        server.join().unwrap();
+        match result {
+            Ok(Response::Fresh { bytes, .. }) => {
+                assert_eq!(size, MAX_FEED_BYTES);
+                assert_eq!(bytes.len() as u64, size);
+            }
+            Err(error) => {
+                assert_eq!(size, MAX_FEED_BYTES + 1);
+                assert_eq!(error, "notification response too large");
+            }
+            _ => panic!("expected a fresh response or a size error"),
+        }
+    }
+}
+
+#[test]
 fn conditional_get_sends_no_install_data_and_accepts_304() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/v1/announcements", listener.local_addr().unwrap());

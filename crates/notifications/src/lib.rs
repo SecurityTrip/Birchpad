@@ -369,13 +369,13 @@ pub fn fetch(agent: &ureq::Agent, url: &str, etag: Option<&str>) -> Result<Respo
             let bytes = response
                 .body_mut()
                 .with_config()
-                .limit(MAX_FEED_BYTES + 1)
+                .limit(MAX_FEED_BYTES)
                 .read_to_vec()
-                .map_err(|error| error.to_string())?;
-            Ok(Response::Fresh {
-                bytes: bounded(bytes)?,
-                etag,
-            })
+                .map_err(|error| match error {
+                    ureq::Error::BodyExceedsLimit(_) => "notification response too large".into(),
+                    other => other.to_string(),
+                })?;
+            Ok(Response::Fresh { bytes, etag })
         }
         status => Err(format!("notification server returned {status}")),
     }

@@ -134,6 +134,21 @@ run; on Linux, run them under `xvfb-run`:
 cargo test -p birchpad --features e2e --test e2e
 ```
 
+To inspect real windows interactively, run a debug build with GPUI Kit's driver in a
+separate instance. Enter one command per line in the terminal. Try `windows`, `type Birchpad`,
+`key ctrl-a` and `quit`. Each command returns JSON. The driver is off by default and ignores
+the environment variable in release builds. Windows supports input but lacks screenshot
+and recording support. Start this build without administrator privileges on Windows.
+
+```powershell
+$env:GPUI_KIT_DRIVER = "stdin"
+try {
+    cargo run -p birchpad --features ui-driver -- -multiInst -nosession -noPlugin -settingsDir=target/driver-profile
+} finally {
+    Remove-Item Env:GPUI_KIT_DRIVER
+}
+```
+
 Timing checks are tests marked `#[ignore = "... run in release"]`: each prints what it measured
 and fails past its limit (`birchpad_core::timing::within`). The Performance workflow runs them
 every night; to run them yourself:

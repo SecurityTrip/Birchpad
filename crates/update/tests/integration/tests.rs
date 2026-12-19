@@ -624,6 +624,25 @@ fn an_http_download_goes_on_where_it_stopped() {
 }
 
 #[test]
+fn resuming_never_writes_past_the_manifest_size() {
+    let transport = HttpTransport::build("Birchpad/test", None, STALL);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("package.zip.part");
+    std::fs::write(&path, b"ab").unwrap();
+    let (base, server) = serve_answers(vec![(
+        206,
+        "Content-Range: bytes 2-4/5\r\n",
+        b"cde".to_vec(),
+    )]);
+    let error = transport
+        .download_resuming(&format!("{base}/p"), &path, 4, &|n| assert!(n <= 4))
+        .unwrap_err();
+    assert_eq!(error, "larger than 4 bytes");
+    assert_eq!(std::fs::read(path).unwrap(), b"abcd");
+    server.join().unwrap();
+}
+
+#[test]
 fn an_http_download_starts_over_when_the_server_does_not_go_on() {
     let transport = HttpTransport::build("Birchpad/0.1.0 (test)", None, STALL);
     let dir = tempfile::tempdir().unwrap();
