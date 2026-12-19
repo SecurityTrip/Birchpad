@@ -85,7 +85,7 @@ pub fn open(
     #[cfg(feature = "test-support")]
     OPENED.with(|opened| *opened.borrow_mut() = Some(pick.downgrade()));
     let shown = pick.clone();
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         dialog.title(title.clone()).w(px(640.)).child(shown.clone())
     });
     let input = pick.read(cx).input.clone();

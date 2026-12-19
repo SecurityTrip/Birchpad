@@ -20,13 +20,15 @@ fn names_list_builtins_then_files() {
     std::fs::create_dir(dir.path().join("folder.toml")).unwrap();
     assert_eq!(
         names(Some(dir.path())),
-        ["Default", "Dark", "Alpha", "beta", "zeta"]
+        [
+            "Default", "Dark", "Birch", "Forest", "Alpha", "beta", "zeta"
+        ]
     );
     // No folder, or one that does not exist: the built-in themes.
-    assert_eq!(names(None), ["Default", "Dark"]);
+    assert_eq!(names(None), ["Default", "Dark", "Birch", "Forest"]);
     assert_eq!(
         names(Some(&dir.path().join("missing"))),
-        ["Default", "Dark"]
+        ["Default", "Dark", "Birch", "Forest"]
     );
 }
 
@@ -84,7 +86,10 @@ fn import_copies_themes_and_refuses_others() {
     assert_eq!(imported.len(), 1);
     assert_eq!(imported[0].name, "Night");
     assert_eq!(errors.len(), 3, "{errors:?}");
-    assert_eq!(names(Some(&target)), ["Default", "Dark", "Night"]);
+    assert_eq!(
+        names(Some(&target)),
+        ["Default", "Dark", "Birch", "Forest", "Night"]
+    );
     // The same name in the other format replaces it.
     let xml = source.path().join("Night.xml");
     std::fs::write(&xml, "<NotepadPlus><GlobalStyles/></NotepadPlus>").unwrap();

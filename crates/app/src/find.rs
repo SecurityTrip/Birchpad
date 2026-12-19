@@ -205,20 +205,20 @@ impl Workspace {
                 find_field_fill(&text, view.text(cx), range.head, &searching)
             })
             .unwrap_or((None, None));
-        if FindBar::floats(cx)
-            && let Some(handle) = self.find_window(window, cx)
-        {
-            let bar = self.find_bar.clone();
-            handle
-                .update(cx, |_, find, cx| {
-                    find.activate_window();
-                    bar.update(cx, |bar, cx| bar.show(tab, text, in_selection, find, cx));
-                })
-                .ok();
-        } else {
-            self.find_bar
-                .update(cx, |bar, cx| bar.show(tab, text, in_selection, window, cx));
+        if FindBar::floats(cx) {
+            self.find_window(
+                window::FindIntent::Show {
+                    tab,
+                    text,
+                    in_selection,
+                },
+                window,
+                cx,
+            );
+            return;
         }
+        self.find_bar
+            .update(cx, |bar, cx| bar.show(tab, text, in_selection, window, cx));
         self.follow_current_document(window, cx);
         cx.notify();
     }

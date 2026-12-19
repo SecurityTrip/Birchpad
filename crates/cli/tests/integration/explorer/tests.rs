@@ -88,3 +88,22 @@ fn elsewhere_there_is_no_such_menu() {
     remember_removed("Software/Test", false).unwrap();
     assert!(!was_removed(""));
 }
+
+#[cfg(not(windows))]
+#[test]
+fn the_explorer_verb_is_unavailable_outside_windows() {
+    // These are stubs on this platform; no shell or file association is changed.
+    let exe = Path::new("birchpad");
+    assert_eq!(
+        add(exe).unwrap_err().kind(),
+        std::io::ErrorKind::Unsupported
+    );
+    assert_eq!(
+        add_unless_removed(exe).unwrap_err().kind(),
+        std::io::ErrorKind::Unsupported
+    );
+    remove().unwrap();
+    remove_for_uninstall().unwrap();
+    assert!(!is_removed_by_user());
+    assert!(!is_added());
+}

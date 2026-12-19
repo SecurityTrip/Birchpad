@@ -284,3 +284,105 @@ fn a_git_program_that_does_not_run_is_told_once(cx: &mut TestAppContext) {
     run(&workspace, Invocation::new("git.blame"), cx).unwrap();
     assert!(wait_for(cx, |_| !birchpad_ui::take_errors().is_empty()));
 }
+
+fn open_rollback_menu(
+    view: &Entity<EditorView>,
+    line: usize,
+    gutter: bool,
+    cx: &mut VisualTestContext,
+) {
+    use gpui_kit::{Modifiers, MouseButton, point, px};
+
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let at = view.read_with(cx, |view, _| {
+        let layout = view.layout.as_ref().unwrap();
+        let row = layout.rows.iter().find(|row| row.row.line == line).unwrap();
+        let x = if gutter {
+            layout.margins.gutter.center().x
+        } else {
+            row.x + px(3.)
+        };
+        point(x, row.y + px(4.))
+    });
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn editor_rollback_uses_staged_baseline_and_is_a_single_undoable_buffer_edit(
+    cx: &mut TestAppContext,
+) {
+    let Some((workspace, cx, _dir, file)) = setup("one\noriginal\nthird\nfour\n", cx) else {
+        return;
+    };
+    let git = Git::default();
+    let dir = file.parent().unwrap();
+    let indexed = "one\nstaged\nthird\nfour\n";
+    let dirty = "one\nworking\nTHIRD\nfour\n";
+    std::fs::write(&file, indexed).unwrap();
+    git.run(dir, &["add", "--", "file.txt"], None).unwrap();
+    std::fs::write(&file, dirty).unwrap();
+
+    let view = open(&workspace, &file, cx);
+    assert!(wait_for(cx, |cx| marks_of(&view, cx)
+        .is_some_and(|marks| !marks.is_empty())));
+    open_rollback_menu(&view, 0, false, cx);
+    assert!(cx.debug_bounds("git-rollback-line-or-hunk").is_none());
+    cx.simulate_keystrokes("escape");
+    open_rollback_menu(&view, 1, true, cx);
+    crate::workspace::click_on("git-rollback-line-or-hunk", gpui_kit::MouseButton::Left, cx);
+    assert!(wait_for(cx, |cx| crate::workspace::active_text(
+        &workspace, cx
+    ) == "one\nstaged\nTHIRD\nfour\n"));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), dirty);
+    assert_eq!(
+        git.rollback_index_text(&file).unwrap().unwrap().1,
+        indexed.as_bytes()
+    );
+    run(&workspace, Invocation::new("edit.undo"), cx).unwrap();
+    assert_eq!(crate::workspace::active_text(&workspace, cx), dirty);
+}
+
+#[gpui_kit::test]
+fn editor_rollback_refuses_an_index_that_changes_while_the_menu_is_open(cx: &mut TestAppContext) {
+    let Some((workspace, cx, _dir, file)) = setup("one\noriginal\nthird\n", cx) else {
+        return;
+    };
+    let git = Git::default();
+    let dir = file.parent().unwrap();
+    let dirty = "one\nworking\nthird\n";
+    std::fs::write(&file, dirty).unwrap();
+    let view = open(&workspace, &file, cx);
+    assert!(wait_for(cx, |cx| marks_of(&view, cx)
+        .is_some_and(|marks| !marks.is_empty())));
+    open_rollback_menu(&view, 1, false, cx);
+    git.run(dir, &["add", "--", "file.txt"], None).unwrap();
+    crate::workspace::click_on("git-rollback-line-or-hunk", gpui_kit::MouseButton::Left, cx);
+    assert!(wait_for(cx, |_| !take_warnings().is_empty()));
+    assert_eq!(crate::workspace::active_text(&workspace, cx), dirty);
+}
+
+#[gpui_kit::test]
+fn editor_rollback_selection_includes_deletion_anchor_but_not_other_edits(cx: &mut TestAppContext) {
+    let Some((workspace, cx, _dir, file)) = setup("one\ndeleted\nthree\nfour\nfive\nsix\n", cx)
+    else {
+        return;
+    };
+    let dirty = "one\nthree\nFOUR\nfive\nSIX\n";
+    std::fs::write(&file, dirty).unwrap();
+    let view = open(&workspace, &file, cx);
+    assert!(wait_for(cx, |cx| marks_of(&view, cx)
+        .is_some_and(|marks| marks.len() == 3)));
+    // A nonempty selection covers the surviving anchor and the next modified row.
+    view.update(cx, |view, cx| view.select_range(4..15, cx));
+    open_rollback_menu(&view, 1, false, cx);
+    crate::workspace::click_on("git-rollback-line-or-hunk", gpui_kit::MouseButton::Left, cx);
+    assert!(wait_for(cx, |cx| crate::workspace::active_text(
+        &workspace, cx
+    ) == "one\ndeleted\nthree\nfour\nfive\nSIX\n"));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), dirty);
+    run(&workspace, Invocation::new("edit.undo"), cx).unwrap();
+    assert_eq!(crate::workspace::active_text(&workspace, cx), dirty);
+}

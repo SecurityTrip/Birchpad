@@ -27,6 +27,33 @@ fn preview_keeps_utf8_scalars_together_in_a_very_long_line() {
 }
 
 #[test]
+fn preview_and_search_remap_unaligned_read_only_windows() {
+    // A view starting one byte before a Windows 64 KiB mapping boundary
+    // exercises the library's offset adjustment on each remap.
+    let boundary = 64 * 1024;
+    let marker = "page-64k";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("unaligned");
+    let text = format!("{}{marker}{}", "x".repeat(boundary), "y".repeat(boundary));
+    fs::write(&path, text).unwrap();
+    let cancel = AtomicBool::new(false);
+    let file = LargeFile::open(&path, &cancel).unwrap();
+    for offset in [boundary - 1, boundary, boundary + PAGE_BYTES as usize] {
+        let page = file.page(offset as u64).unwrap();
+        assert_eq!(page.bytes.start, offset as u64);
+        assert!(page.text.starts_with(match offset.cmp(&boundary) {
+            std::cmp::Ordering::Less => "xpage-64k",
+            std::cmp::Ordering::Equal => marker,
+            std::cmp::Ordering::Greater => "y",
+        }));
+    }
+    assert_eq!(
+        file.find(marker, (boundary - 1) as u64, &cancel).unwrap(),
+        Some(boundary as u64)
+    );
+}
+
+#[test]
 fn literal_search_spans_windows_and_can_continue_at_a_byte_offset() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("search");

@@ -183,3 +183,21 @@ fn a_shell_that_cannot_start_says_why(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     assert!(wait_for(cx, |cx| panel.read_with(cx, |panel, _| panel.is_running())));
 }
+
+#[gpui_kit::test]
+fn workbench_terminal_button_toggles_the_same_session(cx: &mut TestAppContext) {
+    use crate::workspace::click_on;
+    use gpui_kit::MouseButton;
+
+    let (workspace, cx) = open_workspace(cx);
+    cx.executor().allow_parking();
+    set_shell(shell(), cx);
+    let terminal = panel(&workspace, cx);
+    for visible in [true, false, true] {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        click_on("workbench-tool-terminal", MouseButton::Left, cx);
+        assert_eq!(terminal.read_with(cx, |panel, _| panel.visible), visible);
+        assert_eq!(terminal.read_with(cx, |panel, _| panel.started.len()), 1);
+    }
+}

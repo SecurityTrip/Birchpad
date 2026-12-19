@@ -32,8 +32,12 @@ fn open_list<'a>(
     &'a mut VisualTestContext,
 ) {
     cx.update(gpui_kit::init);
+    let opening = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Blank))
+    });
     let (window, _) = cx
-        .update(|cx| gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Blank)))
+        .foreground_executor()
+        .block_test(opening)
         .expect("open the test window");
     let cx = VisualTestContext::from_window(window, cx).into_mut();
     let picked = Rc::new(RefCell::new(Vec::new()));

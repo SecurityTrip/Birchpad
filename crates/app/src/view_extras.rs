@@ -7,7 +7,6 @@ use std::time::SystemTime;
 
 use anyhow::{anyhow, bail};
 use birchpad_core::motion::{TextCounts, count_text};
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::{App, Window, div, prelude::*, px};
 use serde::Deserialize;
@@ -130,7 +129,7 @@ pub fn summary_rows(
 }
 
 fn open(rows: Vec<(String, String)>, window: &mut Window, cx: &mut App) {
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         let lines = rows.iter().enumerate().map(|(index, (label, value))| {
             div()
                 .debug_selector(move || format!("summary-{index}"))

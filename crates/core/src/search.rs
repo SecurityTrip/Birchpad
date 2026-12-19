@@ -265,7 +265,8 @@ impl Searcher {
     pub fn is_match(&self, text: &Rope, range: Range<usize>) -> bool {
         if let Matcher::Regex(regex) = &self.matcher {
             let haystack = haystack(text);
-            return self.regex_match_at(regex, &haystack, range.clone()) == Some(range);
+            return haystack.is_char_boundary(range.start)
+                && self.regex_match_at(regex, &haystack, range.start) == Some(range);
         }
         self.find_in(text, range.clone()) == Some(range)
     }
@@ -277,12 +278,20 @@ impl Searcher {
         match &self.matcher {
             Matcher::Regex(regex) => {
                 let haystack = haystack(text);
+                if !haystack.is_char_boundary(range.start) {
+                    return String::new();
+                }
                 let input = RegexInput::new(haystack.as_str())
-                    .range(range.clone())
                     .from_pos(range.start)
                     .anchored(true);
                 match regex.captures_input(input) {
-                    Ok(Some(captures)) => expand_with(&captures, template),
+                    Ok(Some(captures))
+                        if captures
+                            .get(0)
+                            .is_some_and(|m| (m.start()..m.end()) == range) =>
+                    {
+                        expand_with(&captures, template)
+                    }
                     _ => String::new(),
                 }
             }
@@ -381,18 +390,10 @@ impl Searcher {
         }
     }
 
-    /// The match of `regex` that starts exactly at `range.start`, within `range`.
-    fn regex_match_at(
-        &self,
-        regex: &Regex,
-        haystack: &str,
-        range: Range<usize>,
-    ) -> Option<Range<usize>> {
+    /// Match at `start` without cutting off the surrounding text needed by assertions.
+    fn regex_match_at(&self, regex: &Regex, haystack: &str, start: usize) -> Option<Range<usize>> {
         self.set_failure(None);
-        let input = RegexInput::new(haystack)
-            .range(range.clone())
-            .from_pos(range.start)
-            .anchored(true);
+        let input = RegexInput::new(haystack).from_pos(start).anchored(true);
         match regex.find_input(input) {
             Ok(found) => found.map(|m| m.start()..m.end()),
             Err(error) => {

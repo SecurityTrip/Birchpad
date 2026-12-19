@@ -6,6 +6,7 @@
 mod languages;
 mod plugins;
 mod servers;
+mod tool_rail;
 mod values;
 
 pub use birchpad_preferences::{
@@ -20,11 +21,11 @@ pub use values::{available_here, set};
 use std::collections::HashMap;
 
 use anyhow::Result;
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::radio::RadioGroup;
-use gpui_kit::component::{Disableable as _, WindowExt as _};
 use gpui_kit::{App, AppContext as _, Context, Entity, WeakEntity, Window, div, prelude::*, px};
 use toml::Value;
 
@@ -83,7 +84,7 @@ pub fn open_at(
     });
     #[cfg(feature = "test-support")]
     OPENED.with(|opened| *opened.borrow_mut() = Some(preferences.downgrade()));
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         dialog
             .title(t!("preferences.preferences"))
             .w(px(720.))
@@ -147,6 +148,7 @@ impl Preferences {
                     | Kind::LanguageServers
                     | Kind::ExplorerMenu
                     | Kind::PluginSettings
+                    | Kind::WorkbenchTools
             ) {
                 continue;
             }
@@ -244,6 +246,7 @@ impl Render for Preferences {
         let sections = sections();
         let state = AppState::global(cx);
         let settings = state.settings.clone();
+        let workbench = settings.appearance.workbench;
         let locked_keys: Vec<&str> = ENTRIES
             .iter()
             .map(|entry| entry.key)
@@ -336,6 +339,11 @@ impl Render for Preferences {
                     Kind::LanguageServers => language_servers
                         .take()
                         .unwrap_or_else(|| div().into_any_element()),
+                    Kind::WorkbenchTools => self.render_workbench_tools(
+                        &settings.appearance.workbench_tools,
+                        locked,
+                        cx,
+                    ),
                     Kind::PluginSettings => plugin_settings
                         .take()
                         .unwrap_or_else(|| div().into_any_element()),
@@ -388,6 +396,9 @@ impl Render for Preferences {
                     .overflow_y_scroll()
                     .border_1()
                     .border_color(paint(colors.border))
+                    .when(workbench, |rail| {
+                        rail.rounded(px(8.)).p_1().bg(paint(colors.surface))
+                    })
                     .children(list),
             )
             .child(
@@ -398,6 +409,12 @@ impl Render for Preferences {
                     .flex_1()
                     .gap_3()
                     .overflow_y_scroll()
+                    .when(workbench, |rows| {
+                        rows.rounded(px(8.))
+                            .border_1()
+                            .border_color(paint(colors.border))
+                            .p_3()
+                    })
                     .children(rows),
             )
     }

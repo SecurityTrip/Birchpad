@@ -31,6 +31,9 @@ The panel floats in a window of its own, or is docked under the documents as bef
 - The panel moves by being made again: `FindBarContents` carries the fields' texts, the tab,
   the options and the state of the last search into a `FindBar` made in the window it goes to,
   and the workspace answers the new panel's events from then on.
+- Since 0.9.5, GPUI opens windows asynchronously. Requests made while the floating panel
+  is opening update its pending tab rather than creating duplicate windows. Closing or
+  docking invalidates the pending request, so a late window does not reopen the panel.
 - The window answers no command itself. A key pressed there that runs a command (F3, Escape,
   Ctrl+S) is sent on to the main window, whose workspace runs it as if the key were pressed
   there.

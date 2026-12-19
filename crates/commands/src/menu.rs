@@ -826,7 +826,28 @@ pub fn main_menu() -> Vec<Menu> {
             convert("ascii-to-hex", "ASCII to HEX"),
             convert("hex-to-ascii", "HEX to ASCII"),
             Separator,
-            cmd("tools.compare-files"),
+            Submenu(Menu::new(
+                "Compare",
+                vec![
+                    cmd("compare.choose-tab"),
+                    cmd("tools.compare-files"),
+                    Submenu(Menu::new(
+                        "Compare Current Document With",
+                        vec![
+                            cmd("compare.with-saved"),
+                            cmd("compare.with-clipboard"),
+                            cmd("compare.with-git"),
+                        ],
+                    )),
+                    Separator,
+                    cmd("compare.clear"),
+                    cmd("compare.previous"),
+                    cmd("compare.next"),
+                    Separator,
+                    cmd("compare.ignore-spaces"),
+                    cmd("compare.ignore-case"),
+                ],
+            )),
             Separator,
             cmd("tools.json-to-yaml"),
             cmd("tools.yaml-to-json"),
@@ -851,6 +872,8 @@ pub fn main_menu() -> Vec<Menu> {
             Submenu(Menu::new(
                 "Git",
                 vec![
+                    cmd("panel.commits"),
+                    Separator,
                     cmd("git.blame"),
                     cmd("git.next-change"),
                     cmd("git.previous-change"),
@@ -949,22 +972,6 @@ pub fn main_menu() -> Vec<Menu> {
                     Separator,
                     cmd("hex.view"),
                     cmd("hex.apply"),
-                ],
-            )),
-            Submenu(Menu::new(
-                "Compare",
-                vec![
-                    cmd("compare.compare"),
-                    cmd("compare.with-saved"),
-                    cmd("compare.with-clipboard"),
-                    cmd("compare.with-git"),
-                    cmd("compare.clear"),
-                    Separator,
-                    cmd("compare.previous"),
-                    cmd("compare.next"),
-                    Separator,
-                    cmd("compare.ignore-spaces"),
-                    cmd("compare.ignore-case"),
                 ],
             )),
             Submenu(Menu::new(

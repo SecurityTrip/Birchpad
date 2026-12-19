@@ -146,7 +146,7 @@ pub struct RangeDialog {
 
 fn open(workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut App) {
     let dialog = cx.new(|cx| RangeDialog::new(workspace, window, cx));
-    window.open_dialog(cx, move |modal, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |modal, _, _| {
         modal
             .title(t!("search-extras.find-characters-in-range"))
             .w(px(420.))
@@ -227,6 +227,7 @@ impl Render for RangeDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ranges = [Range::NonAscii, Range::Ascii, Range::Own];
         let own = self.range == Range::Own;
+        let workbench = crate::workbench::enabled(cx);
         div()
             .flex()
             .flex_col()
@@ -255,30 +256,34 @@ impl Render for RangeDialog {
                     .child(Input::new(&self.to).id("range-to").small().w(px(110.))),
             )
             .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_3()
-                    .child(
-                        RadioGroup::horizontal("range-direction")
-                            .selected_index(Some(usize::from(!self.backward)))
-                            .on_click(cx.listener(|this, index: &usize, _, cx| {
-                                this.backward = *index == 0;
-                                cx.notify();
-                            }))
-                            .child(Radio::new("range-up").label(t!("search-extras.up")))
-                            .child(Radio::new("range-down").label(t!("search-extras.down"))),
-                    )
-                    .child(
-                        Checkbox::new("range-wrap")
-                            .label(t!("search-extras.wrap-around"))
-                            .checked(self.wrap)
-                            .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                                this.wrap = *checked;
-                                cx.notify();
-                            })),
-                    ),
+                (if workbench {
+                    crate::workbench::group().p_2()
+                } else {
+                    div()
+                })
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .child(
+                    RadioGroup::horizontal("range-direction")
+                        .selected_index(Some(usize::from(!self.backward)))
+                        .on_click(cx.listener(|this, index: &usize, _, cx| {
+                            this.backward = *index == 0;
+                            cx.notify();
+                        }))
+                        .child(Radio::new("range-up").label(t!("search-extras.up")))
+                        .child(Radio::new("range-down").label(t!("search-extras.down"))),
+                )
+                .child(
+                    Checkbox::new("range-wrap")
+                        .label(t!("search-extras.wrap-around"))
+                        .checked(self.wrap)
+                        .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                            this.wrap = *checked;
+                            cx.notify();
+                        })),
+                ),
             )
             .child(
                 div().flex().flex_row().items_center().gap_2().child(
@@ -322,7 +327,7 @@ fn open_in_results(workspace: WeakEntity<Workspace>, window: &mut Window, cx: &m
     #[cfg(feature = "test-support")]
     IN_RESULTS.with(|opened| *opened.borrow_mut() = Some(dialog.downgrade()));
     let input = dialog.read(cx).input.clone();
-    window.open_dialog(cx, move |modal, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |modal, _, _| {
         modal
             .title(t!("search-extras.find-in-these-search-results"))
             .w(px(460.))
@@ -378,6 +383,7 @@ impl InResultsDialog {
 
 impl Render for InResultsDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let workbench = crate::workbench::enabled(cx);
         let switch = |id: &'static str, label: String, on: bool, set: fn(&mut Self, bool)| {
             Checkbox::new(id)
                 .label(label)
@@ -393,28 +399,33 @@ impl Render for InResultsDialog {
             .gap_2()
             .child(Input::new(&self.input).id("in-results-pattern"))
             .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap_3()
-                    .child(switch(
-                        "in-results-match-case",
-                        t!("search-extras.match-case"),
-                        self.match_case,
-                        |this, on| this.match_case = on,
-                    ))
-                    .child(switch(
-                        "in-results-whole-word",
-                        t!("search-extras.match-whole-word-only"),
-                        self.whole_word,
-                        |this, on| this.whole_word = on,
-                    ))
-                    .child(switch(
-                        "in-results-regex",
-                        t!("search-extras.regular-expression"),
-                        self.regex,
-                        |this, on| this.regex = on,
-                    )),
+                (if workbench {
+                    crate::workbench::group().p_2()
+                } else {
+                    div()
+                })
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_3()
+                .child(switch(
+                    "in-results-match-case",
+                    t!("search-extras.match-case"),
+                    self.match_case,
+                    |this, on| this.match_case = on,
+                ))
+                .child(switch(
+                    "in-results-whole-word",
+                    t!("search-extras.match-whole-word-only"),
+                    self.whole_word,
+                    |this, on| this.whole_word = on,
+                ))
+                .child(switch(
+                    "in-results-regex",
+                    t!("search-extras.regular-expression"),
+                    self.regex,
+                    |this, on| this.regex = on,
+                )),
             )
             .child(
                 div().child(

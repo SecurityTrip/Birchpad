@@ -260,3 +260,22 @@ fn uninstalling_forgets_what_the_user_gave() {
     uninstall(plugins, "other").unwrap();
     assert!(read_file_access(plugins).is_empty());
 }
+
+#[test]
+fn blocked_install_paths_leave_the_source_and_old_install_intact() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = make_plugin(&temp.path().join("download"), "hello", "Hello");
+    let not_a_directory = temp.path().join("blocked");
+    std::fs::write(&not_a_directory, b"preserve").unwrap();
+    assert!(install(&source, &not_a_directory, &allow()).is_err());
+    assert_eq!(std::fs::read(&not_a_directory).unwrap(), b"preserve");
+    assert!(source.is_file());
+
+    let plugins = temp.path().join("installed");
+    std::fs::create_dir(&plugins).unwrap();
+    let occupied = plugins.join("hello");
+    std::fs::write(&occupied, b"another file").unwrap();
+    assert!(install(&source, &plugins, &allow()).is_err());
+    assert_eq!(std::fs::read(&occupied).unwrap(), b"another file");
+    assert!(source.is_file());
+}

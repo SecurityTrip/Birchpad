@@ -12,12 +12,15 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use anyhow::{Result, anyhow, bail};
-use birchpad_core::{Encoding, Rope};
+use birchpad_core::{Edit, Encoding, Format, RevisionId, Rope, Transaction};
 use birchpad_editor::buffer::{Buffer, ReadOnly};
-use birchpad_editor::{GitMark, GitMarks};
+use birchpad_editor::{EditorView, GitMark, GitMarks};
+use birchpad_git::rollback_lines::{LineRollback, line_rollbacks};
 use birchpad_git::{Git, GitChange, GitError};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, EntityId, Global, Task, WeakEntity,
+    div, prelude::*,
 };
 
 use crate::app_state::AppState;
@@ -33,6 +36,9 @@ struct GitDoc {
     path: PathBuf,
     /// HEAD's text of the file, when Git tracks it.
     head: Option<Rope>,
+    /// Stage-zero blob and its decoded text, when it can be rolled back safely.
+    index: Option<(String, Encoding, Rope)>,
+    rollback: Option<RollbackPlan>,
     /// HEAD's text was read (or found missing).
     read: bool,
     marks: Rc<Vec<(Range<usize>, GitMark)>>,
@@ -40,6 +46,13 @@ struct GitDoc {
     generation: u64,
     reading: Option<Task<()>>,
     comparing: Option<Task<()>>,
+}
+
+struct RollbackPlan {
+    format: Format,
+    revision: RevisionId,
+    text: Rope,
+    changes: Vec<LineRollback>,
 }
 
 /// The documents of every window, with HEAD's text and their marks.
@@ -121,6 +134,8 @@ pub fn sync_workspace(workspace: &Workspace, window: AnyWindowHandle, cx: &mut C
                     buffer: buffer.downgrade(),
                     path,
                     head: None,
+                    index: None,
+                    rollback: None,
                     read: false,
                     marks: Rc::default(),
                     generation: 0,
@@ -177,10 +192,24 @@ fn read_head(id: EntityId, cx: &mut App) {
     let encoding = buffer.read(cx).doc().format().encoding;
     let git = git(cx);
     let reading = cx.spawn(async move |cx| {
-        let result = cx
-            .background_spawn(async move { git.head_text(&path) })
+        let (head, index) = cx
+            .background_spawn(async move {
+                let head = git.head_text(&path);
+                let index =
+                    git.rollback_index_text(&path)
+                        .ok()
+                        .flatten()
+                        .and_then(|(oid, bytes)| {
+                            let decoded = birchpad_io::decode(bytes, encoding);
+                            if decoded.problem.is_some() || decoded.text.contains('\0') {
+                                return None;
+                            }
+                            Some((oid, encoding, Rope::from(decoded.text.as_str())))
+                        });
+                (head, index)
+            })
             .await;
-        cx.update(|cx| head_read(id, result, encoding, cx));
+        cx.update(|cx| head_read(id, head, index, encoding, cx));
     });
     if let Some(doc) = state(cx).docs.get_mut(&id) {
         doc.reading = Some(reading);
@@ -190,6 +219,7 @@ fn read_head(id: EntityId, cx: &mut App) {
 fn head_read(
     id: EntityId,
     result: Result<Option<Vec<u8>>, GitError>,
+    index: Option<(String, Encoding, Rope)>,
     encoding: Encoding,
     cx: &mut App,
 ) {
@@ -200,6 +230,8 @@ fn head_read(
     };
     doc.read = true;
     doc.reading = None;
+    doc.index = index;
+    doc.rollback = None;
     doc.head = match result {
         Ok(Some(bytes)) => Some(Rope::from(
             birchpad_io::decode(bytes, encoding).text.as_str(),
@@ -230,21 +262,43 @@ fn compare(id: EntityId, cx: &mut App) {
     let Some(doc) = state(cx).docs.get_mut(&id) else {
         return;
     };
-    let Some(head) = doc.head.clone() else {
+    let head = doc.head.clone();
+    let index = doc
+        .index
+        .as_ref()
+        .map(|(_, encoding, text)| (*encoding, text.clone()));
+    if head.is_none() && index.is_none() {
         doc.marks = Rc::default();
+        doc.rollback = None;
         doc.comparing = None;
         cx.refresh_windows();
         return;
-    };
+    }
     let Some(buffer) = doc.buffer.upgrade() else {
         return;
     };
     doc.generation += 1;
     let generation = doc.generation;
-    let text = buffer.read(cx).doc().text().clone();
+    let source = buffer.read(cx).doc();
+    let text = source.text().clone();
+    let (format, revision) = (source.format(), source.revision());
     let comparing = cx.spawn(async move |cx| {
-        let changes = cx
-            .background_spawn(async move { birchpad_git::line_changes(&head, &text) })
+        let (changes, rollback) = cx
+            .background_spawn(async move {
+                let changes =
+                    head.map_or_else(Vec::new, |head| birchpad_git::line_changes(&head, &text));
+                let rollback = index
+                    .filter(|(encoding, _)| {
+                        *encoding == format.encoding && !text.bytes().any(|byte| byte == 0)
+                    })
+                    .map(|(_, index)| RollbackPlan {
+                        format,
+                        revision,
+                        text: text.clone(),
+                        changes: line_rollbacks(&index, &text, format.line_ending),
+                    });
+                (changes, rollback)
+            })
             .await;
         cx.update(|cx| {
             if let Some(doc) = state(cx).docs.get_mut(&id)
@@ -256,6 +310,7 @@ fn compare(id: EntityId, cx: &mut App) {
                         .map(|(lines, change)| (lines, mark(change)))
                         .collect(),
                 );
+                doc.rollback = rollback;
                 doc.comparing = None;
                 cx.refresh_windows();
             }
@@ -280,7 +335,7 @@ pub fn edited(buffer: &Entity<Buffer>, cx: &mut App) {
     let tracked = cx
         .try_global::<GitState>()
         .and_then(|state| state.docs.get(&id))
-        .is_some_and(|doc| doc.head.is_some());
+        .is_some_and(|doc| doc.head.is_some() || doc.index.is_some());
     if !tracked {
         return;
     }
@@ -397,4 +452,123 @@ pub fn forget_workspace(workspace: EntityId, cx: &mut App) {
     if cx.has_global::<GitState>() {
         state(cx).docs.retain(|_, doc| doc.workspace != workspace);
     }
+}
+
+struct RollbackRequest {
+    path: PathBuf,
+    index_blob: String,
+    format: Format,
+    revision: RevisionId,
+    text: Rope,
+    edits: Vec<Edit>,
+}
+
+fn rollback_request(view: &EditorView, cx: &App) -> Option<RollbackRequest> {
+    let (target, selected) = view.git_context_lines.as_ref()?;
+    if !view.is_editable(cx) || !AppState::global(cx).settings.git.enabled {
+        return None;
+    }
+    let entry = cx
+        .try_global::<GitState>()?
+        .docs
+        .get(&view.buffer.entity_id())?;
+    let (index_blob, _, _) = entry.index.as_ref()?;
+    let plan = entry.rollback.as_ref()?;
+    let buffer = view.buffer.read(cx);
+    let doc = buffer.doc();
+    if buffer.path() != Some(entry.path.as_path())
+        || doc.revision() != plan.revision
+        || doc.format() != plan.format
+        || doc.text() != &plan.text
+    {
+        return None;
+    }
+    let edits: Vec<_> = plan
+        .changes
+        .iter()
+        .filter(|change| {
+            let overlaps = target.start < change.lines.end && change.lines.start < target.end;
+            // Don't extend an explicit selection beyond its lines to roll back a mixed hunk.
+            overlaps
+                && change
+                    .lines
+                    .clone()
+                    .all(|line| !view.display.is_hidden(line))
+                && (!selected
+                    || (target.start <= change.lines.start && change.lines.end <= target.end))
+        })
+        .map(|change| change.edit.clone())
+        .collect();
+    if edits.is_empty() {
+        return None;
+    }
+    Some(RollbackRequest {
+        path: entry.path.clone(),
+        index_blob: index_blob.clone(),
+        format: plan.format,
+        revision: plan.revision,
+        text: plan.text.clone(),
+        edits,
+    })
+}
+
+pub(crate) fn editor_rollback_item(
+    menu: PopupMenu,
+    view: &WeakEntity<EditorView>,
+    cx: &App,
+) -> PopupMenu {
+    let Some(view) = view.upgrade() else {
+        return menu;
+    };
+    let Some(request) = rollback_request(view.read(cx), cx) else {
+        return menu;
+    };
+    let view = view.downgrade();
+    let request = Rc::new(request);
+    menu.item(
+        PopupMenuItem::element(|_, _| {
+            div()
+                .debug_selector(|| "git-rollback-line-or-hunk".into())
+                .child(t!("git.rollback-line-or-hunk"))
+        })
+        .on_click(move |_, window, cx| {
+            let request = request.clone();
+            let _ = view.update(cx, |_, cx| {
+                let git = git(cx);
+                let path = request.path.clone();
+                cx.spawn_in(window, async move |view, cx| {
+                    let confirmed = cx
+                        .background_spawn(async move { git.rollback_index_blob(&path) })
+                        .await;
+                    let _ = view.update_in(cx, |view, window, cx| {
+                        let valid_index =
+                            matches!(confirmed, Ok(Some(blob)) if blob == request.index_blob);
+                        let buffer = view.buffer.read(cx);
+                        let doc = buffer.doc();
+                        if !valid_index
+                            || !AppState::global(cx).settings.git.enabled
+                            || buffer.path() != Some(request.path.as_path())
+                            || doc.revision() != request.revision
+                            || doc.format() != request.format
+                            || doc.text() != &request.text
+                            || !view.is_editable(cx)
+                        {
+                            if !valid_index && AppState::global(cx).settings.git.enabled {
+                                read_head(view.buffer.entity_id(), cx);
+                            }
+                            crate::workspace::report_warning(t!("git.rollback-stale"), window, cx);
+                            return;
+                        }
+                        if let Ok(transaction) =
+                            Transaction::from_edits(doc.text(), request.edits.clone())
+                        {
+                            view.apply_command_edit(transaction, cx);
+                        }
+                    });
+                })
+                .detach();
+            });
+        }),
+    )
+    .separator()
 }

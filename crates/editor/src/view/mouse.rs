@@ -151,13 +151,38 @@ impl EditorView {
         window.focus(&self.focus_handle, cx);
         self.completion = None;
         self.call_tip = None;
+        self.git_context_lines = None;
+        let actual_line = self
+            .layout
+            .as_ref()
+            .filter(|layout| layout.sticky_at(event.position.y).is_none())
+            .and_then(|layout| layout.row_at_y(event.position.y))
+            .filter(|row| !row.row.padding)
+            .map(|row| row.row.line);
         let Some(pos) = self.position_for_point(event.position, cx) else {
             return;
         };
+        let selected = self
+            .selection
+            .iter()
+            .find(|range| !range.is_empty() && range.from() <= pos && pos < range.to());
         let in_selection = self
             .selection
             .iter()
             .any(|range| !range.is_empty() && range.from() <= pos && pos <= range.to());
+        self.git_context_lines = actual_line.map(|line| {
+            let text = self.text(cx);
+            let selected = selected.filter(|range| {
+                (line_of(text, range.from())..=line_of(text, range.to().saturating_sub(1)))
+                    .contains(&line)
+            });
+            selected.map_or((line..line + 1, false), |range| {
+                (
+                    line_of(text, range.from())..line_of(text, range.to().saturating_sub(1)) + 1,
+                    true,
+                )
+            })
+        });
         // Preferences > Editing > Keep selection when right-click outside of selection.
         let keep = AppState::global(cx)
             .settings

@@ -57,16 +57,17 @@ impl Pane {
         let view = item.clone();
         let marks = item.read(cx).tab;
         move |menu, _, _| {
-            let entry = |invocation: Invocation, label: String| {
+            let bind = |invocation: Invocation, item: PopupMenuItem| {
                 let pane = pane.clone();
                 let view = view.clone();
-                PopupMenuItem::new(label).on_click(move |_: &ClickEvent, _, cx| {
+                item.on_click(move |_: &ClickEvent, _, cx| {
                     let invocation = invocation.clone();
                     let view = Some(view.clone());
                     pane.update(cx, |_, cx| cx.emit(PaneEvent::Command { view, invocation }))
                         .ok();
                 })
             };
+            let entry = |invocation, label: String| bind(invocation, PopupMenuItem::new(label));
             let command = |id: &str| entry(Invocation::new(id), crate::menus::command_title(id));
             let mut menu = menu
                 .item(command("file.close"))
@@ -83,6 +84,14 @@ impl Pane {
                 .item(command("file.rename"))
                 .item(command("file.move-to-recycle-bin"))
                 .item(command("file.reload"))
+                .item(bind(
+                    Invocation::new("compare.choose-tab"),
+                    PopupMenuItem::element(|_, _| {
+                        div()
+                            .debug_selector(|| "compare-with-tab-menu-item".into())
+                            .child(t!("compare.compare-with"))
+                    }),
+                ))
                 .separator()
                 .item(entry(
                     Invocation::with_args(
@@ -213,6 +222,7 @@ impl Pane {
         } else {
             None
         };
+        let workbench = crate::workbench::enabled(cx);
         let background = match marks.color.and_then(tab_color) {
             Some(color) => paint(color),
             None if active || !options.inactive_color => paint(ui().background),
@@ -252,6 +262,12 @@ impl Pane {
                 });
                 if options.vertical {
                     tab.w_full().border_b_1().border_r_2().border_color(line)
+                } else if workbench {
+                    tab.max_w(px(240.))
+                        .rounded_t(px(5.))
+                        .when(active && options.active_bar, |tab| {
+                            tab.border_b_2().border_color(line)
+                        })
                 } else {
                     tab.max_w(px(240.))
                         .border_r_1()
@@ -361,7 +377,10 @@ impl Pane {
             .flex()
             .flex_none()
             .bg(paint(ui().surface))
-            .border_color(paint(ui().border));
+            .border_color(paint(ui().border))
+            .when(crate::workbench::enabled(cx) && !options.vertical, |bar| {
+                bar.gap(px(3.)).pt(px(3.)).px(px(4.))
+            });
         if options.vertical {
             bar.flex_col()
                 .w(px(180.))

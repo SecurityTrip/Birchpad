@@ -813,7 +813,7 @@ fn show_available(
             t!("updates.download-page", page = release.page)
         },
     ];
-    window.open_dialog(cx, move |dialog, _, cx| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, cx| {
         let body = div()
             .flex()
             .flex_col()

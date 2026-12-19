@@ -4,7 +4,6 @@
 use std::path::{Path, PathBuf};
 
 use futures::channel::oneshot;
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputState};
@@ -198,7 +197,7 @@ pub fn open_text_dialog(
     };
     let on_cancel = respond.clone();
     let field = input.clone();
-    window.open_dialog(cx, move |dialog, _, _| {
+    crate::open_dialog(window, cx, move |dialog, _, _| {
         let input = input.clone();
         let respond = respond.clone();
         let on_cancel = on_cancel.clone();

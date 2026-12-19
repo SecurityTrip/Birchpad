@@ -438,3 +438,55 @@ fn marks_the_differences_along_the_scrollbar(cx: &mut TestAppContext) {
     set_compare(cx, |compare| compare.navigation_bar = false);
     assert_eq!(markers(cx), 0);
 }
+
+#[gpui_kit::test]
+fn compare_with_on_inactive_tab_uses_that_tab_and_the_explicit_partner(test: &mut TestAppContext) {
+    use crate::workspace::click_on;
+    use gpui_kit::MouseButton;
+
+    let (workspace, cx) = open_workspace(test);
+    type_text(&workspace, "left\noriginal\n", cx);
+    run(&workspace, Invocation::new("file.new"), cx).unwrap();
+    type_text(&workspace, "left\nneighbor\n", cx);
+    run(&workspace, Invocation::new("file.new"), cx).unwrap();
+    type_text(&workspace, "left\nchosen\n", cx);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    click_on("pane-0-tab-0", MouseButton::Right, cx);
+    cx.run_until_parked();
+    click_on("compare-with-tab-menu-item", MouseButton::Left, cx);
+    cx.run_until_parked();
+    let pick = birchpad::quick_pick::OPENED
+        .with(|slot| slot.borrow().clone())
+        .and_then(|pick| pick.upgrade())
+        .expect("tab chooser");
+    pick.read_with(cx, |pick, _| {
+        assert_eq!(
+            pick.items()
+                .iter()
+                .map(|item| item.text.as_str())
+                .collect::<Vec<_>>(),
+            ["new 2", "new 3"],
+        );
+    });
+    cx.simulate_keystrokes("down enter");
+    cx.run_until_parked();
+
+    let (old, new) = workspace.read_with(cx, |workspace, cx| {
+        let compare = cx.global::<Comparison>();
+        let text = |view: &Entity<birchpad::editor::EditorView>| {
+            view.read(cx).buffer.read(cx).doc().text().to_string()
+        };
+        let old = compare.old.upgrade().unwrap();
+        let new = compare.new.upgrade().unwrap();
+        assert_ne!(workspace.pane_of(&old, cx), workspace.pane_of(&new, cx));
+        (text(&old), text(&new))
+    });
+    assert_eq!(old, "left\noriginal\n");
+    assert_eq!(new, "left\nchosen\n");
+    assert_eq!(
+        marked(&workspace, cx),
+        [vec![(1, Change::Changed)], vec![(1, Change::Changed)]]
+    );
+}

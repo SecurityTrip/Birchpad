@@ -84,3 +84,24 @@ fn the_code_page_is_the_documents_or_the_ansi_one(cx: &mut TestAppContext) {
     let first = panel.update(cx, |panel, cx| panel.current_rows(cx)[0xC0].shown.clone());
     assert_eq!(first, "А");
 }
+
+#[gpui_kit::test]
+fn workbench_fits_the_character_table_without_widening_navigation(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    let show_navigation = |cx: &mut VisualTestContext| {
+        workspace.update_in(cx, |workspace, window, cx| {
+            workspace.open_panel(PanelKind::FolderWorkspace, window, cx);
+        });
+        cx.run_until_parked();
+        cx.debug_bounds("workbench-dock-0").expect("left dock")
+    };
+
+    let compact = show_navigation(cx);
+    panel(&workspace, cx);
+    cx.run_until_parked();
+    let wide = cx.debug_bounds("character-panel").expect("character panel");
+    let last = cx.debug_bounds("character-0-5").expect("last column");
+    assert!(last.right() <= wide.right(), "{last:?} in {wide:?}");
+    assert!(wide.size.width > compact.size.width);
+    assert_eq!(show_navigation(cx).size.width, compact.size.width);
+}

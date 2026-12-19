@@ -401,3 +401,40 @@ fn public_key_needs_a_secret_key() {
     none.update_key = None;
     assert!(run(&args("public-key"), &none).is_err());
 }
+
+#[test]
+fn the_release_binary_reports_usage_and_errors_as_failed_commands() {
+    use std::process::Command;
+
+    let invoke = |arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_birchpad-release"))
+            .args(arguments)
+            .env_remove("BIRCHPAD_UPDATE_KEY")
+            .env_remove("BIRCHPAD_TRUSTED_KEYS")
+            .output()
+            .unwrap()
+    };
+    for (arguments, expected) in [
+        (vec![], "usage:"),
+        (vec!["not-a-command"], "unknown command"),
+    ] {
+        let output = invoke(&arguments);
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains(expected));
+    }
+}
+
+#[test]
+fn crate_versions_reports_a_missing_workspace_manifest() {
+    let empty = tempfile::tempdir().unwrap();
+    let args = [
+        "crate-versions".to_owned(),
+        "--repo".to_owned(),
+        empty.path().display().to_string(),
+        "--since".to_owned(),
+        "v0.9.4".to_owned(),
+    ];
+    assert!(run(&args, &env(&[], &[])).is_err());
+    assert!(!empty.path().join("Cargo.toml").exists());
+}

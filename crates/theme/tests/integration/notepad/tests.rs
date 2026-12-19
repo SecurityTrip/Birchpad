@@ -424,3 +424,41 @@ fn more_of_the_lexers_names() {
     assert_eq!(highlight_of("cpp", "GLOBAL CLASS").as_deref(), Some("type"));
     assert_eq!(highlight_of("cpp", "DEFAULT"), None);
 }
+
+#[test]
+fn specialized_lexer_styles_preserve_the_editor_highlight_category() {
+    for (lexer, style, highlight) in [
+        ("yaml", "REFERENCE", "label"),
+        ("yaml", "DOCUMENT", "punctuation.special"),
+        ("props", "ASSIGNMENT", "operator"),
+        ("props", "DEFVAL", "string"),
+        ("toml", "KEY", "property"),
+        ("diff", "POSITION", "diff.delta"),
+        ("diff", "COMMAND", "keyword"),
+        ("markdown", "STRONG 2", "markup.strong"),
+        ("markdown", "EM2", "markup.italic"),
+        ("markdown", "BLOCK QUOTE", "markup.quote"),
+        ("markdown", "LINK", "markup.link"),
+        ("markdown", "CODEBK", "markup.raw"),
+        ("xml", "XMLEND", "keyword.directive"),
+        ("xml", "CDATA", "markup.raw"),
+        ("css", "PSEUDOELEMENT", "attribute"),
+        ("css", "VALUE", "string"),
+        ("css", "IMPORTANT", "keyword"),
+        ("python", "BUILTINS", "function.builtin"),
+        ("batch", "COMMAND", "function"),
+        ("batch", "VARIABLE", "variable.builtin"),
+        ("ruby", "INSTANCE VAR", "variable"),
+        ("bash", "PARAMETER", "variable"),
+        ("powershell", "CMDLET", "function.builtin"),
+        ("powershell", "ALIAS", "function"),
+        ("sql", "USER4", "function.builtin"),
+        ("kotlin", "INSTRUCTION WORD 2", "type"),
+    ] {
+        assert_eq!(
+            highlight_of(lexer, style).as_deref(),
+            Some(highlight),
+            "{lexer} {style}"
+        );
+    }
+}

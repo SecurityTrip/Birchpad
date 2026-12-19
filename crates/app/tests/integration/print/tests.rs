@@ -158,6 +158,22 @@ fn print_shows_the_pages_and_prints_them(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn print_closes_its_preview_without_dismissing_a_dialog_above_it(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    type_text(&workspace, "A page to print", cx);
+    run(&workspace, Invocation::new("file.print"), cx).unwrap();
+    let preview = preview();
+    let above = cx
+        .update(|window, cx| window.open_dialog(cx, |dialog, _, _| dialog.title("Another dialog")));
+    cx.update(|window, cx| preview.update(cx, |preview, cx| preview.print(window, cx)));
+    cx.run_until_parked();
+    assert_eq!(printed(), [("new 1".to_owned(), 1, true)]);
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+    cx.update(|window, cx| window.close_dialog_by_id(above, cx));
+    assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+}
+
+#[gpui_kit::test]
 fn a_selection_is_printed_alone_with_its_line_numbers(cx: &mut TestAppContext) {
     let (workspace, cx) = open_workspace(cx);
     type_text(&workspace, "one\ntwo\nthree\nfour", cx);

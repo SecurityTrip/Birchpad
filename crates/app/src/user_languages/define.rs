@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use birchpad_syntax::{DELIMITERS, LISTS, LineCommentAt, UdlDefinition, parse_udl, udl_file};
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
@@ -539,7 +538,7 @@ pub fn open(
     let dialog = cx.new(|cx| DefineDialog::new(workspace, base, window, cx));
     let focus = dialog.read(cx).name.clone();
     let shown = dialog.clone();
-    window.open_dialog(cx, move |modal, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |modal, _, _| {
         let save = shown.clone();
         modal
             .title(t!("user-languages.define.title"))

@@ -10,7 +10,7 @@ use std::{
 
 use birchpad_io::large_file::{LargeFile, PAGE_BYTES, Page};
 use gpui_kit::component::{
-    Disableable as _, WindowExt as _,
+    Disableable as _,
     button::Button,
     dialog::DialogFooter,
     input::{Input, InputEvent, InputState},
@@ -63,7 +63,7 @@ fn open(path: PathBuf, window: &mut Window, cx: &mut App) {
     let cancelled = viewer.read(cx).cancelled.clone();
     #[cfg(feature = "test-support")]
     OPENED.with(|opened| *opened.borrow_mut() = Some(viewer.downgrade()));
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         let cancelled = cancelled.clone();
         dialog
             .title(t!("large-file.title"))
@@ -289,6 +289,9 @@ impl Render for LargeFileViewer {
                         .p_2()
                         .border_1()
                         .border_color(paint(ui().border))
+                        .when(crate::workbench::enabled(cx), |page| {
+                            page.rounded(px(7.)).bg(paint(ui().surface))
+                        })
                         .font_family(crate::MONOSPACE)
                         .text_sm()
                         .children(page.text.split('\n').map(|line| {
