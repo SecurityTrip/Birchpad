@@ -6,6 +6,8 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-20
+
 ### Added
 
 - Workbench groups the editor, docks and bottom panels into framed surfaces, with optional
@@ -47,7 +49,9 @@ version's release notes from its section here.
 - Localized remaining labels in the Project Panel, Linux file pickers, Column Editor,
   Run, Shortcut Mapper, debug information and file-search status messages.
 
-- Replace keeps the text around regex matches available to lookaround assertions.
+- Regex replacement keeps the surrounding text available to lookarounds and preserves
+  captures before the reset-match operator `\K`.
+- Resuming an update never writes past the package size declared in the manifest.
 
 - Localized all Folder as Workspace context menu actions. Input context menus and toolkit dialog
   buttons now follow the selected interface language.
@@ -62,6 +66,11 @@ version's release notes from its section here.
 
 - Folder as Workspace skips rebuilding unchanged listings and reconciles changed folders
   without repeatedly scanning their previous entries.
+- Regex search borrows contiguous text. LSP messages, JSON conversion and HTML export
+  avoid intermediate copies where possible.
+- XSD validation caches compiled patterns, the outline caches queries per language,
+  and SVG zoom reuses parsed dimensions. WASM components resolve imports and export
+  indices at load time; background tasks still have independent stores.
 
 ### Security
 
@@ -1245,7 +1254,8 @@ The first release: a Notepad++-like editor for Windows, Linux and macOS.
   entirely (`updates.mode = "off"`).
 - Nightly builds of `main` on the nightly channel.
 
-[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.4...HEAD
+[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.5...HEAD
+[0.9.5]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.1...v0.9.2

@@ -1286,7 +1286,8 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
 - [x] Group both comparison modes under Tools > Compare and add Compare With to tabs and file trees.
 - [x] Fix the Workbench UI audit findings: large CSV column alignment, dock actions,
       narrow dialogs, print scrolling and missing translations.
-- [ ] Release 0.9.5: update the changelog and check the draft's artifacts before publishing.
+- [x] Release 0.9.5: finalize the changelog and crate versions.
+- [ ] Check the 0.9.5 draft artifacts against the [release checklist](release-checklist.md) before publishing.
 
 ### Release 1.0.0
 

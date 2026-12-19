@@ -6,7 +6,7 @@ English · [Русский](README.ru.md)
 
 A fast, extensible, cross-platform text editor in the spirit of Notepad++, written in Rust.
 
-> **Development version: 0.9.5.** A Notepad++-like editor: tabs and split views, encodings, syntax
+> **Version 0.9.5.** A Notepad++-like editor: tabs and split views, encodings, syntax
 > highlighting for 50 languages with folding, multi-cursor and column editing, bookmarks,
 > sessions that keep unsaved work, Find in Files, macros, themes, an interface in English,
 > German, Spanish, French and Russian, plugins as WebAssembly components and scripts in Rhai, with Compare, JSON and XML
@@ -16,6 +16,8 @@ A fast, extensible, cross-platform text editor in the spirit of Notepad++, writt
 > [changelog](CHANGELOG.md).
 
 ## Everyday file tools (0.9.4)
+
+In 0.9.5, both comparison modes are under **Tools → Compare**.
 
 - **Tools → Compare → Compare Tabs…** compares the current editor tab with another open
   tab and follows edits. Use **Compare With…** from the tab or a file in the tree to start
@@ -107,6 +109,10 @@ Workbench keeps the editor and its preview in one frame, with separate spaces fo
 bottom tools. Turn off **Workbench layout** in **Preferences > Appearance** to use the classic
 layout. Choose **Birch** or **Forest** in **Settings > Theme** for the website palettes; they are
 optional, and the layout works with existing themes.
+
+Use the left tool rail to open panels and its gear to change their order or pins.
+Folder as Workspace shows Git status. **Commits** stages and unstages selected files
+and makes local commits; rollback uses the index and preserves staged changes.
 
 ## Preview font (0.9.1)
 
