@@ -296,9 +296,16 @@ impl Render for Preferences {
                     Kind::Choice(choices) => {
                         let current = value.as_ref().and_then(Value::as_str).unwrap_or_default();
                         let selected = choices.iter().position(|(value, _)| *value == current);
+                        let id = ("preferences-choice", index);
+                        let radio = if window.viewport_size().width < px(660.) {
+                            RadioGroup::vertical(id)
+                        } else {
+                            RadioGroup::horizontal(id)
+                        };
                         div()
                             .flex()
                             .flex_row()
+                            .flex_wrap()
                             .items_center()
                             .gap_3()
                             .child(div().w(px(200.)).child(label(entry.label)))
@@ -306,7 +313,7 @@ impl Render for Preferences {
                                 div()
                                     .debug_selector(move || format!("preferences-{key}"))
                                     .child(
-                                        RadioGroup::horizontal(("preferences-choice", index))
+                                        radio
                                             .children(choices.iter().map(|(_, text)| label(text)))
                                             .selected_index(selected)
                                             .disabled(locked)
@@ -350,12 +357,14 @@ impl Render for Preferences {
                     Kind::Number { .. } | Kind::Numbers { .. } | Kind::Text => div()
                         .flex()
                         .flex_row()
+                        .flex_wrap()
                         .items_center()
                         .gap_3()
-                        .child(div().w(px(200.)).child(label(entry.label)))
+                        .child(div().w(px(200.)).max_w_full().child(label(entry.label)))
                         .child(
                             div()
                                 .w(px(200.))
+                                .max_w_full()
                                 .debug_selector(move || format!("preferences-{key}"))
                                 .child(Input::new(&self.inputs[key]).disabled(locked)),
                         )
@@ -404,6 +413,7 @@ impl Render for Preferences {
             .child(
                 div()
                     .id("preferences-rows")
+                    .min_w_0()
                     .flex()
                     .flex_col()
                     .flex_1()

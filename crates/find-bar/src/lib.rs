@@ -458,7 +458,7 @@ impl Render for FindBar {
         let floats = Self::floats(cx);
         // Keep the side column at the normal width, but put the actions under the
         // fields when narrowing the floating window.
-        let compact = floats && window.viewport_size().width < px(780.);
+        let compact = floats && window.viewport_size().width < px(810.);
         let workbench = AppState::global(cx).settings.appearance.workbench;
         let framed = workbench && floats;
         let colors = birchpad_widgets::theme::ui();
@@ -869,10 +869,7 @@ impl Render for FindBar {
                 .gap_1()
                 .when(compact, |buttons| buttons.w_full().flex_row().flex_wrap())
                 .when(!compact, |buttons| {
-                    buttons
-                        .w(px(if framed { 240. } else { 290. }))
-                        .flex_none()
-                        .flex_col()
+                    buttons.w(px(290.)).flex_none().flex_col()
                 })
                 .children(column.into_iter().map(|button| {
                     button

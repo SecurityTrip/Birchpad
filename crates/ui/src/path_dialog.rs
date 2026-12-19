@@ -53,7 +53,12 @@ pub async fn ask_open(directory: PathBuf, cx: &mut AsyncWindowContext) -> Option
         Ok(Ok(paths)) => paths,
         Ok(Err(error)) => {
             eprintln!("the system's file dialog is not available: {error:#}");
-            let path = ask_in_app("Open", &directory.join(""), cx).await?;
+            let path = ask_in_app(
+                birchpad_i18n::t!("project-dialog.open"),
+                &directory.join(""),
+                cx,
+            )
+            .await?;
             Some(vec![path])
         }
         Err(_) => None,
@@ -131,7 +136,12 @@ pub async fn ask_folder(directory: PathBuf, cx: &mut AsyncWindowContext) -> Opti
         Ok(Ok(paths)) => paths?.into_iter().next(),
         Ok(Err(error)) => {
             eprintln!("the system's folder dialog is not available: {error:#}");
-            ask_in_app("Choose Folder", &directory, cx).await
+            ask_in_app(
+                birchpad_i18n::t!("project-dialog.choose-folder"),
+                &directory,
+                cx,
+            )
+            .await
         }
         Err(_) => None,
     }
@@ -150,18 +160,19 @@ pub async fn ask_save(
         Ok(Ok(path)) => path,
         Ok(Err(error)) => {
             eprintln!("the system's file dialog is not available: {error:#}");
-            ask_in_app("Save As", &directory.join(suggested_name), cx).await
+            ask_in_app(
+                birchpad_i18n::t!("project-dialog.save-as"),
+                &directory.join(suggested_name),
+                cx,
+            )
+            .await
         }
         Err(_) => None,
     }
 }
 
 /// A dialog with a path field.
-async fn ask_in_app(
-    title: &'static str,
-    initial: &Path,
-    cx: &mut AsyncWindowContext,
-) -> Option<PathBuf> {
+async fn ask_in_app(title: String, initial: &Path, cx: &mut AsyncWindowContext) -> Option<PathBuf> {
     ask_text(title, initial.display().to_string(), cx)
         .await
         .map(PathBuf::from)
@@ -170,7 +181,7 @@ async fn ask_in_app(
 /// A dialog with a text field, such as a name; the button is labelled `title`. `None` if the
 /// user cancelled; an empty answer is not taken.
 pub async fn ask_text(
-    title: &'static str,
+    title: String,
     initial: String,
     cx: &mut AsyncWindowContext,
 ) -> Option<String> {

@@ -39,6 +39,14 @@ version's release notes from its section here.
 
 ### Fixed
 
+- The large CSV viewer aligns headings with data cells on every column page. JSON Viewer
+  copy actions wrap inside the dock.
+- Preferences, Style Configurator, Find, and Shortcut Mapper keep controls reachable at
+  narrow widths. Print Preview can scroll across the full sheet. About and command-line
+  help no longer break labels and option names in the middle.
+- Localized remaining labels in the Project Panel, Linux file pickers, Column Editor,
+  Run, Shortcut Mapper, debug information and file-search status messages.
+
 - Replace keeps the text around regex matches available to lookaround assertions.
 
 - Localized all Folder as Workspace context menu actions. Input context menus and toolkit dialog

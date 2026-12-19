@@ -310,3 +310,19 @@ fn a_notepad_theme_is_saved_back_into_its_file() {
         "<Other/>"
     );
 }
+
+#[gpui_kit::test]
+fn narrow_style_configurator_keeps_style_controls_in_view(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    let narrow = gpui_kit::size(gpui_kit::px(530.), gpui_kit::px(470.));
+    cx.simulate_resize(narrow);
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace
+            .dispatch(&Invocation::new("settings.style-configurator"), window, cx)
+            .unwrap();
+    });
+    cx.run_until_parked();
+    let controls = cx.debug_bounds("style-controls").expect("style controls");
+    assert!(controls.right() <= narrow.width);
+    assert!(controls.size.width >= gpui_kit::px(190.));
+}

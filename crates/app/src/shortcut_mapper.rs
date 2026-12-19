@@ -12,7 +12,7 @@ use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Subscription, WeakEntity, Window, div, prelude::*, px,
-    uniform_list,
+    relative, uniform_list,
 };
 
 use crate::app_state::AppState;
@@ -551,12 +551,17 @@ impl Render for ShortcutMapper {
                             row.bg(paint(colors.selected))
                         })
                         .hover(|row| row.bg(paint(colors.hovered)))
-                        .child(div().w(px(300.)).truncate().child(row.name.clone()))
+                        .child(div().w(relative(0.43)).truncate().child(row.name.clone()))
                         .child(
                             div()
-                                .w(px(90.))
+                                .w(relative(0.25))
+                                .truncate()
                                 .text_color(paint(colors.muted))
-                                .child(row.category.clone()),
+                                .child(if row.category == "file" {
+                                    t!("ui-label.file")
+                                } else {
+                                    row.category.clone()
+                                }),
                         )
                         .child(div().flex_1().truncate().child(keys))
                         .on_click(move |_, _, cx| {
@@ -642,6 +647,7 @@ impl Render for ShortcutMapper {
                 div()
                     .flex()
                     .flex_row()
+                    .flex_wrap()
                     .gap_2()
                     .child(capture)
                     .child(

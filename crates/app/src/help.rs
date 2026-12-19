@@ -87,8 +87,9 @@ pub(crate) fn show_command_line(window: &mut Window, cx: &mut App) {
                     .gap_3()
                     .child(
                         div()
-                            .w(px(120.))
+                            .w(px(170.))
                             .flex_none()
+                            .whitespace_nowrap()
                             .font_family(crate::MONOSPACE)
                             .child(*syntax),
                     )
@@ -134,15 +135,18 @@ pub fn debug_info(cx: &App) -> String {
     let proxy = settings.updates.proxy.trim();
     let rows = [
         (
-            "OS",
+            t!("debug-info-label.os"),
             format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
         ),
-        ("Program", exe),
-        ("Arguments", arguments.join(" ")),
-        ("Language", birchpad_i18n::language()),
-        ("Theme", crate::editor::theme::current().name.clone()),
+        (t!("debug-info-label.program"), exe),
+        (t!("debug-info-label.arguments"), arguments.join(" ")),
+        (t!("debug-info-label.language"), birchpad_i18n::language()),
         (
-            "Proxy",
+            t!("debug-info-label.theme"),
+            crate::editor::theme::current().name.clone(),
+        ),
+        (
+            t!("debug-info-label.proxy"),
             if proxy.is_empty() {
                 t!("help.proxy-of-the-system")
             } else {
@@ -150,7 +154,7 @@ pub fn debug_info(cx: &App) -> String {
             },
         ),
         (
-            "Plugins",
+            t!("debug-info-label.plugins"),
             if plugins.is_empty() {
                 t!("help.none")
             } else {
@@ -365,8 +369,9 @@ fn show_about(window: &mut Window, cx: &mut App) {
                     .gap_3()
                     .child(
                         div()
-                            .w(px(72.))
+                            .w(px(115.))
                             .flex_none()
+                            .whitespace_nowrap()
                             .text_color(crate::theme::paint(crate::theme::ui().muted))
                             .child(if label.is_empty() {
                                 String::new()

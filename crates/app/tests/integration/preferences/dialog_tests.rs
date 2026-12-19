@@ -422,3 +422,17 @@ fn workbench_rail_gear_opens_appearance_and_persists_pins(cx: &mut TestAppContex
         Settings::default().appearance.workbench_tools
     );
 }
+
+#[gpui_kit::test]
+fn narrow_preferences_keep_number_inputs_inside_the_dialog(cx: &mut TestAppContext) {
+    let (_, cx, _dir) = open_preferences(cx);
+    let narrow = gpui_kit::size(gpui_kit::px(560.), gpui_kit::px(470.));
+    cx.simulate_resize(narrow);
+    show_section("Editing", cx);
+    let bounds = cx
+        .debug_bounds("preferences-editor.tab-width")
+        .expect("tab width input");
+    assert!(bounds.left() >= gpui_kit::px(0.));
+    assert!(bounds.right() <= narrow.width);
+    assert!(bounds.size.width > gpui_kit::px(0.));
+}

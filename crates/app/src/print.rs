@@ -596,10 +596,15 @@ impl Render for PrintPreview {
                     .id("print-sheet")
                     .h(px(560.))
                     .w(relative(1.))
-                    .overflow_y_scroll()
-                    .flex()
-                    .justify_center()
-                    .child(self.page_element()),
+                    .overflow_scroll()
+                    .child(
+                        div()
+                            .w_full()
+                            .min_w(px(PAGE_WIDTH))
+                            .flex()
+                            .justify_center()
+                            .child(self.page_element()),
+                    ),
             )
             .children(self.error.clone().map(error_text))
     }

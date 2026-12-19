@@ -858,6 +858,22 @@ mod tests {
         visual.run_until_parked();
         assert!(visual.debug_bounds("csv-large-table").is_some());
         let opened = TEST_VIEW.with(|test| test.borrow().as_ref().unwrap().upgrade().unwrap());
+        let assert_aligned = |visual: &mut VisualTestContext, last_column: usize| {
+            for (col, (heading_id, cell_id)) in [
+                ("csv-large-heading-0", "csv-large-column-0-0"),
+                ("csv-large-heading-1", "csv-large-column-0-1"),
+            ]
+            .into_iter()
+            .take(last_column + 1)
+            .enumerate()
+            {
+                let heading = visual.debug_bounds(heading_id).expect("visible heading");
+                let cell = visual.debug_bounds(cell_id).expect("visible data column");
+                assert_eq!(heading.left(), cell.left(), "column {col}");
+                assert_eq!(heading.right(), cell.right(), "column {col}");
+            }
+        };
+        assert_aligned(visual, 1);
         if !sparse {
             let cell = visual
                 .debug_bounds("csv-large-cell-1-1")
@@ -939,10 +955,12 @@ mod tests {
             assert_eq!(shown(visual), (false, 0, 0));
             update(visual, Viewer::toggle_header);
             assert_eq!(shown(visual), (true, 1, 0));
+            assert_aligned(visual, 1);
             update(visual, Viewer::toggle_header);
             assert_eq!(shown(visual), (false, 0, 0));
             update(visual, |v, cx| v.browse(false, true, cx));
             assert_eq!(shown(visual), (false, 0, PAGE_COLUMNS as u64));
+            assert_aligned(visual, 0);
             update(visual, |v, cx| v.browse(true, true, cx));
             assert_eq!(
                 shown(visual),

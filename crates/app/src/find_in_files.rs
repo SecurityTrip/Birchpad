@@ -72,14 +72,14 @@ impl SkipCounts {
     /// "; 2 binary files and 1 read-only file skipped", or nothing.
     pub fn describe(&self) -> String {
         let parts: Vec<String> = [
-            (self.failed, "unreadable"),
-            (self.binary, "binary"),
-            (self.not_exact, "not exactly decodable"),
-            (self.read_only, "read-only"),
+            (self.failed, "plural.unreadable-files"),
+            (self.binary, "plural.binary-files"),
+            (self.not_exact, "plural.not-exactly-decodable-files"),
+            (self.read_only, "plural.read-only-files"),
         ]
         .into_iter()
         .filter(|(count, _)| *count > 0)
-        .map(|(count, why)| plural(count, &format!("{why} file"), &format!("{why} files")))
+        .map(|(count, key)| birchpad_i18n::plural(key, count))
         .collect();
         match parts.as_slice() {
             [] => String::new(),
@@ -115,13 +115,13 @@ async fn list(
         Err(error) => {
             let root = request.root.display();
             let message = match error.kind() {
-                io::ErrorKind::NotFound => format!("{what}: {root} does not exist"),
-                io::ErrorKind::NotADirectory => format!("{what}: {root} is not a folder"),
-                _ => format!("{what}: cannot read {root}: {error}"),
+                io::ErrorKind::NotFound => t!("find-file-status.not-found", path = root),
+                io::ErrorKind::NotADirectory => t!("find-file-status.not-folder", path = root),
+                _ => t!("find-file-status.cannot-read", path = root, error = error),
             };
             this.update(cx, |this, cx| {
                 this.finish_files(cx);
-                this.report(Some(message), true, cx);
+                this.report(Some(format!("{}: {message}", t!(what))), true, cx);
             })
             .ok();
             None
@@ -146,13 +146,21 @@ impl Workspace {
             bar.folder,
         );
         if directory.is_empty() {
-            self.report(Some(format!("{what}: choose a folder")), true, cx);
+            self.report(
+                Some(format!(
+                    "{}: {}",
+                    t!(what),
+                    t!("find-file-status.choose-folder")
+                )),
+                true,
+                cx,
+            );
             return None;
         }
         let filters = match Filters::parse(&filters_text) {
             Ok(filters) => filters,
             Err(error) => {
-                self.report(Some(format!("{what}: {error}")), true, cx);
+                self.report(Some(format!("{}: {error}", t!(what))), true, cx);
                 return None;
             }
         };
@@ -160,12 +168,14 @@ impl Workspace {
         // Checked before anything is asked or started; listing reports what fails later.
         let problem = match std::fs::metadata(&root) {
             Ok(metadata) if metadata.is_dir() => None,
-            Ok(_) => Some("is not a folder"),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Some("does not exist"),
+            Ok(_) => Some("find-file-status.not-folder"),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                Some("find-file-status.not-found")
+            }
             Err(_) => None,
         };
         if let Some(problem) = problem {
-            let message = format!("{what}: {} {problem}", root.display());
+            let message = format!("{}: {}", t!(what), t!(problem, path = root.display()));
             self.report(Some(message), true, cx);
             return None;
         }
@@ -283,7 +293,7 @@ impl Workspace {
 
     /// Find All in the files of the folder: their matching lines go to the search results.
     pub fn find_in_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        const WHAT: &str = "Find in Files";
+        const WHAT: &str = "find-in-files.find-in-files";
         if self.files_running(cx) {
             return;
         }
@@ -299,7 +309,7 @@ impl Workspace {
     /// Search > Find in Projects: Find All in the files of the project panels chosen in the
     /// panel, read from their workspace files.
     pub fn find_in_projects(&mut self, cx: &mut Context<Self>) {
-        const WHAT: &str = "Find in Projects";
+        const WHAT: &str = "find.find-in-projects";
         if self.files_running(cx) {
             return;
         }
@@ -322,7 +332,7 @@ impl Workspace {
                     }
                 }
                 Err(error) => {
-                    self.report(Some(format!("{WHAT}: {error}")), true, cx);
+                    self.report(Some(format!("{}: {error}", t!(WHAT))), true, cx);
                     return;
                 }
             }
@@ -364,7 +374,11 @@ impl Workspace {
             .collect();
         let ansi = AppState::global(cx).ansi;
         let cancel = self.start_files(cx);
-        self.report(Some(format!("{what}: listing files...")), false, cx);
+        self.report(
+            Some(format!("{}: {}", t!(what), t!("find-file-status.listing"))),
+            false,
+            cx,
+        );
         cx.spawn(async move |this, cx| {
             let files = match source {
                 FileSource::Listing(request) => {
@@ -405,7 +419,11 @@ impl Workspace {
                         Err(why) => skipped.add(why),
                     }
                 }
-                let progress = format!("{what}: {searched} of {total} files searched...");
+                let progress = format!(
+                    "{}: {}",
+                    t!(what),
+                    t!("find-file-status.searched", done = searched, total = total)
+                );
                 this.update(cx, |this, cx| this.report(Some(progress), false, cx))
                     .ok();
             }
@@ -429,7 +447,7 @@ impl Workspace {
                 let hits: usize = run.files.iter().map(|file| file.hits).sum();
                 let message = format!(
                     "{}: {}{}{}",
-                    t!("find-in-files.find-in-files"),
+                    t!(what),
                     t!(
                         "find-in-files.found",
                         hits = plural(hits, "hit", "hits"),
@@ -466,7 +484,7 @@ impl Workspace {
     }
 
     fn replace_in_files_asking(&mut self, ask: bool, window: &mut Window, cx: &mut Context<Self>) {
-        const WHAT: &str = "Replace in Files";
+        const WHAT: &str = "find-in-files.replace-in-files";
         if self.files_running(cx) {
             return;
         }
@@ -573,7 +591,11 @@ impl Workspace {
                     .await;
                 done += results.len();
                 results.into_iter().for_each(&mut count);
-                let progress = format!("{WHAT}: {done} of {total} files done...");
+                let progress = format!(
+                    "{}: {}",
+                    t!(WHAT),
+                    t!("find-file-status.processed", done = done, total = total)
+                );
                 this.update(cx, |this, cx| this.report(Some(progress), false, cx))
                     .ok();
             }

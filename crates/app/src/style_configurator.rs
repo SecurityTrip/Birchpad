@@ -456,7 +456,7 @@ fn list(id: &'static str) -> gpui_kit::Stateful<gpui_kit::Div> {
     let colors = ui();
     div()
         .id(id)
-        .flex_none()
+        .flex_1()
         .h(px(340.))
         .overflow_y_scroll()
         .border_1()
@@ -465,7 +465,8 @@ fn list(id: &'static str) -> gpui_kit::Stateful<gpui_kit::Div> {
 }
 
 impl Render for StyleConfigurator {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let compact = window.viewport_size().width < px(660.);
         let colors = ui();
         let workbench = crate::workbench::enabled(cx);
         let controls = || {
@@ -507,7 +508,12 @@ impl Render for StyleConfigurator {
             .map(|(index, name)| {
                 row(
                     format!("style-item-{index}").into(),
-                    (*name).to_owned(),
+                    match self.current_group() {
+                        Group::Editor | Group::Interface => {
+                            t!(&format!("style-role.{name}"))
+                        }
+                        Group::Syntax(_) => (*name).to_owned(),
+                    },
                     index == self.item,
                 )
                 .on_click(
@@ -528,8 +534,9 @@ impl Render for StyleConfigurator {
                 text,
             )
         };
-        let label = move |text: &'static str| div().flex_none().w(px(90.)).child(text_of(text));
-        let field_row = || div().flex().flex_row().items_center().gap_2();
+        let label =
+            move |text: &'static str| div().flex_none().whitespace_nowrap().child(text_of(text));
+        let field_row = || div().flex().flex_row().flex_wrap().items_center().gap_2();
         let checkbox =
             |id: &'static str, text: &'static str, checked: bool, change: fn(&mut Fields)| {
                 Checkbox::new(id)
@@ -562,7 +569,8 @@ impl Render for StyleConfigurator {
                     .child(label("Font:"))
                     .child(
                         div()
-                            .w(px(220.))
+                            .when(compact, |list| list.min_w(px(150.)))
+                            .when(!compact, |list| list.flex_none().w(px(220.)))
                             .child(Input::new(&self.font_family).id("style-font")),
                     )
                     .child(label("Size:"))
@@ -576,10 +584,15 @@ impl Render for StyleConfigurator {
                 div()
                     .flex()
                     .flex_row()
+                    .flex_wrap()
+                    .id("style-editor-fields")
+                    .max_h(px(380.))
+                    .overflow_y_scroll()
                     .gap_3()
                     .child(
                         list("style-groups")
-                            .w(px(180.))
+                            .when(compact, |list| list.min_w(px(135.)))
+                            .when(!compact, |list| list.flex_none().w(px(180.)))
                             .when(workbench, |list| {
                                 list.rounded(px(7.)).bg(paint(colors.surface))
                             })
@@ -598,6 +611,8 @@ impl Render for StyleConfigurator {
                             .flex()
                             .flex_col()
                             .flex_1()
+                            .min_w(px(190.))
+                            .debug_selector(|| "style-controls".into())
                             .gap_2()
                             .child(
                                 field_row()
@@ -637,5 +652,21 @@ impl Render for StyleConfigurator {
                             ),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod localization_tests {
+    use super::{Group, items};
+
+    #[test]
+    fn editor_and_interface_roles_have_labels_in_every_locale() {
+        for (code, text) in birchpad_i18n::LOCALES {
+            let locale = birchpad_i18n::parse_locale(text).unwrap();
+            for name in items(Group::Editor).iter().chain(items(Group::Interface)) {
+                let key = format!("style-role.{name}");
+                assert!(locale.values.contains_key(&key), "{code}: missing {key}");
+            }
+        }
     }
 }

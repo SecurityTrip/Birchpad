@@ -201,6 +201,15 @@ fn assert_resized_find(cx: &mut TestAppContext, workbench: bool) {
         "wide actions sit beside the field"
     );
 
+    // Give translated action labels room before the two-column layout gets cramped.
+    let medium = size(px(800.), px(500.));
+    find.simulate_resize(medium);
+    find.run_until_parked();
+    let query = find.debug_bounds("find-input").unwrap();
+    let action = find.debug_bounds("find-next").unwrap();
+    assert!(action.top() > query.bottom());
+    assert!(action.right() <= medium.width);
+
     let narrow = size(px(448.), px(500.));
     find.simulate_resize(narrow);
     find.run_until_parked();

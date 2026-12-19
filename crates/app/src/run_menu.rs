@@ -284,9 +284,7 @@ impl RunDialog {
             workspace,
             line: cx.new(|cx| {
                 InputState::new(window, cx)
-                    .placeholder(
-                        "The program to run, with $(FULL_CURRENT_PATH) and other variables",
-                    )
+                    .placeholder(t!("ui-label.run-placeholder"))
                     .default_value(last)
             }),
             name: cx.new(|cx| {
