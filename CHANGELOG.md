@@ -31,7 +31,7 @@ version's release notes from its section here.
 - Tools > Compare groups live tab comparison, the read-only file comparison, and
   comparisons with the last save, clipboard or Git HEAD. Compare With is also
   available from tabs and file trees. Existing comparison shortcuts still work.
-- Updated GPUI Kit to 0.13 and the build toolchain to Rust 1.100. The main and Find
+- Updated GPUI Kit to 1.0 and the build toolchain to Rust 1.100. The main and Find
   windows now use GPUI's asynchronous window creation.
 - Printing from the preview closes that preview without dismissing another dialog.
 - The HTTP transport for updates and notifications uses AWS-LC with Rustls and continues to
