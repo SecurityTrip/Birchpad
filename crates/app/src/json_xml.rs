@@ -12,7 +12,6 @@ use birchpad_tools::json_tree::JsonTree;
 use birchpad_tools::xml_schema::{self, Problem};
 use birchpad_tools::xpath::{self, XPathMatch, XPathResult};
 use birchpad_tools::{Indent, Layout, SyntaxError, json, json_tree, xml};
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -334,7 +333,7 @@ fn open_xpath(workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut Ap
     #[cfg(feature = "test-support")]
     XPATH_OPENED.with(|opened| *opened.borrow_mut() = Some(dialog.downgrade()));
     let evaluate = dialog.downgrade();
-    window.open_dialog(cx, move |modal, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |modal, _, _| {
         let evaluate = evaluate.clone();
         modal
             .title(t!("json-xml.evaluate-xpath"))
@@ -439,13 +438,17 @@ impl Render for XPathDialog {
                     .child(Input::new(&self.input)),
             )
             .child(
-                div()
-                    .id("xpath-results")
-                    .flex()
-                    .flex_col()
-                    .max_h(px(300.))
-                    .overflow_y_scroll()
-                    .children(results),
+                (if crate::workbench::enabled(cx) && !results.is_empty() {
+                    crate::workbench::group().p_2()
+                } else {
+                    div()
+                })
+                .id("xpath-results")
+                .flex()
+                .flex_col()
+                .max_h(px(300.))
+                .overflow_y_scroll()
+                .children(results),
             )
     }
 }

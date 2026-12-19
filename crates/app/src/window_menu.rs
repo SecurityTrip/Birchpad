@@ -154,7 +154,7 @@ pub fn open(
     cx: &mut App,
 ) {
     let dialog = cx.new(|_| WindowsDialog::new(workspace, active.as_ref()));
-    window.open_dialog(cx, move |modal, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |modal, _, _| {
         modal
             .title(t!("window-menu.windows"))
             .w(px(720.))

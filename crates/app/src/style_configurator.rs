@@ -5,11 +5,11 @@
 
 use anyhow::{Context as _, Result, anyhow};
 use birchpad_theme::{Color, EditorColors, Style, Theme, UiColors};
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Disableable as _, WindowExt as _};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, SharedString, WeakEntity, Window, div, prelude::*, px,
 };
@@ -239,7 +239,7 @@ pub fn open(workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut App)
     let configurator = cx.new(|cx| StyleConfigurator::new(workspace, window, cx));
     let save = configurator.clone();
     let cancel = configurator.clone();
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         let save = save.clone();
         let cancel = cancel.clone();
         dialog
@@ -467,6 +467,14 @@ fn list(id: &'static str) -> gpui_kit::Stateful<gpui_kit::Div> {
 impl Render for StyleConfigurator {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = ui();
+        let workbench = crate::workbench::enabled(cx);
+        let controls = || {
+            if workbench {
+                crate::workbench::group().p_2()
+            } else {
+                div()
+            }
+        };
         let current = self.theme.name.clone();
         let themes = self.names.iter().enumerate().map(|(index, name)| {
             let selected = name.eq_ignore_ascii_case(&current);
@@ -540,7 +548,7 @@ impl Render for StyleConfigurator {
             .flex_col()
             .gap_3()
             .child(
-                div()
+                controls()
                     .flex()
                     .flex_row()
                     .flex_wrap()
@@ -569,10 +577,24 @@ impl Render for StyleConfigurator {
                     .flex()
                     .flex_row()
                     .gap_3()
-                    .child(list("style-groups").w(px(180.)).children(groups))
-                    .child(list("style-items").w(px(220.)).children(items))
                     .child(
-                        div()
+                        list("style-groups")
+                            .w(px(180.))
+                            .when(workbench, |list| {
+                                list.rounded(px(7.)).bg(paint(colors.surface))
+                            })
+                            .children(groups),
+                    )
+                    .child(
+                        list("style-items")
+                            .w(px(220.))
+                            .when(workbench, |list| {
+                                list.rounded(px(7.)).bg(paint(colors.surface))
+                            })
+                            .children(items),
+                    )
+                    .child(
+                        controls()
                             .flex()
                             .flex_col()
                             .flex_1()

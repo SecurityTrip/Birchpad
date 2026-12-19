@@ -221,6 +221,7 @@ impl Workspace {
                 .gap_0p5()
                 .px_1()
                 .py_0p5()
+                .when(crate::workbench::enabled(cx), |bar| bar.px_2())
                 .children(buttons)
                 .into_any_element(),
         )

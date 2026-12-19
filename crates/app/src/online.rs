@@ -9,7 +9,6 @@ use std::path::PathBuf;
 use anyhow::{Result, anyhow, bail};
 use birchpad_update::catalog::{self, Catalog};
 use gpui_kit::component::Sizable as _;
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::{App, AppContext as _, Context, Global, WeakEntity, Window, div, prelude::*, px};
@@ -295,7 +294,7 @@ fn open_dictionaries(workspace: WeakEntity<Workspace>, window: &mut Window, cx: 
     let content = cx.new(|_| Dictionaries {
         workspace: workspace.clone(),
     });
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         dialog
             .title(t!("online.download-languages"))
             .w(px(520.))

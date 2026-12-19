@@ -286,6 +286,10 @@ fn dock_widths_survive_divider_drag_reopening_and_restore(cx: &mut TestAppContex
     use gpui_kit::{AppContext as _, point, px};
 
     let (workspace, cx) = open_workspace(cx);
+    cx.update(|_, cx| {
+        cx.global_mut::<AppState>().settings.appearance.workbench = false;
+        cx.refresh_windows();
+    });
     let bounds = |cx: &mut VisualTestContext| cx.debug_bounds("dock-0").unwrap();
     let drag = |cx: &mut VisualTestContext, x: gpui_kit::Pixels| {
         let dock = bounds(cx);
@@ -328,7 +332,7 @@ fn dock_widths_survive_divider_drag_reopening_and_restore(cx: &mut TestAppContex
             state.panels.right_width = Some(1); // malformed/old hand-edited state
         });
     });
-    let other = workspace.update_in(cx, |_, _, cx| {
+    let opening = workspace.update_in(cx, |_, _, cx| {
         gpui_kit::open_window(Default::default(), cx, |window, cx| {
             cx.new(|cx| {
                 let mut workspace = Workspace::new(window, cx);
@@ -336,9 +340,8 @@ fn dock_widths_survive_divider_drag_reopening_and_restore(cx: &mut TestAppContex
                 workspace
             })
         })
-        .unwrap()
-        .0
     });
+    let (other, _) = cx.cx.foreground_executor().block_test(opening).unwrap();
     cx.run_until_parked();
     other
         .update(cx, |_, window, cx| window.draw(cx).clear(cx))
@@ -354,13 +357,15 @@ fn the_inline_map_coexists_with_the_function_dock_and_has_its_own_width(cx: &mut
     let (workspace, cx) = open_workspace(cx);
     assert!(cx.debug_bounds("editor-minimap").is_none());
     run(&workspace, PanelKind::FunctionList.invocation(), cx);
-    let dock = cx.debug_bounds("dock-1").expect("Function List dock");
+    let dock = cx
+        .debug_bounds("workbench-dock-1")
+        .expect("Function List dock");
     run(&workspace, PanelKind::DocumentMap.invocation(), cx);
 
     let map = cx.debug_bounds("editor-minimap").expect("Inline map");
     assert_eq!(map.size.width, px(112.));
     assert!(map.right() <= dock.left());
-    assert_eq!(cx.debug_bounds("dock-1"), Some(dock));
+    assert_eq!(cx.debug_bounds("workbench-dock-1"), Some(dock));
     assert_eq!(docks(&workspace, cx).2, Some(PanelKind::FunctionList));
     assert!(remembered(cx).contains(&PanelKind::DocumentMap.id().to_owned()));
     assert_eq!(
@@ -386,13 +391,15 @@ fn the_inline_map_coexists_with_the_function_dock_and_has_its_own_width(cx: &mut
 
     run(&workspace, PanelKind::DocumentMap.invocation(), cx);
     assert!(cx.debug_bounds("editor-minimap").is_none());
-    assert_eq!(cx.debug_bounds("dock-1"), Some(dock));
+    assert_eq!(cx.debug_bounds("workbench-dock-1"), Some(dock));
     assert!(!remembered(cx).contains(&PanelKind::DocumentMap.id().to_owned()));
 }
 
 #[gpui_kit::test]
 fn the_inline_map_follows_the_focused_text_pane(cx: &mut TestAppContext) {
     let (workspace, cx) = open_workspace(cx);
+    run(&workspace, PanelKind::FunctionList.invocation(), cx);
+    let function_bounds = cx.debug_bounds("workbench-dock-1").expect("Function List");
     run(&workspace, PanelKind::DocumentMap.invocation(), cx);
     cx.simulate_keystrokes(&secondary("n"));
     run(&workspace, Invocation::new("view.move-to-other-view"), cx);
@@ -408,6 +415,10 @@ fn the_inline_map_follows_the_focused_text_pane(cx: &mut TestAppContext) {
     let first = cx.debug_bounds("pane-content-0").expect("First pane");
     assert!(first.contains(&bounds(cx)));
     assert!(!second.contains(&bounds(cx)));
+    assert_eq!(cx.debug_bounds("workbench-dock-1"), Some(function_bounds));
+    run(&workspace, Invocation::new("view.focus-other-view"), cx);
+    assert!(second.contains(&bounds(cx)));
+    assert_eq!(cx.debug_bounds("workbench-dock-1"), Some(function_bounds));
 }
 
 #[gpui_kit::test]

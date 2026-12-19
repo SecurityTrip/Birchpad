@@ -167,7 +167,7 @@ pub(crate) fn open_workspace(
         birchpad_ui::bind_keymap(None, cx);
     });
     // gpui-component's Root, for notifications and dialogs.
-    let (window, workspace) = cx.update(|cx| {
+    let opening = cx.update(|cx| {
         let options = gpui_kit::WindowOptions {
             window_bounds: Some(gpui_kit::WindowBounds::Windowed(
                 gpui_kit::Bounds::maximized(None, cx),
@@ -177,8 +177,11 @@ pub(crate) fn open_workspace(
         gpui_kit::open_window(options, cx, |window, cx| {
             cx.new(|cx| Workspace::new(window, cx))
         })
-        .expect("open test window")
     });
+    let (window, workspace) = cx
+        .foreground_executor()
+        .block_test(opening)
+        .expect("open test window");
     let cx = VisualTestContext::from_window(window, cx).into_mut();
     // Active like the window the user works in: focus events are only reported then.
     cx.update(|window, _| window.activate_window());

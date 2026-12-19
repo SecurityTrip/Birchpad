@@ -6,7 +6,6 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow, bail};
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputState};
@@ -214,17 +213,18 @@ fn open_in_browser(browser: &str, path: &Path) -> Result<()> {
 
 /// Moves the file or folder `path` to the system's recycle bin (in tests, deletes it).
 pub fn trash(path: &Path) -> Result<()> {
-    #[cfg(feature = "test-support")]
-    {
+    // Keep the production path type-checked with test-support; only that configuration
+    // deletes temporary fixtures rather than asking the system recycle bin.
+    if cfg!(feature = "test-support") {
         if path.is_dir() {
             std::fs::remove_dir_all(path)?;
         } else {
             std::fs::remove_file(path)?;
         }
         Ok(())
+    } else {
+        trash::delete(path).map_err(|error| anyhow!("{error}"))
     }
-    #[cfg(not(feature = "test-support"))]
-    trash::delete(path).map_err(|error| anyhow!("{error}"))
 }
 
 /// Why a name cannot be a document's new name, if it cannot.
@@ -575,19 +575,23 @@ pub fn ask_name(
     let error = cx.new(|_| None::<String>);
     let focus = input.clone();
     let accept = std::rc::Rc::new(accept);
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, cx| {
         let (input, error, accept) = (input.clone(), error.clone(), accept.clone());
         let shown = error.clone();
         dialog
             .title(title.clone())
             .w(px(420.))
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(Input::new(&input).id("rename-name"))
-                    .child(ErrorLine(shown)),
+                (if crate::workbench::enabled(cx) {
+                    crate::workbench::group().p_2()
+                } else {
+                    div()
+                })
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(Input::new(&input).id("rename-name"))
+                .child(ErrorLine(shown)),
             )
             .footer(
                 DialogFooter::new()

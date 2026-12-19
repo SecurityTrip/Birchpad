@@ -52,3 +52,37 @@ fn detects_spreadsheet_and_tsv_separators_without_splitting_quotes() {
     assert_eq!(detect_delimiter("a,b;c\n1,2;3"), Delimiter::Comma);
     assert_eq!(detect_delimiter("one\ncolumn\n"), Delimiter::Comma);
 }
+
+#[test]
+fn streamed_cells_reject_bad_offsets_and_report_writer_failure() {
+    use birchpad_tools::csv_stream::{Error, Index};
+    use std::{fs, io};
+
+    struct Full;
+    impl io::Write for Full {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::Error::from(io::ErrorKind::StorageFull))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("export.csv");
+    let source = "id,text\n1,💡hello\n";
+    fs::write(&path, source).unwrap();
+    let index = Index::scan(path.clone(), None, |_| true).unwrap();
+    for offset in [1, 200] {
+        assert!(matches!(
+            index.read_cell_fragment(1, 1, offset, 4, || true),
+            Err(Error::InvalidOffset)
+        ));
+    }
+    assert!(matches!(
+        index.copy_cell_to(1, 1, &mut Full, || true),
+        Err(Error::Io(error)) if error.kind() == io::ErrorKind::StorageFull
+    ));
+    assert_eq!(fs::read_to_string(path).unwrap(), source);
+}

@@ -1,7 +1,7 @@
 [package]
 name = "birchpad-tools"
 description = "Birchpad's built-in tools without a window: JSON and XML formatting, hex dumps, comparing texts, spell checking."
-version = "0.9.4"
+version = "0.9.5"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -13,7 +13,7 @@ birchpad-core.workspace = true
 birchpad-i18n.workspace = true
 birchpad-theme.workspace = true
 jiff.workspace = true
-fancy-regex = "0.20"
+fancy-regex = "0.21"
 roxmltree = "0.21"
 serde_json.workspace = true
 similar.workspace = true
@@ -26,6 +26,7 @@ yaml-rust2 = { version = "0.13.2", default-features = false }
 # Tests switch the language each in its own thread.
 birchpad-i18n = { workspace = true, features = ["per-thread"] }
 proptest.workspace = true
+tempfile = "3"
 
 [lints]
 workspace = true
