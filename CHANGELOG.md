@@ -55,6 +55,11 @@ version's release notes from its section here.
 - Folder as Workspace skips rebuilding unchanged listings and reconciles changed folders
   without repeatedly scanning their previous entries.
 
+### Security
+
+- Updated Wasmtime to 51.0.2 to address RUSTSEC-2026-0691, RUSTSEC-2026-0692, and
+  RUSTSEC-2026-0693 in the WebAssembly plugin runtime.
+
 ## [0.9.4] - 2026-12-10
 
 ### Added
