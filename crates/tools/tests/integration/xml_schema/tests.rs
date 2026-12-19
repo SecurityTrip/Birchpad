@@ -295,6 +295,15 @@ fn finds_what_breaks_the_schema() {
 }
 
 #[test]
+fn repeated_values_use_their_own_schema_patterns() {
+    let text = r#"<order status="open"><id>1</id><when>2026-10-21</when><line qty="1">AB-123</line><line qty="2">bad</line><line qty="3">CD-456</line></order>"#;
+    let found = validate_xsd(text, XSD).unwrap();
+    assert_eq!(found.len(), 1, "{found:?}");
+    let other = XSD.replace(r"[A-Z]{2}-\d{3}", "bad");
+    assert_eq!(validate_xsd(text, &other).unwrap().len(), 2);
+}
+
+#[test]
 fn a_pattern_calling_a_group_it_lacks_is_left_out() {
     // fancy-regex would ask for gigabytes for the call and abort.
     let schema = |pattern: &str| {

@@ -19,6 +19,22 @@ use SymbolKind::*;
 use birchpad_core::Rope;
 
 #[test]
+fn parallel_outline_queries_keep_their_language() {
+    std::thread::scope(|scope| {
+        for (id, text, name) in [
+            ("rust", "fn first() {}", "first"),
+            ("python", "def second():\n    pass\n", "second"),
+            ("rust", "fn third() {}", "third"),
+        ] {
+            scope.spawn(move || {
+                assert!(outline_query_error(by_id(id).unwrap()).is_none());
+                assert_eq!(symbols(id, text)[0].2, name);
+            });
+        }
+    });
+}
+
+#[test]
 fn every_tags_query_compiles() {
     let mut outlined = 0;
     for language in LANGUAGES {
