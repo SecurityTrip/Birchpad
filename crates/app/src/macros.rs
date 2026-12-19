@@ -9,7 +9,8 @@ use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Global, WeakEntity, Window, div, prelude::*, px,
+    App, AppContext as _, Context, Entity, Global, ViewElement, WeakEntity, Window, div,
+    prelude::*, px,
 };
 use serde::Deserialize;
 
@@ -328,7 +329,7 @@ fn open_save(workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut App
                     .flex_col()
                     .gap_2()
                     .child(Input::new(&name).id("macro-name"))
-                    .child(MessageView(shown)),
+                    .child(ViewElement::new(MessageView(shown))),
             )
             .footer(
                 DialogFooter::new()
@@ -361,7 +362,6 @@ fn open_save(workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut App
 }
 
 /// An error line under a dialog's fields.
-#[derive(IntoElement)]
 struct MessageView(Entity<Option<String>>);
 
 impl RenderOnce for MessageView {

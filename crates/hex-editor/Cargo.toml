@@ -17,7 +17,7 @@ birchpad-io.workspace = true
 birchpad-tools.workspace = true
 birchpad-ui.workspace = true
 birchpad-widgets.workspace = true
-gpui-kit = "0.13"
+gpui-kit = "1.0"
 
 [lints]
 workspace = true

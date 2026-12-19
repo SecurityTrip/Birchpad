@@ -16,7 +16,7 @@ birchpad-i18n.workspace = true
 birchpad-lsp.workspace = true
 birchpad-ui.workspace = true
 futures = "0.3"
-gpui-kit = "0.13"
+gpui-kit = "1.0"
 serde_json.workspace = true
 
 [lints]
