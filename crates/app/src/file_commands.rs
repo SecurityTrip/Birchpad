@@ -10,8 +10,8 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::{
-    App, AppContext as _, ClipboardItem, Context, Entity, PromptLevel, WeakEntity, Window, div,
-    prelude::*, px,
+    App, AppContext as _, ClipboardItem, Context, Entity, PromptLevel, ViewElement, WeakEntity,
+    Window, div, prelude::*, px,
 };
 use serde::Deserialize;
 
@@ -591,7 +591,7 @@ pub fn ask_name(
                 .flex_col()
                 .gap_2()
                 .child(Input::new(&input).id("rename-name"))
-                .child(ErrorLine(shown)),
+                .child(ViewElement::new(ErrorLine(shown))),
             )
             .footer(
                 DialogFooter::new()
@@ -618,7 +618,6 @@ pub fn ask_name(
 }
 
 /// An error line under a dialog's field.
-#[derive(IntoElement)]
 struct ErrorLine(Entity<Option<String>>);
 
 impl RenderOnce for ErrorLine {
