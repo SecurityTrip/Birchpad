@@ -9,8 +9,8 @@
 //! - **Extended**: literal text with escapes (`\n`, `\t`, `\x41`, ...), see [`unescape_extended`].
 //! - **Regular expression**: Perl syntax with back-references and look-around
 //!   ([`fancy_regex`]). `^` and `$` match at every line (CRLF included), `.` matches line
-//!   breaks only with [`Query::dot_matches_newline`]. Regular expressions run on a copy of the
-//!   text, made once per operation, so that look-behind and anchors see the whole text even
+//!   breaks only with [`Query::dot_matches_newline`]. Regular expressions borrow contiguous text or
+//!   flatten it once per operation, so that look-behind and anchors see the whole text even
 //!   when only a part (a selection) is searched.
 
 use std::ops::Range;
@@ -154,12 +154,7 @@ impl Searcher {
     pub fn find_in(&self, text: &Rope, range: Range<usize>) -> Option<Range<usize>> {
         if let Matcher::Regex(regex) = &self.matcher {
             let haystack = haystack(text);
-            let mut found = None;
-            self.regex_matches(regex, &haystack, range, |m| {
-                found = Some(m);
-                false
-            });
-            return found;
+            return self.regex_matches(regex, &haystack, range).next();
         }
         let mut start = range.start;
         loop {
@@ -179,12 +174,7 @@ impl Searcher {
     pub fn find_last_in(&self, text: &Rope, range: Range<usize>) -> Option<Range<usize>> {
         if let Matcher::Regex(regex) = &self.matcher {
             let haystack = haystack(text);
-            let mut last = None;
-            self.regex_matches(regex, &haystack, range, |m| {
-                last = Some(m);
-                true
-            });
-            return last;
+            return self.regex_matches(regex, &haystack, range).last();
         }
         // Search forward in windows that grow backwards from the end: matches near the end are
         // found without scanning the whole text.
@@ -249,12 +239,7 @@ impl Searcher {
     pub fn find_all_in(&self, text: &Rope, range: Range<usize>) -> Vec<Range<usize>> {
         if let Matcher::Regex(regex) = &self.matcher {
             let haystack = haystack(text);
-            let mut matches = Vec::new();
-            self.regex_matches(regex, &haystack, range, |m| {
-                matches.push(m);
-                true
-            });
-            return matches;
+            return self.regex_matches(regex, &haystack, range).collect();
         }
         let mut scan = Scan::new(range);
         scan.run(self, text, || false);
@@ -265,7 +250,8 @@ impl Searcher {
     pub fn is_match(&self, text: &Rope, range: Range<usize>) -> bool {
         if let Matcher::Regex(regex) = &self.matcher {
             let haystack = haystack(text);
-            return self.regex_match_at(regex, &haystack, range.clone()) == Some(range);
+            return haystack.is_char_boundary(range.start)
+                && self.regex_match_at(regex, &haystack, range.start) == Some(range);
         }
         self.find_in(text, range.clone()) == Some(range)
     }
@@ -277,12 +263,16 @@ impl Searcher {
         match &self.matcher {
             Matcher::Regex(regex) => {
                 let haystack = haystack(text);
-                let input = RegexInput::new(haystack.as_str())
-                    .range(range.clone())
+                if !haystack.is_char_boundary(range.start) {
+                    return String::new();
+                }
+                let input = RegexInput::new(haystack.as_ref())
                     .from_pos(range.start)
                     .anchored(true);
                 match regex.captures_input(input) {
-                    Ok(Some(captures)) => expand_with(&captures, template),
+                    Ok(Some(captures)) if captures.get(0).is_some_and(|m| m.range() == range) => {
+                        expand_with(&captures, template)
+                    }
                     _ => String::new(),
                 }
             }
@@ -306,23 +296,17 @@ impl Searcher {
                 .collect();
         };
         let haystack = haystack(text);
-        let mut found = Vec::new();
-        self.regex_matches(regex, &haystack, range.clone(), |m| {
-            found.push(m);
-            true
-        });
-        found
-            .into_iter()
-            .map(|m| {
-                let input = RegexInput::new(haystack.as_str())
-                    .range(m.clone())
-                    .from_pos(m.start)
-                    .anchored(true);
-                let replacement = match regex.captures_input(input) {
-                    Ok(Some(captures)) => expand_with(&captures, template),
-                    _ => String::new(),
-                };
-                (m, replacement)
+        // Preserve the original context for lookarounds and captures before \K.
+        self.set_failure(None);
+        regex
+            .captures_iter_input(search_input(&haystack, range))
+            .map_while(|result| self.matched(result))
+            .map(|captures| {
+                let range = captures
+                    .get(0)
+                    .expect("group zero is the entire match")
+                    .range();
+                (range, expand_with(&captures, template))
             })
             .collect()
     }
@@ -335,71 +319,34 @@ impl Searcher {
         }
     }
 
-    /// Calls `found` with each match of `regex` in `range` of `haystack`, in order and not
-    /// overlapping, until it returns false. An empty match right where the previous match
-    /// ended is skipped, as the `regex` crate does: `a*` in `aab` matches `aa` and the empty
-    /// text at the end, not also the empty text between.
-    fn regex_matches(
-        &self,
-        regex: &Regex,
-        haystack: &str,
+    fn regex_matches<'a>(
+        &'a self,
+        regex: &'a Regex,
+        haystack: &'a str,
         range: Range<usize>,
-        mut found: impl FnMut(Range<usize>) -> bool,
-    ) {
+    ) -> impl Iterator<Item = Range<usize>> + 'a {
         self.set_failure(None);
-        let range = range.start.min(haystack.len())..range.end.min(haystack.len());
-        let mut pos = range.start;
-        let mut previous_end = None;
-        while pos <= range.end {
-            let input = RegexInput::new(haystack).range(range.clone()).from_pos(pos);
-            match regex.find_input(input) {
-                Ok(Some(m)) => {
-                    let m = m.start()..m.end();
-                    if m.is_empty() && previous_end == Some(m.start) {
-                        pos = next_char(haystack, m.start);
-                        continue;
-                    }
-                    if !found(m.clone()) {
-                        return;
-                    }
-                    previous_end = Some(m.end);
-                    pos = if m.is_empty() {
-                        next_char(haystack, m.end)
-                    } else {
-                        m.end
-                    };
-                }
-                Ok(None) => return,
-                Err(error) => {
-                    self.set_failure(Some(SearchError::RegexFailed(error.to_string())));
-                    return;
-                }
-            }
-            if pos > haystack.len() {
-                return;
-            }
-        }
+        regex
+            .find_iter_input(search_input(haystack, range))
+            .map_while(|result| self.matched(result))
+            .map(|m| m.range())
     }
 
-    /// The match of `regex` that starts exactly at `range.start`, within `range`.
-    fn regex_match_at(
-        &self,
-        regex: &Regex,
-        haystack: &str,
-        range: Range<usize>,
-    ) -> Option<Range<usize>> {
-        self.set_failure(None);
-        let input = RegexInput::new(haystack)
-            .range(range.clone())
-            .from_pos(range.start)
-            .anchored(true);
-        match regex.find_input(input) {
-            Ok(found) => found.map(|m| m.start()..m.end()),
-            Err(error) => {
+    fn matched<T>(&self, result: fancy_regex::Result<T>) -> Option<T> {
+        result
+            .map_err(|error| {
                 self.set_failure(Some(SearchError::RegexFailed(error.to_string())));
-                None
-            }
-        }
+            })
+            .ok()
+    }
+
+    /// Match at `start` without cutting off the surrounding text needed by assertions.
+    fn regex_match_at(&self, regex: &Regex, haystack: &str, start: usize) -> Option<Range<usize>> {
+        self.set_failure(None);
+        let input = RegexInput::new(haystack).from_pos(start).anchored(true);
+        self.matched(regex.find_input(input))
+            .flatten()
+            .map(|m| m.range())
     }
 
     fn set_failure(&self, failure: Option<SearchError>) {
@@ -420,21 +367,18 @@ impl Searcher {
     }
 }
 
-/// The text as one string, for regular expressions.
-fn haystack(text: &Rope) -> String {
-    let mut haystack = String::with_capacity(text.len());
-    for chunk in text.chunks() {
-        haystack.push_str(chunk);
-    }
-    haystack
+/// Borrow contiguous text and flatten only ropes spanning multiple chunks.
+fn haystack(text: &Rope) -> std::borrow::Cow<'_, str> {
+    text.into()
 }
 
-/// The byte after the character at `pos` (`pos + 1` at the end, to stop an iteration).
-fn next_char(haystack: &str, pos: usize) -> usize {
-    haystack[pos..]
-        .chars()
-        .next()
-        .map_or(pos + 1, |ch| pos + ch.len_utf8())
+fn search_input(haystack: &str, range: Range<usize>) -> RegexInput<'_, str> {
+    let start = range.start.min(haystack.len());
+    let end = range.end.min(haystack.len());
+    // An inverted selection must exhaust the iterator even for an empty pattern.
+    RegexInput::new(haystack)
+        .range(start.min(end)..end)
+        .from_pos(start)
 }
 
 /// Bytes a [`Scan`] searches between two checks of its caller's budget.

@@ -1,10 +1,13 @@
 # Deliberately identical names, symbols, and words. Each line lists the key and locales.
+column-editor-label.format de
 command.spell.suggestions fr
 command.view.post-it es
 command.view.terminal de es fr
 common.in de
 common.ok de es fr
 compare.git-title de es fr ru
+debug-info-label.arguments fr
+debug-info-label.proxy de es fr
 diagrams.zoom-fit-page fr
 find-in-files.replaced de
 find.normal de es fr

@@ -13,11 +13,18 @@ Thanks for your interest in Birchpad!
 
 ## Development
 
+Use Rust 1.100, pinned in `rust-toolchain.toml`. Rustup selects it in this checkout.
+
 ```bash
 cargo fmt --all
 cargo clippy --workspace --all-targets
 cargo nextest run --workspace
 ```
+
+For a local build with smaller debug files, run
+`cargo run -p birchpad --profile dev-lean`. This keeps file and line information for
+stack traces, as in CI. Use the default development profile to inspect local variables.
+Cargo stores the two profiles in separate directories, so the first build compiles dependencies again.
 
 [`cargo-nextest`](https://nexte.st) (`cargo install cargo-nextest --locked`) runs each test in a
 process of its own, as many at once as there are cores; `cargo test --workspace` runs the same
@@ -45,6 +52,11 @@ check that never comes.
 
 Clippy runs in a job of its own beside the tests, and CI builds keep only line numbers as debug
 information (`CARGO_PROFILE_DEV_DEBUG=line-tables-only`), so test binaries link and cache faster.
+
+The update transport uses Rustls with the non-FIPS AWS-LC backend. On Windows ARM64/MSVC
+install the ARM64 Visual C++ build tools and ClangCL; on Windows x64, the upstream crate
+can use bundled NASM objects when NASM is not installed. See the
+[AWS-LC Windows build requirements](https://aws.github.io/aws-lc-rs/requirements/windows).
 
 ### Ground rules for the code
 
@@ -125,6 +137,21 @@ run; on Linux, run them under `xvfb-run`:
 
 ```bash
 cargo test -p birchpad --features e2e --test e2e
+```
+
+To inspect real windows interactively, run a debug build with GPUI Kit's driver in a
+separate instance. Enter one command per line in the terminal. Try `windows`, `type Birchpad`,
+`key ctrl-a` and `quit`. Each command returns JSON. The driver is off by default and ignores
+the environment variable in release builds. Windows supports input but lacks screenshot
+and recording support. Start this build without administrator privileges on Windows.
+
+```powershell
+$env:GPUI_KIT_DRIVER = "stdin"
+try {
+    cargo run -p birchpad --features ui-driver -- -multiInst -nosession -noPlugin -settingsDir=target/driver-profile
+} finally {
+    Remove-Item Env:GPUI_KIT_DRIVER
+}
 ```
 
 Timing checks are tests marked `#[ignore = "... run in release"]`: each prints what it measured

@@ -315,3 +315,34 @@ fn errors_read_as_sentences() {
     };
     assert_eq!(io.to_string(), "cannot change x.txt: denied");
 }
+
+#[cfg(unix)]
+#[test]
+fn copying_a_directory_does_not_follow_a_directory_symlink() {
+    let dir = tree(&["source/original.txt", "external/secret.txt", "destination/"]);
+    let root = dir.path();
+    std::os::unix::fs::symlink(root.join("external"), root.join("source/link")).unwrap();
+    let copied = copy_into(&root.join("source"), &root.join("destination")).unwrap();
+    assert!(copied.join("original.txt").is_file());
+    assert!(!copied.join("link").exists());
+    assert_eq!(
+        fs::read(root.join("external/secret.txt")).unwrap(),
+        b"external/secret.txt"
+    );
+}
+
+#[test]
+fn nameless_paths_and_moves_into_a_file_are_refused() {
+    let dir = tree(&["source.txt", "not-a-directory"]);
+    let root = dir.path();
+    assert!(matches!(
+        copy_into(Path::new(""), root),
+        Err(EntryError::NotAName(_))
+    ));
+    assert!(matches!(
+        move_into(Path::new(""), root),
+        Err(EntryError::NotAName(_))
+    ));
+    assert!(move_into(&root.join("source.txt"), &root.join("not-a-directory")).is_err());
+    assert_eq!(fs::read(root.join("source.txt")).unwrap(), b"source.txt");
+}

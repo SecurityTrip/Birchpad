@@ -1,0 +1,66 @@
+_version: 2
+# GPUI Kit already provides English and Russian for these widgets. Supply the
+# other languages Birchpad supports, without replacing the toolkit's fallbacks.
+gpui_component:
+  Input:
+    Decrement:
+      de: "Verringern"
+      es: "Disminuir"
+      fr: "Diminuer"
+    Increment:
+      de: "Erhöhen"
+      es: "Aumentar"
+      fr: "Augmenter"
+    Replace:
+      de: "Ersetzen"
+      es: "Reemplazar"
+      fr: "Remplacer"
+    Replace All:
+      de: "Alle ersetzen"
+      es: "Reemplazar todo"
+      fr: "Tout remplacer"
+    Clear:
+      de: "Leeren"
+      es: "Borrar"
+      fr: "Effacer"
+    Cut:
+      de: "Ausschneiden"
+      es: "Cortar"
+      fr: "Couper"
+    Copy:
+      de: "Kopieren"
+      es: "Copiar"
+      fr: "Copier"
+    Paste:
+      de: "Einfügen"
+      es: "Pegar"
+      fr: "Coller"
+    Select All:
+      de: "Alles auswählen"
+      es: "Seleccionar todo"
+      fr: "Tout sélectionner"
+    Go to Definition:
+      de: "Zur Definition wechseln"
+      es: "Ir a la definición"
+      fr: "Aller à la définition"
+    Show Code Actions:
+      de: "Codeaktionen anzeigen"
+      es: "Mostrar acciones de código"
+      fr: "Afficher les actions de code"
+    Show Password:
+      de: "Passwort anzeigen"
+      es: "Mostrar contraseña"
+      fr: "Afficher le mot de passe"
+    Hide Password:
+      de: "Passwort ausblenden"
+      es: "Ocultar contraseña"
+      fr: "Masquer le mot de passe"
+  Dialog:
+    ok:
+      de: "OK"
+      es: "Aceptar"
+      fr: "OK"
+    cancel:
+      de: "Abbrechen"
+      es: "Cancelar"
+      fr: "Annuler"

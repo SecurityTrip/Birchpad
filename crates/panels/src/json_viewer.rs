@@ -405,6 +405,7 @@ impl Render for JsonViewer {
                 div()
                     .flex()
                     .flex_row()
+                    .flex_wrap()
                     .gap_1()
                     .child(copy(
                         "json-viewer-copy-value",
@@ -465,6 +466,7 @@ impl Render for JsonViewer {
         };
         div()
             .id("json-viewer")
+            .debug_selector(|| "json-viewer-dock".into())
             .track_focus(&self.focus_handle)
             .size_full()
             .flex()

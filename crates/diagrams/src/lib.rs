@@ -699,6 +699,10 @@ pub fn svg_size(svg: &[u8]) -> Option<(f32, f32)> {
     let svg = std::str::from_utf8(svg).ok()?;
     let (start, end) = root_tag(svg)?;
     let tag = &svg[start..end];
+    tag_size(tag)
+}
+
+fn tag_size(tag: &str) -> Option<(f32, f32)> {
     let sized = attribute(tag, "width")
         .and_then(pixels)
         .zip(attribute(tag, "height").and_then(pixels));
@@ -715,44 +719,89 @@ pub fn svg_size(svg: &[u8]) -> Option<(f32, f32)> {
     })
 }
 
-/// `svg` set to `size` in pixels: its root's `width` and `height` (and those of its `style`,
-/// which PlantUML writes too), its `viewBox` kept, so that it is drawn at that size.
-pub fn sized_svg(svg: &[u8], size: (f32, f32)) -> Vec<u8> {
-    let Ok(text) = std::str::from_utf8(svg) else {
-        return svg.to_vec();
-    };
-    let Some((start, end)) = root_tag(text) else {
-        return svg.to_vec();
-    };
-    let mut tag = text[start..end].to_owned();
-    for (name, value) in [("width", size.0), ("height", size.1)] {
-        let value = format!("{value}px");
-        match attribute(&tag, name) {
-            Some(old) => {
-                let old = format!(" {name}=\"{old}\"");
-                tag = tag.replacen(&old, &format!(" {name}=\"{value}\""), 1);
+/// Root dimensions and the locations to rewrite at each zoom. The preview
+/// retains the original SVG in GPUI, so the body is never stored here.
+pub struct SvgLayout {
+    size: Option<(f32, f32)>,
+    root: std::ops::Range<usize>,
+    tag: Box<str>,
+    missing: [bool; 2],
+    slots: Vec<(std::range::Range<usize>, usize)>,
+}
+
+impl SvgLayout {
+    /// Read the root once for all zoom levels of this image.
+    pub fn parse(svg: &[u8]) -> Option<Self> {
+        let text = std::str::from_utf8(svg).ok()?;
+        let (start, end) = root_tag(text)?;
+        let tag = &text[start..end];
+        let size = tag_size(tag);
+        let mut slots = Vec::new();
+        let mut missing = [false; 2];
+        for (axis, name) in ["width", "height"].into_iter().enumerate() {
+            if let Some(value) = attribute(tag, name) {
+                slots.push((tag.substr_range(value)?, axis));
+            } else {
+                missing[axis] = true;
             }
-            None => tag.insert_str(4, &format!(" {name}=\"{value}\"")),
         }
+        if let Some(style) = attribute(tag, "style") {
+            for field in style.split(';') {
+                if let Some((name, value)) = field.split_once(':') {
+                    match name.trim() {
+                        "width" => slots.push((tag.substr_range(value)?, 0)),
+                        "height" => slots.push((tag.substr_range(value)?, 1)),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        slots.sort_by_key(|(range, _)| range.start);
+        if slots.windows(2).any(|pair| pair[0].0.end > pair[1].0.start) {
+            return None;
+        }
+        Some(Self {
+            size,
+            root: start..end,
+            tag: tag.into(),
+            missing,
+            slots,
+        })
     }
-    if let Some(style) = attribute(&tag, "style") {
-        let resized: Vec<String> = style
-            .split(';')
-            .filter(|part| !part.trim().is_empty())
-            .map(|part| match part.split_once(':') {
-                Some((name, _)) if name.trim() == "width" => format!("width:{}px", size.0),
-                Some((name, _)) if name.trim() == "height" => format!("height:{}px", size.1),
-                _ => part.to_owned(),
-            })
-            .collect();
-        let old = format!(" style=\"{style}\"");
-        tag = tag.replacen(&old, &format!(" style=\"{};\"", resized.join(";")), 1);
+
+    /// The unscaled size, falling back to the viewBox.
+    pub fn size(&self) -> Option<(f32, f32)> {
+        self.size
     }
-    let mut sized = String::with_capacity(text.len() + 16);
-    sized.push_str(&text[..start]);
-    sized.push_str(&tag);
-    sized.push_str(&text[end..]);
-    sized.into_bytes()
+
+    /// Resize the original SVG without re-parsing the root or scanning the body.
+    pub fn resized(&self, svg: &[u8], size: (f32, f32)) -> Vec<u8> {
+        if svg.get(self.root.clone()) != Some(self.tag.as_bytes()) {
+            return sized_svg(svg, size);
+        }
+        let dimensions = [format!("{}px", size.0), format!("{}px", size.1)];
+        let mut output = Vec::with_capacity(svg.len() + 64);
+        output.extend_from_slice(&svg[..self.root.start + 4]);
+        for (axis, name) in ["width", "height"].into_iter().enumerate() {
+            if self.missing[axis] {
+                output.extend_from_slice(format!(" {name}=\"{}\"", dimensions[axis]).as_bytes());
+            }
+        }
+        let mut cursor = 4;
+        for (range, axis) in &self.slots {
+            output.extend_from_slice(&self.tag.as_bytes()[cursor..range.start]);
+            output.extend_from_slice(dimensions[*axis].as_bytes());
+            cursor = range.end;
+        }
+        output.extend_from_slice(&self.tag.as_bytes()[cursor..]);
+        output.extend_from_slice(&svg[self.root.end..]);
+        output
+    }
+}
+
+/// Resize a single SVG, keeping its viewBox. Reuse an SvgLayout for repeated zooms.
+pub fn sized_svg(svg: &[u8], size: (f32, f32)) -> Vec<u8> {
+    SvgLayout::parse(svg).map_or_else(|| svg.to_vec(), |layout| layout.resized(svg, size))
 }
 
 /// A mistake PlantUML found: what it says, and the line of the document it is on (from 0),

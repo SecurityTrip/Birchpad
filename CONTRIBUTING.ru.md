@@ -13,11 +13,19 @@
 
 ## Разработка
 
+Версия Rust 1.100 закреплена в `rust-toolchain.toml`. Rustup выбирает её в этом репозитории.
+
 ```bash
 cargo fmt --all
 cargo clippy --workspace --all-targets
 cargo nextest run --workspace
 ```
+
+Чтобы уменьшить размер отладочных файлов, запустите
+`cargo run -p birchpad --profile dev-lean`. Как и в CI, в стеке вызовов сохраняются
+имена файлов и номера строк. Для просмотра локальных переменных используйте обычный
+профиль разработки. Cargo хранит профили в разных каталогах, поэтому при первом запуске
+зависимости соберутся заново.
 
 [`cargo-nextest`](https://nexte.st) (`cargo install cargo-nextest --locked`) запускает каждый
 тест в отдельном процессе, столько сразу, сколько ядер; `cargo test --workspace` выполняет те же
@@ -45,6 +53,11 @@ pull request ждать проверки, которая никогда не п�
 Clippy работает в собственном задании рядом с тестами, а сборки в CI хранят из отладочной
 информации только номера строк (`CARGO_PROFILE_DEV_DEBUG=line-tables-only`), чтобы тестовые
 файлы быстрее компоновались и кешировались.
+
+Транспорт обновлений использует Rustls с AWS-LC без FIPS. Для сборки под Windows
+ARM64/MSVC установите инструменты Visual C++ для ARM64 и ClangCL. Под Windows x64 при
+отсутствии NASM библиотека может использовать готовые объектные файлы из пакета. См.
+[требования AWS-LC для Windows](https://aws.github.io/aws-lc-rs/requirements/windows).
 
 ### Основные правила для кода
 
@@ -129,6 +142,22 @@ cargo +nightly fuzz run session fuzz/corpus/session fuzz/seeds/session
 
 ```bash
 cargo test -p birchpad --features e2e --test e2e
+```
+
+Для интерактивной проверки окон запустите отдельный экземпляр отладочной сборки с
+драйвером GPUI Kit. Вводите в терминале по одной команде на строку. Попробуйте `windows`,
+`type Birchpad`, `key ctrl-a` и `quit`. На каждую команду драйвер отвечает в формате JSON.
+По умолчанию драйвер выключен. Релизная сборка игнорирует переменную окружения.
+В Windows работает ввод, а снимки экрана и запись видео недоступны.
+Запускайте эту сборку без прав администратора.
+
+```powershell
+$env:GPUI_KIT_DRIVER = "stdin"
+try {
+    cargo run -p birchpad --features ui-driver -- -multiInst -nosession -noPlugin -settingsDir=target/driver-profile
+} finally {
+    Remove-Item Env:GPUI_KIT_DRIVER
+}
 ```
 
 Проверки времени — тесты с пометкой `#[ignore = "... run in release"]`: каждая печатает то, что

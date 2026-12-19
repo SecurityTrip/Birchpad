@@ -4,12 +4,12 @@
 
 use anyhow::{Result, anyhow, bail};
 use birchpad_core::ops::{Base, parse_number};
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::radio::{Radio, RadioGroup};
-use gpui_kit::component::{Disableable as _, WindowExt as _};
 use gpui_kit::{App, AppContext as _, Context, Entity, Window, div, prelude::*, px};
 
 use super::EditorView;
@@ -47,7 +47,7 @@ pub fn open(view: Entity<EditorView>, window: &mut Window, cx: &mut App) {
     #[cfg(feature = "test-support")]
     OPENED.with(|opened| *opened.borrow_mut() = Some(editor.downgrade()));
     let focus = editor.read(cx).text.clone();
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         let confirm = editor.clone();
         dialog
             .title(t!("editor.column-editor.column-multi-selection-editor"))
@@ -162,13 +162,13 @@ impl ColumnEditor {
 }
 
 /// The choices of a radio group, each findable in tests as `<group>-<index>`.
-fn radios(group: &'static str, labels: &[&'static str]) -> Vec<Radio> {
+fn radios(group: &'static str, labels: &[String]) -> Vec<Radio> {
     labels
         .iter()
         .enumerate()
         .map(|(index, label)| {
             Radio::new(index)
-                .label(*label)
+                .label(label.clone())
                 .debug_selector(move || format!("{group}-{index}"))
         })
         .collect()
@@ -198,7 +198,7 @@ impl Render for ColumnEditor {
         let leading = update.clone();
         let format = update.clone();
         let case = update;
-        let label = |text: &'static str| {
+        let label = |text: String| {
             div()
                 .flex_none()
                 .w(px(120.))
@@ -214,7 +214,10 @@ impl Render for ColumnEditor {
                 RadioGroup::horizontal("column-mode")
                     .children(radios(
                         "column-mode",
-                        &["Text to Insert", "Number to Insert"],
+                        &[
+                            t!("column-editor-label.text"),
+                            t!("column-editor-label.number"),
+                        ],
                     ))
                     .selected_index(Some(usize::from(self.numbers)))
                     .on_click(move |index, _, cx| {
@@ -227,30 +230,37 @@ impl Render for ColumnEditor {
                     .disabled(self.numbers),
             )
             .child(
-                row().child(label("Initial number:")).child(
+                row().child(label(t!("column-editor-label.initial"))).child(
                     Input::new(&self.initial)
                         .id("column-initial")
                         .disabled(!self.numbers),
                 ),
             )
             .child(
-                row().child(label("Increase by:")).child(
+                row().child(label(t!("column-editor-label.step"))).child(
                     Input::new(&self.step)
                         .id("column-step")
                         .disabled(!self.numbers),
                 ),
             )
             .child(
-                row().child(label("Repeat:")).child(
+                row().child(label(t!("column-editor-label.repeat"))).child(
                     Input::new(&self.repeat)
                         .id("column-repeat")
                         .disabled(!self.numbers),
                 ),
             )
             .child(
-                row().child(label("Leading:")).child(
+                row().child(label(t!("column-editor-label.leading"))).child(
                     RadioGroup::horizontal("column-leading")
-                        .children(radios("column-leading", &["None", "Zeros", "Spaces"]))
+                        .children(radios(
+                            "column-leading",
+                            &[
+                                t!("column-editor-label.none"),
+                                t!("column-editor-label.zeros"),
+                                t!("column-editor-label.spaces"),
+                            ],
+                        ))
                         .disabled(!self.numbers)
                         .selected_index(Some(self.leading as usize))
                         .on_click(move |index, _, cx| {
@@ -269,9 +279,12 @@ impl Render for ColumnEditor {
                 ),
             )
             .child(
-                row().child(label("Format:")).child(
+                row().child(label(t!("column-editor-label.format"))).child(
                     RadioGroup::horizontal("column-format")
-                        .children(radios("column-format", &["Dec", "Hex", "Oct", "Bin"]))
+                        .children(radios(
+                            "column-format",
+                            &["Dec".into(), "Hex".into(), "Oct".into(), "Bin".into()],
+                        ))
                         .disabled(!self.numbers)
                         .selected_index(Some(self.format as usize))
                         .on_click(move |index, _, cx| {

@@ -297,6 +297,32 @@ const STORE: &str =
     r#"{"store": {"book": [{"title": "Rust", "price": 30}, {"title": "Go \"2\""}]}, "open": true}"#;
 
 #[gpui_kit::test]
+fn json_viewer_copy_actions_fit_the_default_dock_in_russian(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    type_text(&workspace, STORE, cx);
+    birchpad_i18n::set_language("ru");
+    let opened = run(&workspace, "panel.json-viewer", cx);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    birchpad_i18n::set_language("en");
+    opened.unwrap();
+    let dock = cx.debug_bounds("json-viewer-dock").unwrap();
+    for action in [
+        "json-viewer-copy-value",
+        "json-viewer-copy-key",
+        "json-viewer-copy-path",
+    ] {
+        let bounds = cx
+            .debug_bounds(action)
+            .expect("copy action must be visible");
+        assert!(
+            bounds.left() >= dock.left() && bounds.right() <= dock.right(),
+            "{action}: {bounds:?} must fit inside {dock:?}"
+        );
+    }
+}
+
+#[gpui_kit::test]
 fn json_viewer_shows_the_tree_and_finds_paths(cx: &mut TestAppContext) {
     let (workspace, cx) = open_workspace(cx);
     type_text(&workspace, STORE, cx);

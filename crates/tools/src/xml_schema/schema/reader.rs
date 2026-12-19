@@ -297,7 +297,10 @@ impl<'a, 'input> SchemaReader<'a, 'input> {
                         let count = || value.trim().parse::<usize>().ok();
                         match facet.tag_name().name() {
                             "enumeration" => read.enumeration.push(value.to_owned()),
-                            "pattern" => read.patterns.push(value.to_owned()),
+                            "pattern" => read.patterns.push(super::Pattern {
+                                source: value.to_owned(),
+                                compiled: Default::default(),
+                            }),
                             "length" => read.length = count(),
                             "minLength" => read.min_length = count(),
                             "maxLength" => read.max_length = count(),

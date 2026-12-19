@@ -61,6 +61,22 @@ fn html_escapes_numbers_lines_and_colors() {
 }
 
 #[test]
+fn export_numbers_lines_across_styles_and_rope_chunks() {
+    let long = "α<&".repeat(4096);
+    let text = Rope::from_str(&format!("{long}\r\nb\rc\n"));
+    let html = to_html(
+        "test",
+        &text,
+        &[(0..long.len() + 2, style(0xff0000ff))],
+        &colors(),
+        false,
+    );
+    assert_eq!(html.matches("α&lt;&amp;").count(), 4096);
+    assert_eq!(html.matches("class=\"n\"").count(), 3);
+    assert!(html.contains("</span>\n<span class=\"n\">2</span>b\n<span class=\"n\">3</span>c\n"));
+}
+
+#[test]
 fn colors_in_css() {
     let html = |style: Style| {
         to_html(

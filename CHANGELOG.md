@@ -6,6 +6,77 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-20
+
+### Added
+
+- Workbench groups the editor, docks and bottom panels into framed surfaces, with optional
+  Birch and Forest palettes. Preferences > Appearance can restore the classic layout.
+- Workbench extends to application dialogs, floating and docked Find, and print preview.
+  Native operating-system dialogs are unchanged. The editor/preview switch has its own row,
+  so it no longer covers the document title.
+
+- Workbench adds a left tool rail for the terminal, search, folders and other panels.
+  Pin, remove, and reorder tools in Preferences > Appearance.
+
+- Folder as Workspace marks new, staged, modified, renamed, deleted and conflicted paths in
+  Git worktrees. The Workbench Commits tool can stage and unstage individual paths, commit the
+  staged changes locally and show recent commits.
+
+- Roll back unstaged Git changes from the context menu of a tracked file or changed editor
+  lines. The editor action is undoable, and both actions preserve the Git index.
+
+- The notification center follows the Workbench layout, with grouped controls and cards.
+
+### Changed
+
+- Tools > Compare groups live tab comparison, the read-only file comparison, and
+  comparisons with the last save, clipboard or Git HEAD. Compare With is also
+  available from tabs and file trees. Existing comparison shortcuts still work.
+- Updated GPUI Kit to 1.0 and the build toolchain to Rust 1.100. The main and Find
+  windows now use GPUI's asynchronous window creation.
+- Printing from the preview closes that preview without dismissing another dialog.
+- The HTTP transport for updates and notifications uses AWS-LC with Rustls and continues to
+  verify certificates against the platform trust store.
+
+### Fixed
+
+- The large CSV viewer aligns headings with data cells on every column page. JSON Viewer
+  copy actions wrap inside the dock.
+- Preferences, Style Configurator, Find, and Shortcut Mapper keep controls reachable at
+  narrow widths. Print Preview can scroll across the full sheet. About and command-line
+  help no longer break labels and option names in the middle.
+- Localized remaining labels in the Project Panel, Linux file pickers, Column Editor,
+  Run, Shortcut Mapper, debug information and file-search status messages.
+
+- Regex replacement keeps the surrounding text available to lookarounds and preserves
+  captures before the reset-match operator `\K`.
+- Resuming an update never writes past the package size declared in the manifest.
+
+- Localized all Folder as Workspace context menu actions. Input context menus and toolkit dialog
+  buttons now follow the selected interface language.
+
+- The Workbench character table opens with enough space for all columns without making the
+  navigation dock wider.
+
+### Performance
+
+- The large-file viewer on Windows skips mapping permission probes when paging and
+  searching its private read-only snapshot.
+
+- Folder as Workspace skips rebuilding unchanged listings and reconciles changed folders
+  without repeatedly scanning their previous entries.
+- Regex search borrows contiguous text. LSP messages, JSON conversion and HTML export
+  avoid intermediate copies where possible.
+- XSD validation caches compiled patterns, the outline caches queries per language,
+  and SVG zoom reuses parsed dimensions. WASM components resolve imports and export
+  indices at load time; background tasks still have independent stores.
+
+### Security
+
+- Updated Wasmtime to 51.0.2 to address RUSTSEC-2026-0691, RUSTSEC-2026-0692, and
+  RUSTSEC-2026-0693 in the WebAssembly plugin runtime.
+
 ## [0.9.4] - 2026-12-10
 
 ### Added
@@ -1183,7 +1254,8 @@ The first release: a Notepad++-like editor for Windows, Linux and macOS.
   entirely (`updates.mode = "off"`).
 - Nightly builds of `main` on the nightly channel.
 
-[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.4...HEAD
+[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.5...HEAD
+[0.9.5]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.1...v0.9.2

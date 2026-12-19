@@ -19,7 +19,6 @@ use birchpad_tools::{
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Subscription, UniformListScrollHandle, Window,
     component::{
-        WindowExt as _,
         dialog::DialogFooter,
         input::{InputEvent, InputState},
     },
@@ -86,7 +85,7 @@ fn open(path: PathBuf, window: &mut Window, cx: &mut App) {
     #[cfg(test)]
     TEST_VIEW.with(|test| *test.borrow_mut() = Some(viewer.downgrade()));
     let closed = viewer.read(cx).closed.clone();
-    window.open_dialog(cx, {
+    birchpad_ui::open_dialog(window, cx, {
         let viewer = viewer.clone();
         move |dialog, window, _| {
             let closed = closed.clone();
@@ -822,7 +821,7 @@ mod tests {
         fixture.write_all(tail.as_bytes()).unwrap();
         let size = fixture.metadata().unwrap().len();
         drop(fixture);
-        let (window, workspace) = test.update(|cx| {
+        let opening = test.update(|cx| {
             gpui_kit::init(cx);
             cx.set_reduce_motion(true);
             cx.set_global(AppState::new(
@@ -833,8 +832,8 @@ mod tests {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
                 cx.new(|cx| Workspace::new(window, cx))
             })
-            .unwrap()
         });
+        let (window, workspace) = test.foreground_executor().block_test(opening).unwrap();
         let visual = VisualTestContext::from_window(window, test).into_mut();
         visual.update(|window, cx| {
             window.activate_window();
@@ -859,6 +858,22 @@ mod tests {
         visual.run_until_parked();
         assert!(visual.debug_bounds("csv-large-table").is_some());
         let opened = TEST_VIEW.with(|test| test.borrow().as_ref().unwrap().upgrade().unwrap());
+        let assert_aligned = |visual: &mut VisualTestContext, last_column: usize| {
+            for (col, (heading_id, cell_id)) in [
+                ("csv-large-heading-0", "csv-large-column-0-0"),
+                ("csv-large-heading-1", "csv-large-column-0-1"),
+            ]
+            .into_iter()
+            .take(last_column + 1)
+            .enumerate()
+            {
+                let heading = visual.debug_bounds(heading_id).expect("visible heading");
+                let cell = visual.debug_bounds(cell_id).expect("visible data column");
+                assert_eq!(heading.left(), cell.left(), "column {col}");
+                assert_eq!(heading.right(), cell.right(), "column {col}");
+            }
+        };
+        assert_aligned(visual, 1);
         if !sparse {
             let cell = visual
                 .debug_bounds("csv-large-cell-1-1")
@@ -940,10 +955,12 @@ mod tests {
             assert_eq!(shown(visual), (false, 0, 0));
             update(visual, Viewer::toggle_header);
             assert_eq!(shown(visual), (true, 1, 0));
+            assert_aligned(visual, 1);
             update(visual, Viewer::toggle_header);
             assert_eq!(shown(visual), (false, 0, 0));
             update(visual, |v, cx| v.browse(false, true, cx));
             assert_eq!(shown(visual), (false, 0, PAGE_COLUMNS as u64));
+            assert_aligned(visual, 0);
             update(visual, |v, cx| v.browse(true, true, cx));
             assert_eq!(
                 shown(visual),

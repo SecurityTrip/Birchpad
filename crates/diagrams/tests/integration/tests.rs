@@ -566,8 +566,15 @@ fn lines_start_after_any_line_end() {
 fn long_running() -> (String, Vec<String>) {
     if cfg!(windows) {
         (
-            "ping".into(),
-            ["-n", "30", "127.0.0.1"].map(String::from).to_vec(),
+            "powershell".into(),
+            [
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Start-Sleep -Seconds 30",
+            ]
+            .map(String::from)
+            .to_vec(),
         )
     } else {
         ("sleep".into(), vec!["30".into()])
@@ -1004,6 +1011,23 @@ fn an_svg_has_its_size_from_its_attributes_or_its_view_box() {
     assert_eq!(svg_size(b"<svg></svg>"), None);
     assert_eq!(svg_size(b"no picture"), None);
     assert_eq!(svg_size(&[0xff, 0xfe]), None);
+}
+
+#[test]
+fn zoom_reuses_root_dimensions_without_changing_the_original() {
+    let svg = br#"<?xml version="1.0"?><svg style="width: 8px;fill:red;height:6px" viewBox="0 0 8 6"><rect width="8"/></svg>"#;
+    let layout = SvgLayout::parse(svg).unwrap();
+    assert_eq!(layout.size(), Some((8., 6.)));
+    for scale in [2., 3., 1.5, 2.] {
+        let size = (8. * scale, 6. * scale);
+        let bytes = layout.resized(svg, size);
+        assert_eq!(svg_size(&bytes), Some(size));
+        let result = String::from_utf8(bytes).unwrap();
+        assert!(result.contains(&format!("width:{}px;fill:red;height:{}px", size.0, size.1)));
+        assert!(result.ends_with(r#"<rect width="8"/></svg>"#));
+    }
+    assert_eq!(svg_size(svg), layout.size());
+    assert_eq!(layout.resized(b"not svg", (1., 1.)), b"not svg");
 }
 
 #[test]

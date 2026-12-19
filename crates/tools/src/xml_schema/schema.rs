@@ -8,6 +8,7 @@ use builtins::{builtin_problem, pattern_regex};
 use reader::read_schema;
 
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use birchpad_i18n::t;
 use roxmltree::Node;
@@ -34,14 +35,31 @@ pub(super) struct ElementDecl {
     fixed: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default)]
+/// Compile only facets reached during validation. An unsupported pattern is
+/// skipped for every value, including subsequent uses of the same type.
+#[derive(Debug)]
+struct Pattern {
+    source: String,
+    compiled: OnceLock<Option<fancy_regex::Regex>>,
+}
+
+impl Pattern {
+    fn accepts(&self, value: &str) -> bool {
+        self.compiled
+            .get_or_init(|| pattern_regex(&self.source))
+            .as_ref()
+            .is_none_or(|regex| regex.is_match(value).unwrap_or(true))
+    }
+}
+
+#[derive(Debug, Default)]
 pub(super) struct SimpleType {
     /// The built-in type it restricts, at the bottom.
     base: String,
     /// The simple type it restricts, whose facets apply too.
     parent: Option<usize>,
     enumeration: Vec<String>,
-    patterns: Vec<String>,
+    patterns: Vec<Pattern>,
     length: Option<usize>,
     min_length: Option<usize>,
     max_length: Option<usize>,
@@ -155,13 +173,11 @@ impl Schema {
                     ));
                 }
                 for pattern in &simple.patterns {
-                    if pattern_regex(pattern)
-                        .is_some_and(|regex| !regex.is_match(compared).unwrap_or(true))
-                    {
+                    if !pattern.accepts(compared) {
                         return Some(t!(
                             "tools.xml-schema.not-like-pattern",
                             value = compared,
-                            pattern = pattern
+                            pattern = pattern.source.as_str()
                         ));
                     }
                 }

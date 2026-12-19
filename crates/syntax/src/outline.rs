@@ -11,7 +11,7 @@
 use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::ops::{ControlFlow, Range};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{LazyLock, OnceLock};
 use std::time::{Duration, Instant};
 
 use birchpad_core::Rope;
@@ -125,23 +125,25 @@ struct Tags {
     kinds: Vec<Option<SymbolKind>>,
 }
 
-/// Compiled tags queries by language id; `None` for a language without one.
-type Compiled = Mutex<HashMap<&'static str, Option<Arc<Tags>>>>;
-
-/// The compiled tags query of `language`, compiled on first use.
-fn tags(language: &'static Language) -> Option<Arc<Tags>> {
-    static TAGS: OnceLock<Compiled> = OnceLock::new();
-    let mut compiled = TAGS.get_or_init(Mutex::default).lock().ok()?;
-    compiled
-        .entry(language.id)
-        .or_insert_with(|| compile(language).ok().map(Arc::new))
-        .clone()
+/// Each language initializes independently. Diagnostics and the outline share
+/// the same result, including failures.
+fn tags(language: &'static Language) -> Option<&'static Result<Tags, String>> {
+    type Queries = HashMap<&'static str, OnceLock<Result<Tags, String>>>;
+    static QUERIES: LazyLock<Queries> = LazyLock::new(|| {
+        crate::language::all()
+            .map(|lang| (lang.id, OnceLock::new()))
+            .collect()
+    });
+    Some(QUERIES.get(language.id)?.get_or_init(|| compile(language)))
 }
 
 /// Why the outline of `language` cannot be shown: it has no tags query, or its query does not
 /// compile (a bug, which the tests look for).
 pub fn outline_query_error(language: &'static Language) -> Option<String> {
-    compile(language).err()
+    tags(language).map_or_else(
+        || compile(language).err(),
+        |result| result.as_ref().err().cloned(),
+    )
 }
 
 fn compile(language: &'static Language) -> Result<Tags, String> {
@@ -168,7 +170,7 @@ fn compile(language: &'static Language) -> Result<Tags, String> {
 /// The definitions of the document, in text order, each with its depth among the others.
 /// Embedded languages (a script in HTML) are not outlined.
 pub fn outline(syntax: &Syntax, text: &Rope) -> Vec<Symbol> {
-    let (Some(tree), Some(tags)) = (syntax.tree(), tags(syntax.language())) else {
+    let (Some(tree), Some(Ok(tags))) = (syntax.tree(), tags(syntax.language())) else {
         return Vec::new();
     };
     let started = Instant::now();

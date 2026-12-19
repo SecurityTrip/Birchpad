@@ -325,7 +325,8 @@ impl HttpTransport {
     pub fn build(user_agent: &str, proxy: Option<ureq::Proxy>, stall: Duration) -> Self {
         use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
-        let crypto = Arc::new(rustls::crypto::ring::default_provider());
+        // Select the backend for this agent only; other HTTP clients own their TLS settings.
+        let crypto = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let tls = TlsConfig::builder()
             .provider(TlsProvider::Rustls)
             .root_certs(RootCerts::PlatformVerifier)
@@ -350,12 +351,12 @@ impl HttpTransport {
     }
 
     /// A failed read of a body, said as a stall when nothing arrived in time.
-    fn read_error(&self, error: &std::io::Error) -> String {
-        let timed_out = error.kind() == std::io::ErrorKind::TimedOut
-            || error
-                .get_ref()
-                .and_then(|inner| inner.downcast_ref::<ureq::Error>())
-                .is_some_and(|inner| matches!(inner, ureq::Error::Timeout(_)));
+    fn read_error(&self, error: ureq::Error, limit: u64) -> String {
+        if matches!(error, ureq::Error::BodyExceedsLimit(_)) {
+            return format!("larger than {limit} bytes");
+        }
+        let timed_out = matches!(error, ureq::Error::Timeout(_))
+            || matches!(&error, ureq::Error::Io(e) if e.kind() == std::io::ErrorKind::TimedOut);
         if timed_out {
             birchpad_i18n::t!("update.stalled", seconds = self.stall.as_secs())
         } else {
@@ -464,18 +465,12 @@ impl HttpTransport {
         &self,
         response: &mut ureq::http::Response<ureq::Body>,
     ) -> Result<Vec<u8>, String> {
-        // ureq fails the read after its limit is reached even when the body ends there: allow a
-        // byte more, so that a body of exactly the limit ends normally, and check the size here.
-        let body = response
+        response
             .body_mut()
             .with_config()
-            .limit(MAX_MANIFEST_SIZE + 1)
+            .limit(MAX_MANIFEST_SIZE)
             .read_to_vec()
-            .map_err(|error| self.read_error(&error.into_io()))?;
-        if body.len() as u64 > MAX_MANIFEST_SIZE {
-            return Err(format!("larger than {MAX_MANIFEST_SIZE} bytes"));
-        }
-        Ok(body)
+            .map_err(|error| self.read_error(error, MAX_MANIFEST_SIZE))
     }
 
     /// Writes the body of `response` to `file`, which holds `received` bytes already, up to
@@ -488,27 +483,23 @@ impl HttpTransport {
         limit: u64,
         progress: &dyn Fn(u64),
     ) -> Result<(), String> {
-        // As in `get`: a package is exactly as large as the manifest says, which is the limit.
         let mut reader = response
             .body_mut()
             .with_config()
-            .limit(limit.saturating_sub(received).saturating_add(1))
+            .limit(limit.saturating_sub(received))
             .reader();
         let mut buffer = vec![0; 64 * 1024];
         progress(received);
         loop {
             let read = reader
                 .read(&mut buffer)
-                .map_err(|error| self.read_error(&error))?;
+                .map_err(|error| self.read_error(error.into(), limit))?;
             if read == 0 {
                 break;
             }
             file.write_all(&buffer[..read])
                 .map_err(|error| error.to_string())?;
             received += read as u64;
-            if received > limit {
-                return Err(format!("larger than {limit} bytes"));
-            }
             progress(received);
         }
         file.sync_all().map_err(|error| error.to_string())

@@ -5,10 +5,10 @@
 use std::fmt::Write as _;
 
 use birchpad_config::UpdateChannel;
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::{Disableable as _, WindowExt as _};
 use gpui_kit::{
     App, AppContext as _, ClipboardItem, Context, Entity, SharedString, Window, div, prelude::*, px,
 };
@@ -74,7 +74,7 @@ pub fn command_line_rows() -> Vec<(&'static str, String)> {
 
 pub(crate) fn show_command_line(window: &mut Window, cx: &mut App) {
     let rows = command_line_rows();
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         let table = div()
             .flex()
             .flex_col()
@@ -87,8 +87,9 @@ pub(crate) fn show_command_line(window: &mut Window, cx: &mut App) {
                     .gap_3()
                     .child(
                         div()
-                            .w(px(120.))
+                            .w(px(170.))
                             .flex_none()
+                            .whitespace_nowrap()
                             .font_family(crate::MONOSPACE)
                             .child(*syntax),
                     )
@@ -134,15 +135,18 @@ pub fn debug_info(cx: &App) -> String {
     let proxy = settings.updates.proxy.trim();
     let rows = [
         (
-            "OS",
+            t!("debug-info-label.os"),
             format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
         ),
-        ("Program", exe),
-        ("Arguments", arguments.join(" ")),
-        ("Language", birchpad_i18n::language()),
-        ("Theme", crate::editor::theme::current().name.clone()),
+        (t!("debug-info-label.program"), exe),
+        (t!("debug-info-label.arguments"), arguments.join(" ")),
+        (t!("debug-info-label.language"), birchpad_i18n::language()),
         (
-            "Proxy",
+            t!("debug-info-label.theme"),
+            crate::editor::theme::current().name.clone(),
+        ),
+        (
+            t!("debug-info-label.proxy"),
             if proxy.is_empty() {
                 t!("help.proxy-of-the-system")
             } else {
@@ -150,7 +154,7 @@ pub fn debug_info(cx: &App) -> String {
             },
         ),
         (
-            "Plugins",
+            t!("debug-info-label.plugins"),
             if plugins.is_empty() {
                 t!("help.none")
             } else {
@@ -166,7 +170,7 @@ pub fn debug_info(cx: &App) -> String {
 
 fn show_debug_info(window: &mut Window, cx: &mut App) {
     let text = debug_info(cx);
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         let copied = text.clone();
         dialog
             .title(t!("help.debug-info"))
@@ -225,7 +229,7 @@ fn open_proxy(window: &mut Window, cx: &mut App) {
     });
     #[cfg(feature = "test-support")]
     PROXY.with(|proxy| *proxy.borrow_mut() = Some(dialog.downgrade()));
-    window.open_dialog(cx, move |modal, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |modal, _, _| {
         let confirm = dialog.clone();
         modal
             .title(t!("help.set-updater-proxy"))
@@ -352,7 +356,7 @@ pub fn about_text(cx: &App) -> String {
 fn show_about(window: &mut Window, cx: &mut App) {
     let rows = about_rows(cx);
     let text = about_text(cx);
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         let text = text.clone();
         let table = div()
             .flex()
@@ -365,8 +369,9 @@ fn show_about(window: &mut Window, cx: &mut App) {
                     .gap_3()
                     .child(
                         div()
-                            .w(px(72.))
+                            .w(px(115.))
                             .flex_none()
+                            .whitespace_nowrap()
                             .text_color(crate::theme::paint(crate::theme::ui().muted))
                             .child(if label.is_empty() {
                                 String::new()
@@ -433,7 +438,7 @@ pub fn show_message_with(
 ) {
     let title: SharedString = title.into();
     let action = std::rc::Rc::new(action);
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         let body = div()
             .flex()
             .flex_col()

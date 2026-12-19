@@ -1,0 +1,22 @@
+# The light palette of birchpad.ru, over the complete Default theme.
+[editor]
+text = "#2b2620"
+background = "#fffdf8"
+selection = "#d9ead8"
+caret = "#2c7149"
+current-line = "#f8f4ea"
+gutter-background = "#f6f1e4"
+gutter-text = "#756959"
+gutter-border = "#e3d9c4"
+
+[ui]
+background = "#f8f4ea"
+surface = "#f0e9d8"
+border = "#e3d9c4"
+text = "#2b2620"
+muted = "#5b5246"
+selected = "#e1eedf"
+hovered = "#eee7d7"
+accent = "#2c7149"
+directory = "#68502d"
+heading = "#efe8d6"

@@ -49,7 +49,7 @@ impl Invocation {
     /// Decodes the arguments. Missing arguments (`null`) are read as an empty object, so argument
     /// structs whose fields all have defaults accept a bare invocation.
     pub fn args<T: DeserializeOwned>(&self) -> Result<T, ArgsError> {
-        let attempt = serde_json::from_value(self.args.clone());
+        let attempt = T::deserialize(&self.args);
         match attempt {
             Err(_) if self.args.is_null() => {
                 serde_json::from_value(Value::Object(Default::default()))

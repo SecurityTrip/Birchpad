@@ -41,9 +41,10 @@ birchpad-ui.workspace = true
 birchpad-update = { workspace = true, features = ["installer"] }
 birchpad-view.workspace = true
 jiff = { workspace = true, features = ["tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
-futures = "0.3"
-gpui-kit = "0.11"
+futures.workspace = true
+gpui-kit = "1.0"
 raw-window-handle = "0.6"
+rust-i18n = "4.2"
 semver = "1"
 serde.workspace = true
 serde_json.workspace = true
@@ -52,6 +53,8 @@ toml.workspace = true
 trash = "5"
 
 [features]
+# Interactive inspection of debug windows via GPUI_KIT_DRIVER.
+ui-driver = ["gpui-kit/driver"]
 # Runs the script named by BIRCHPAD_E2E_SCRIPT once started, for the end-to-end tests
 # (`cargo test -p birchpad --features e2e --test e2e`). Release builds leave it out.
 e2e = ["birchpad-find-bar/e2e", "birchpad-search-results/test-support"]
@@ -80,7 +83,7 @@ birchpad-editor = { workspace = true, features = ["test-support"] }
 birchpad-ui = { workspace = true, features = ["test-support"] }
 # Tests switch the language each in its own thread.
 birchpad-i18n = { workspace = true, features = ["per-thread"] }
-gpui-kit = { version = "0.11", features = ["test-support"] }
+gpui-kit = { version = "1.0", features = ["test-support"] }
 # The SHA-256 of an update package served in a test.
 sha2 = "0.11"
 # The PlantUML packages served in tests; the version birchpad-update builds.

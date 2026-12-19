@@ -4,13 +4,13 @@
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use birchpad_commands::{Invocation, Macro};
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Global, WeakEntity, Window, div, prelude::*, px,
+    App, AppContext as _, Context, Entity, Global, ViewElement, WeakEntity, Window, div,
+    prelude::*, px,
 };
 use serde::Deserialize;
 
@@ -317,7 +317,7 @@ fn open_save(workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut App
     let name = cx.new(|cx| InputState::new(window, cx).placeholder(t!("macros.name")));
     let error = cx.new(|_| None::<String>);
     let focus = name.clone();
-    window.open_dialog(cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         let (name, error, workspace) = (name.clone(), error.clone(), workspace.clone());
         let shown = error.clone();
         dialog
@@ -329,7 +329,7 @@ fn open_save(workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut App
                     .flex_col()
                     .gap_2()
                     .child(Input::new(&name).id("macro-name"))
-                    .child(MessageView(shown)),
+                    .child(ViewElement::new(MessageView(shown))),
             )
             .footer(
                 DialogFooter::new()
@@ -362,7 +362,6 @@ fn open_save(workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut App
 }
 
 /// An error line under a dialog's fields.
-#[derive(IntoElement)]
 struct MessageView(Entity<Option<String>>);
 
 impl RenderOnce for MessageView {
@@ -386,7 +385,7 @@ pub struct RunMultiple {
 
 fn open_run_multiple(workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut App) {
     let dialog = cx.new(|cx| RunMultiple::new(workspace, window, cx));
-    window.open_dialog(cx, move |modal, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |modal, _, _| {
         let run = dialog.clone();
         modal
             .title(t!("macros.run-a-macro-multiple-times"))

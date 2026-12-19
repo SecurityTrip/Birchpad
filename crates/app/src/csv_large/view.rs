@@ -314,6 +314,7 @@ impl Viewer {
                     .truncate()
                     .border_l_1()
                     .border_color(paint(colors.border))
+                    .debug_selector(move || format!("csv-large-heading-{col}"))
                     .child(title)
             })
             .collect::<Vec<_>>();
@@ -326,6 +327,9 @@ impl Viewer {
                     let viewer = viewer.clone();
                     div()
                         .flex()
+                        // UniformList measures a sample row before sizing the viewport.
+                        // Occupy that viewport width just like the non-virtualized header.
+                        .w_full()
                         .items_stretch()
                         .h(px(26.))
                         .border_b_1()
@@ -354,7 +358,8 @@ impl Viewer {
                                 .flex_1()
                                 .min_w_0()
                                 .border_l_1()
-                                .border_color(paint(colors.border.with_alpha(0x55)));
+                                .border_color(paint(colors.border.with_alpha(0x55)))
+                                .debug_selector(move || format!("csv-large-column-{index}-{col}"));
                             if let Some(value) = value {
                                 let bytes = value.bytes;
                                 cell.child(

@@ -479,7 +479,7 @@ impl ProjectPanel {
     /// Asks for a name, then applies `then` with it.
     fn ask_name(
         &self,
-        title: &'static str,
+        title: String,
         initial: String,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -556,7 +556,7 @@ impl ProjectPanel {
         let row = row.clone();
         move |menu, _, _| {
             // A menu item that runs `run` on the panel.
-            let item = |label: &'static str, run: MenuAction| {
+            let item = |label: String, run: MenuAction| {
                 let this = this.clone();
                 PopupMenuItem::new(label).on_click(move |_: &ClickEvent, window, cx| {
                     this.update(cx, |panel, cx| run(panel, window, cx)).ok();
@@ -567,14 +567,14 @@ impl ProjectPanel {
                 let (up, down) = (address.clone(), address.clone());
                 menu.separator()
                     .item(item(
-                        "Move Up",
+                        t!("project-dialog.move-up"),
                         Box::new(move |panel, _, cx| {
                             let up = up.clone();
                             panel.change(cx, |model| move_item(model, &up, true).map(Some));
                         }),
                     ))
                     .item(item(
-                        "Move Down",
+                        t!("project-dialog.move-down"),
                         Box::new(move |panel, _, cx| {
                             let down = down.clone();
                             panel.change(cx, |model| move_item(model, &down, false).map(Some));
@@ -583,7 +583,7 @@ impl ProjectPanel {
             };
             let removing = address.clone();
             let remove_item = item(
-                "Remove",
+                t!("common.remove"),
                 Box::new(move |panel, _, cx| {
                     let at = removing.clone();
                     panel.change(cx, |model| remove(model, &at).then_some(None));
@@ -592,7 +592,7 @@ impl ProjectPanel {
             match &row.kind {
                 RowKind::Workspace => menu
                     .item(item(
-                        "New Workspace...",
+                        t!("panels.project.new-workspace"),
                         Box::new(|panel, window, cx| {
                             panel.ask_save_path(window, cx, |panel, path, cx| {
                                 panel.new_workspace(path, cx)
@@ -600,7 +600,7 @@ impl ProjectPanel {
                         }),
                     ))
                     .item(item(
-                        "Open Workspace...",
+                        t!("panels.project.open-workspace"),
                         Box::new(|panel, window, cx| {
                             panel.ask_paths(false, window, cx, |panel, paths, cx| {
                                 if let Some(path) = paths.into_iter().next() {
@@ -610,12 +610,12 @@ impl ProjectPanel {
                         }),
                     ))
                     .item(item(
-                        "Reload Workspace",
+                        t!("project-dialog.reload"),
                         Box::new(|panel, _, cx| panel.reload(cx)),
                     ))
                     .separator()
                     .item(item(
-                        "Save As...",
+                        t!("project-dialog.save-as"),
                         Box::new(|panel, window, cx| {
                             panel.ask_save_path(window, cx, |panel, path, cx| {
                                 panel.save_as(path, true, cx)
@@ -623,7 +623,7 @@ impl ProjectPanel {
                         }),
                     ))
                     .item(item(
-                        "Save a Copy As...",
+                        t!("project-dialog.save-copy"),
                         Box::new(|panel, window, cx| {
                             panel.ask_save_path(window, cx, |panel, path, cx| {
                                 panel.save_as(path, false, cx)
@@ -632,11 +632,11 @@ impl ProjectPanel {
                     ))
                     .separator()
                     .item(item(
-                        "Add New Project...",
+                        t!("project-dialog.new-project"),
                         Box::new(|panel, window, cx| {
                             panel.ask_name(
-                                "Add New Project",
-                                "Project Name".into(),
+                                t!("project-dialog.new-project"),
+                                t!("project-dialog.project-name"),
                                 window,
                                 cx,
                                 |panel, name, cx| {
@@ -655,11 +655,11 @@ impl ProjectPanel {
                     let name = row.name.clone();
                     let menu = menu
                         .item(item(
-                            "Rename...",
+                            t!("file-commands.rename"),
                             Box::new(move |panel, window, cx| {
                                 let at = renaming.clone();
                                 panel.ask_name(
-                                    "Rename",
+                                    t!("file-commands.rename"),
                                     name.clone(),
                                     window,
                                     cx,
@@ -673,12 +673,12 @@ impl ProjectPanel {
                         ))
                         .separator()
                         .item(item(
-                            "Add Folder...",
+                            t!("project-dialog.add-folder"),
                             Box::new(move |panel, window, cx| {
                                 let at = adding.clone();
                                 panel.ask_name(
-                                    "Add Folder",
-                                    "Folder Name".into(),
+                                    t!("project-dialog.add-folder"),
+                                    t!("project-dialog.folder-name"),
                                     window,
                                     cx,
                                     move |panel, name, cx| {
@@ -690,7 +690,7 @@ impl ProjectPanel {
                             }),
                         ))
                         .item(item(
-                            "Add Files...",
+                            t!("project-dialog.add-files"),
                             Box::new(move |panel, window, cx| {
                                 let at = files.clone();
                                 panel.ask_paths(false, window, cx, move |panel, paths, cx| {
@@ -701,7 +701,7 @@ impl ProjectPanel {
                             }),
                         ))
                         .item(item(
-                            "Add Files from Directory...",
+                            t!("project-dialog.add-directory"),
                             Box::new(move |panel, window, cx| {
                                 let at = directory.clone();
                                 panel.ask_paths(true, window, cx, move |panel, paths, cx| {
@@ -722,17 +722,22 @@ impl ProjectPanel {
                 }
                 RowKind::File { path, .. } => {
                     let (opened, modified) = (path.clone(), address.clone());
+                    let compare =
+                        crate::compare::compare_file_menu_item(workspace.clone(), path.clone());
                     let workspace = workspace.clone();
                     let menu = menu
-                        .item(PopupMenuItem::new("Open").on_click(move |_, window, cx| {
-                            workspace
-                                .update(cx, |workspace, cx| {
-                                    workspace.open_path(&opened, window, cx)
-                                })
-                                .ok();
-                        }))
+                        .item(PopupMenuItem::new(t!("project-dialog.open")).on_click(
+                            move |_, window, cx| {
+                                workspace
+                                    .update(cx, |workspace, cx| {
+                                        workspace.open_path(&opened, window, cx)
+                                    })
+                                    .ok();
+                            },
+                        ))
+                        .item(compare)
                         .item(item(
-                            "Modify File Path...",
+                            t!("project-dialog.file-path"),
                             Box::new(move |panel, window, cx| {
                                 let at = modified.clone();
                                 panel.ask_paths(false, window, cx, move |panel, paths, cx| {

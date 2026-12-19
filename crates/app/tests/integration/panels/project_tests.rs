@@ -432,12 +432,13 @@ fn the_buttons_and_right_click_menus_build_a_workspace(cx: &mut TestAppContext) 
         ]
     );
 
-    // A file's menu: Move Up, Move Down (nothing below the last), Remove, Open.
-    pick(4, 4, cx);
+    // Compare With follows Open, before the file-editing commands.
+    // Exercise Move Up, Move Down (nothing below the last), Remove, and Open.
+    pick(4, 5, cx);
     assert_eq!(rows(&panel, cx)[3..5], ["    b.txt", "    a.txt"]);
-    pick(5, 5, cx);
+    pick(5, 6, cx);
     assert_eq!(rows(&panel, cx)[5], "    c.rs", "the last item stays last");
-    pick(5, 3, cx);
+    pick(5, 4, cx);
     assert_eq!(rows(&panel, cx).len(), 5, "c.rs removed");
     pick(4, 1, cx);
     assert_eq!(tab_names(&workspace, cx), ["a.txt"]);

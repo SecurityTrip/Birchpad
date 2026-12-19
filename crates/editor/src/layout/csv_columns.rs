@@ -64,7 +64,7 @@ impl EditorView {
             .as_ref()
             .is_none_or(|cache| cache.key != key)
         {
-            let text = text.to_string();
+            let text: std::borrow::Cow<'_, str> = text.into();
             let delimiter = match format {
                 Format::Csv => detect_delimiter(&text),
                 Format::Tsv => Delimiter::Tab,

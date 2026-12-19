@@ -6,7 +6,7 @@ English · [Русский](README.ru.md)
 
 A fast, extensible, cross-platform text editor in the spirit of Notepad++, written in Rust.
 
-> **Version: 0.9.4.** A Notepad++-like editor: tabs and split views, encodings, syntax
+> **Version 0.9.5.** A Notepad++-like editor: tabs and split views, encodings, syntax
 > highlighting for 50 languages with folding, multi-cursor and column editing, bookmarks,
 > sessions that keep unsaved work, Find in Files, macros, themes, an interface in English,
 > German, Spanish, French and Russian, plugins as WebAssembly components and scripts in Rhai, with Compare, JSON and XML
@@ -17,7 +17,12 @@ A fast, extensible, cross-platform text editor in the spirit of Notepad++, writt
 
 ## Everyday file tools (0.9.4)
 
-- **Tools → Compare Files…** compares local text files in two or three read-only panes,
+In 0.9.5, both comparison modes are under **Tools → Compare**.
+
+- **Tools → Compare → Compare Tabs…** compares the current editor tab with another open
+  tab and follows edits. Use **Compare With…** from the tab or a file in the tree to start
+  from that source.
+- **Tools → Compare → Compare Files…** compares local text files in two or three read-only panes,
   with a searchable file list and whole-line or inline differences.
 - **Tools → JSON to YAML / YAML to JSON** converts the active document locally and opens
   the result in a new editable tab.
@@ -97,6 +102,17 @@ pre-releases; set `updates.channel = "nightly"` to get them as updates.
   `sftp://[user@]host/absolute/path`. Install OpenSSH and configure keys and a trusted host
   first. Save writes to the remote file; Save As makes a local copy. Remote text files are
   limited to 32 MiB. See [save and recovery limits](docs/adr/0074-remote-editing-over-sftp.md).
+
+## Workbench layout
+
+Workbench keeps the editor and its preview in one frame, with separate spaces for panels and
+bottom tools. Turn off **Workbench layout** in **Preferences > Appearance** to use the classic
+layout. Choose **Birch** or **Forest** in **Settings > Theme** for the website palettes; they are
+optional, and the layout works with existing themes.
+
+Use the left tool rail to open panels and its gear to change their order or pins.
+Folder as Workspace shows Git status. **Commits** stages and unstages selected files
+and makes local commits; rollback uses the index and preserves staged changes.
 
 ## Preview font (0.9.1)
 

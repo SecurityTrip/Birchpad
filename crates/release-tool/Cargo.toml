@@ -28,7 +28,7 @@ toml.workspace = true
 # The `icons` example renders the application icon, with the resvg GPUI draws with
 # (`.github/dependabot.yml`).
 [dev-dependencies]
-resvg = { version = "0.46", default-features = false }
+resvg.workspace = true
 tempfile = "3"
 
 [lints]

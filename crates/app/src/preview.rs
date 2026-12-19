@@ -263,7 +263,7 @@ struct IncludeWatch {
 struct Diagram {
     /// Its SVG, drawn at its own size.
     image: Arc<Image>,
-    size: Option<(f32, f32)>,
+    layout: Option<SvgLayout>,
     /// Drawn again larger for a zoom above 100%, so that it stays sharp: the factor and the
     /// image.
     zoomed: Option<(f32, Arc<Image>)>,
@@ -272,7 +272,7 @@ struct Diagram {
 impl Diagram {
     fn new(svg: Vec<u8>, zoom: Zoom) -> Self {
         let mut diagram = Self {
-            size: svg_size(&svg),
+            layout: SvgLayout::parse(&svg),
             image: Arc::new(Image::from_bytes(ImageFormat::Svg, svg)),
             zoomed: None,
         };
@@ -282,7 +282,8 @@ impl Diagram {
 
     /// Draws the SVG again for `zoom`, if it needs to be larger than it is.
     fn prepare(&mut self, zoom: Zoom) {
-        let (Some(percent), Some(size)) = (zoom.percent(), self.size) else {
+        let Some(layout) = &self.layout else { return };
+        let (Some(percent), Some(size)) = (zoom.percent(), layout.size()) else {
             self.zoomed = None;
             return;
         };
@@ -294,7 +295,7 @@ impl Diagram {
             .as_ref()
             .is_none_or(|(drawn, _)| *drawn != factor)
         {
-            let svg = sized_svg(self.image.bytes(), (size.0 * factor, size.1 * factor));
+            let svg = layout.resized(self.image.bytes(), (size.0 * factor, size.1 * factor));
             self.zoomed = Some((factor, Arc::new(Image::from_bytes(ImageFormat::Svg, svg))));
         }
     }
@@ -1385,7 +1386,7 @@ impl Preview {
                 });
                 let image = img(ImageSource::Image(diagram.shown()));
                 // At a zoom, the diagram's size times it; at Fit, no wider than the preview.
-                let image = match (zoom, diagram.size) {
+                let image = match (zoom, diagram.layout.as_ref().and_then(SvgLayout::size)) {
                     (Some(zoom), Some((width, height))) => {
                         image.w(px(width * zoom)).h(px(height * zoom))
                     }
@@ -1667,6 +1668,7 @@ fn follow_link(
 /// preview alone.
 pub fn render_switch(
     mode: PreviewMode,
+    in_rail: bool,
     on_choose: impl Fn(PreviewMode, &mut Window, &mut App) + Clone + 'static,
 ) -> AnyElement {
     let button = |id: &'static str, icon: IconName, shows: PreviewMode, tooltip: String| {
@@ -1676,21 +1678,25 @@ pub fn render_switch(
             .ghost()
             .icon(icon)
             .tooltip(tooltip)
+            .debug_selector(move || id.into())
             .selected(mode == shows)
             .on_click(move |_, window, cx| on_choose(shows, window, cx))
     };
     div()
-        .absolute()
-        .top_1()
-        .right(px(20.))
         .flex()
         .flex_row()
         .gap_0p5()
-        .p_0p5()
-        .rounded_md()
-        .border_1()
-        .border_color(paint(ui().border))
-        .bg(paint(ui().surface))
+        .when(!in_rail, |switch| {
+            switch
+                .absolute()
+                .top_1()
+                .right(px(20.))
+                .p_0p5()
+                .rounded_md()
+                .border_1()
+                .border_color(paint(ui().border))
+                .bg(paint(ui().surface))
+        })
         .child(button(
             "preview-editor",
             IconName::FileText,

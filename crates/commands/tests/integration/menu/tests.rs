@@ -56,3 +56,43 @@ fn every_menu_command_exists_and_has_a_label() {
         check(&menu);
     }
 }
+
+#[test]
+fn compare_commands_are_grouped_in_tools_not_plugins() {
+    let menus = main_menu();
+    let tools = menus.iter().find(|menu| menu.title == "Tools").unwrap();
+    let plugins = menus.iter().find(|menu| menu.title == "Plugins").unwrap();
+    let compare = tools
+        .items
+        .iter()
+        .find_map(|item| match item {
+            MenuItem::Submenu(menu) if menu.title == "Compare" => Some(menu),
+            _ => None,
+        })
+        .unwrap();
+    let ids = compare.invocations();
+    assert_eq!(ids[0].command, "compare.choose-tab");
+    assert_eq!(ids[1].command, "tools.compare-files");
+    let MenuItem::Submenu(sources) = &compare.items[2] else {
+        panic!("current document sources belong in a submenu");
+    };
+    assert_eq!(
+        sources
+            .invocations()
+            .iter()
+            .map(|i| i.command.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "compare.with-saved",
+            "compare.with-clipboard",
+            "compare.with-git"
+        ],
+    );
+    assert!(
+        !plugins
+            .invocations()
+            .iter()
+            .any(|i| i.command.starts_with("compare."))
+    );
+    assert!(find("compare.compare").is_some(), "keep the old command ID");
+}

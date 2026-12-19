@@ -1,4 +1,4 @@
-//! Plugins > Compare (ADR 0039), as Notepad++'s Compare and ComparePlus plugins: two documents
+//! Tools > Compare (ADR 0039), as Notepad++'s Compare and ComparePlus plugins: two documents
 //! side by side, the lines one adds, removes or changes marked across the line and what differs
 //! within a changed line marked over it, blank rows that keep the lines both have side by side,
 //! the differences along the scrollbar, and the next and the previous difference. The active
@@ -11,7 +11,8 @@
 //! again (`compare.recompare`).
 
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow, bail};
@@ -19,7 +20,8 @@ use birchpad_commands::Invocation;
 use birchpad_core::motion::line_range_with_break;
 use birchpad_core::{Document, Rope};
 pub use birchpad_tools::compare::{self, Change, Options};
-use gpui_kit::{App, Context, Entity, Global, WeakEntity, Window};
+use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::{App, Context, Entity, Global, WeakEntity, Window, div, prelude::*};
 
 use crate::app_state::AppState;
 use crate::buffer::Buffer;
@@ -74,6 +76,9 @@ pub fn register_commands(registry: &mut CommandRegistry) {
     registry.workspace("compare.compare", |this, (), window, cx| {
         this.compare(window, cx)
     });
+    registry.workspace("compare.choose-tab", |this, (), window, cx| {
+        this.choose_compare_tab(window, cx)
+    });
     registry.workspace("compare.clear", |this, (), window, cx| {
         this.clear_comparison(window, cx);
         Ok(())
@@ -118,6 +123,41 @@ pub fn register_commands(registry: &mut CommandRegistry) {
         this.refresh_menus(cx);
         Ok(())
     });
+}
+
+pub(crate) fn compare_file_menu_item(
+    workspace: WeakEntity<Workspace>,
+    path: PathBuf,
+) -> PopupMenuItem {
+    PopupMenuItem::element(|_, _| {
+        div()
+            .debug_selector(|| "compare-with-file-menu-item".into())
+            .child(t!("compare.compare-with"))
+    })
+    .on_click(move |_, window, cx| {
+        workspace
+            .update(cx, |_, cx| compare_from_file(path.clone(), window, cx))
+            .ok();
+    })
+}
+
+/// Picks the second saved file without opening either in the editor.
+fn compare_from_file(path: PathBuf, window: &mut Window, cx: &mut Context<Workspace>) {
+    let directory = path.parent().unwrap_or(Path::new(".")).to_owned();
+    cx.spawn_in(window, async move |_, cx| {
+        let Some(other) = crate::path_dialog::ask_open_file(
+            directory,
+            t!("compare.choose-file-partner").into(),
+            cx,
+        )
+        .await
+        else {
+            return;
+        };
+        cx.update(|window, cx| files::open_pair(path, other, window, cx))
+            .ok();
+    })
+    .detach();
 }
 
 /// Whether a Compare option shows a check mark.
@@ -204,6 +244,90 @@ impl Workspace {
             .active_view(cx)
             .ok_or_else(|| anyhow!("{}", t!("compare.there-is-no-document-to-compare")))?;
         Ok((old, new))
+    }
+
+    /// Choose another open buffer explicitly, keeping the active tab as the first source.
+    fn choose_compare_tab(&self, window: &mut Window, cx: &mut Context<Self>) -> Result<()> {
+        let first = self
+            .active_view(cx)
+            .ok_or_else(|| anyhow!("{}", t!("compare.there-is-no-document-to-compare")))?;
+        let buffer = first.read(cx).buffer.clone();
+        let temporary = cx
+            .try_global::<Comparison>()
+            .and_then(|comparison| comparison.temporary.as_ref());
+        let mut seen = std::collections::HashSet::new();
+        let (items, candidates): (Vec<_>, Vec<_>) = self
+            .all_views(cx)
+            .into_iter()
+            .filter_map(|view| {
+                let weak = view.downgrade();
+                let other = &view.read(cx).buffer;
+                if *other == buffer || temporary == Some(&weak) || !seen.insert(other.entity_id()) {
+                    return None;
+                }
+                let other = other.read(cx);
+                let path = other
+                    .path()
+                    .map(|path| path.display().to_string())
+                    .unwrap_or_default();
+                Some((
+                    crate::quick_pick::PickItem::new(other.display_name(), path),
+                    weak,
+                ))
+            })
+            .unzip();
+        let workspace = cx.entity().downgrade();
+        let first = first.downgrade();
+        crate::quick_pick::open(
+            t!("command.compare.choose-tab"),
+            t!("compare.choose-tab-partner"),
+            t!("compare.open-a-second-document-to-compare-this-one-with"),
+            items,
+            0,
+            Rc::new(move |index, window, cx| {
+                let (Some(first), Some(second)) = (
+                    first.upgrade(),
+                    candidates.get(index).and_then(WeakEntity::upgrade),
+                ) else {
+                    return;
+                };
+                workspace
+                    .update(cx, |workspace, cx| {
+                        if let Err(error) =
+                            workspace.compare_selected_tabs(first, second, window, cx)
+                        {
+                            crate::workspace::report_error(&error, window, cx);
+                        }
+                    })
+                    .ok();
+            }),
+            window,
+            cx,
+        );
+        Ok(())
+    }
+
+    fn compare_selected_tabs(
+        &mut self,
+        first: Entity<EditorView>,
+        mut second: Entity<EditorView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        let (Some(first_pane), Some(second_pane)) =
+            (self.pane_of(&first, cx), self.pane_of(&second, cx))
+        else {
+            return Ok(());
+        };
+        self.activate_view(&second, window, cx);
+        if first_pane == second_pane {
+            self.dispatch(&Invocation::new("view.move-to-other-view"), window, cx)?;
+            second = self
+                .active_view(cx)
+                .ok_or_else(|| anyhow!("{}", t!("compare.there-is-no-document-to-compare")))?;
+        }
+        self.activate_view(&first, window, cx);
+        self.start_comparison(first, second, None, window, cx)
     }
 
     /// Compares the active document with its partner and marks the differences in both.
