@@ -17,7 +17,7 @@ birchpad-lsp.workspace = true
 birchpad-terminal.workspace = true
 birchpad-ui.workspace = true
 birchpad-widgets.workspace = true
-futures = "0.3"
+futures.workspace = true
 gpui-kit = "1.0"
 
 [features]

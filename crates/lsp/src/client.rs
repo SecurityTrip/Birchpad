@@ -365,5 +365,5 @@ pub fn answer_server_request(method: &str, params: &Value) -> Result<Value, Resp
 
 /// Reads `value` as `T`, for the parameters of a notification.
 pub fn params<T: DeserializeOwned>(value: &Value) -> Option<T> {
-    serde_json::from_value(value.clone()).ok()
+    T::deserialize(value).ok()
 }

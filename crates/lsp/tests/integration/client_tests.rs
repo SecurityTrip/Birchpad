@@ -325,7 +325,8 @@ fn a_process_that_does_not_speak_the_protocol_is_gone() {
 fn a_process_that_does_not_exit_is_killed() {
     let dir = tempfile::tempdir().unwrap();
     let command = if cfg!(windows) {
-        CommandLine::parse("ping -n 60 127.0.0.1").unwrap()
+        CommandLine::parse("powershell -NoProfile -NonInteractive -Command Start-Sleep -Seconds 60")
+            .unwrap()
     } else {
         CommandLine::parse("sleep 60").unwrap()
     };

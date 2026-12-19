@@ -30,6 +30,10 @@ fn messages_go_to_json_and_back() {
     for message in messages {
         let json = message.to_json();
         assert_eq!(json["jsonrpc"], "2.0");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&message.to_bytes()).unwrap(),
+            json
+        );
         assert_eq!(Message::from_json(&json), Some(message.clone()));
         assert_eq!(Message::from_bytes(&message.to_bytes()), Some(message));
     }
@@ -82,6 +86,10 @@ fn what_is_no_message_is_none() {
         json!({ "id": null, "method": "x" }),
     ] {
         assert_eq!(Message::from_json(&value), None, "{value}");
+        assert_eq!(
+            Message::from_bytes(&serde_json::to_vec(&value).unwrap()),
+            None
+        );
     }
     assert_eq!(Message::from_bytes(b"not json"), None);
     assert_eq!(Message::from_bytes(b""), None);

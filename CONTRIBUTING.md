@@ -21,6 +21,11 @@ cargo clippy --workspace --all-targets
 cargo nextest run --workspace
 ```
 
+For a local build with smaller debug files, run
+`cargo run -p birchpad --profile dev-lean`. This keeps file and line information for
+stack traces, as in CI. Use the default development profile to inspect local variables.
+Cargo stores the two profiles in separate directories, so the first build compiles dependencies again.
+
 [`cargo-nextest`](https://nexte.st) (`cargo install cargo-nextest --locked`) runs each test in a
 process of its own, as many at once as there are cores; `cargo test --workspace` runs the same
 tests more slowly, one test binary after another. The crates have no doctests, which nextest

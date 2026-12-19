@@ -117,7 +117,7 @@ pub fn bind_on(
     }
     table.insert("command", value(invocation.command.as_str()));
     if !invocation.args.is_null() {
-        let args: toml::Value = serde_json::from_value(invocation.args.clone())
+        let args: toml::Value = serde::Deserialize::deserialize(&invocation.args)
             .map_err(|error| KeymapError(format!("arguments cannot be written: {error}")))?;
         let args: toml_edit::Value = args
             .to_string()

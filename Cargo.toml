@@ -47,6 +47,8 @@ birchpad-view = { path = "crates/view", version = "0.8.1" }
 birchpad-widgets = { path = "crates/widgets", version = "0.9.5" }
 
 anyhow = "1"
+# Channels and stream combinators. Only LSP tests drive their own executor.
+futures = { version = "0.3", default-features = false, features = ["std"] }
 jiff = { version = "1.0", default-features = false, features = ["std"] }
 proptest = "1.11"
 # Keep diagram rendering and the icons example on GPUI's SVG stack.
@@ -68,6 +70,11 @@ unreachable_pub = "warn"
 dbg_macro = "warn"
 todo = "warn"
 print_stdout = "warn"
+
+# Match CI's line information for local builds without full debug symbols.
+[profile.dev-lean]
+inherits = "dev"
+debug = "line-tables-only"
 
 [profile.release]
 lto = "thin"

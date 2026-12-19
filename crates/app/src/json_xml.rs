@@ -4,6 +4,7 @@
 //! XPath, validation against a DTD or an XML Schema, escaping and unescaping, and closing tags
 //! as they are typed.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, anyhow, bail};
@@ -181,7 +182,7 @@ impl Workspace {
         let view = self
             .active_view(cx)
             .ok_or_else(|| anyhow!("{}", t!("json-xml.no-document")))?;
-        let text = view.read(cx).buffer.read(cx).doc().text().to_string();
+        let text: Cow<'_, str> = view.read(cx).buffer.read(cx).doc().text().into();
         let result = xpath::evaluate(&text, expression);
         if let Ok(XPathResult::Nodes(nodes)) = &result
             && let Some(first) = nodes.first()
@@ -211,7 +212,7 @@ impl Workspace {
             .active_view(cx)
             .ok_or_else(|| anyhow!("{}", t!("json-xml.no-document")))?;
         let buffer = view.read(cx).buffer.read(cx);
-        let text = buffer.doc().text().to_string();
+        let text: Cow<'_, str> = buffer.doc().text().into();
         let folder = buffer.path().and_then(Path::parent).map(Path::to_owned);
         let resolve = |name: &str| -> Result<PathBuf> {
             if name.contains("://") && !name.starts_with("file://") {
@@ -242,15 +243,12 @@ impl Workspace {
             self.ask_schema(window, cx);
             return Ok(());
         };
-        cx.set_global(LastValidation {
-            problems: problems.clone(),
-        });
         let Some(first) = problems.first() else {
+            cx.set_global(LastValidation { problems });
             crate::workspace::report_success(t!("json-xml.valid", kind = "XML"), window, cx);
             return Ok(());
         };
         let range = xml_schema::tag_at(&text, first.offset);
-        view.update(cx, |view, cx| view.select_range(range, cx));
         let error = SyntaxError {
             offset: first.offset,
             message: first.message.clone(),
@@ -263,6 +261,8 @@ impl Workspace {
             column = column,
             error = first.message
         );
+        cx.set_global(LastValidation { problems });
+        view.update(cx, |view, cx| view.select_range(range, cx));
         Err(if more == 0 {
             anyhow!(message)
         } else {
@@ -454,7 +454,10 @@ impl Render for XPathDialog {
 }
 
 /// The part of the text the tools work on: the primary selection, or all of it.
-fn target(view: &EditorView, cx: &Context<EditorView>) -> (std::ops::Range<usize>, String) {
+fn target<'a>(
+    view: &EditorView,
+    cx: &'a Context<EditorView>,
+) -> (std::ops::Range<usize>, Cow<'a, str>) {
     let text = view.text(cx);
     let primary = view.selection.primary();
     let range = if primary.is_empty() {
@@ -462,19 +465,18 @@ fn target(view: &EditorView, cx: &Context<EditorView>) -> (std::ops::Range<usize
     } else {
         primary.from()..primary.to()
     };
-    let part = text.slice(range.clone()).to_string();
+    let part = text.slice(range.clone()).into();
     (range, part)
 }
 
 /// Puts the caret where `error` is and says what it is, with its line and column in the text.
 fn locate(
     view: &mut EditorView,
-    start: usize,
-    part: &str,
+    range: std::ops::Range<usize>,
     error: &SyntaxError,
     cx: &mut Context<EditorView>,
 ) -> anyhow::Error {
-    view.go_to(start + error.offset.min(part.len()), cx);
+    view.go_to(range.start + error.offset.min(range.len()), cx);
     let text = view.text(cx).clone();
     let pos = view.selection.primary().head;
     let line = birchpad_core::motion::line_of(&text, pos);
@@ -514,7 +516,7 @@ fn reformat(
     };
     let out = match tool(&part, layout) {
         Ok(out) => out,
-        Err(error) => return Err(locate(view, range.start, &part, &error, cx)),
+        Err(error) => return Err(locate(view, range, &error, cx)),
     };
     if out == part {
         return Ok(());
@@ -544,6 +546,6 @@ fn validate(
             crate::workspace::report_success(t!("json-xml.valid", kind = kind), window, cx);
             Ok(())
         }
-        Err(error) => Err(locate(view, range.start, &part, &error, cx)),
+        Err(error) => Err(locate(view, range, &error, cx)),
     }
 }

@@ -23,9 +23,9 @@ mod bindings {
     });
 }
 
-use bindings::Plugin as Bindings;
 use bindings::birchpad::plugin::host;
 use bindings::birchpad::plugin::types;
+use bindings::{Plugin as Bindings, PluginPre};
 
 /// The fuel one call may burn: a few seconds of work at most.
 pub const DEFAULT_FUEL: u64 = 5_000_000_000;
@@ -85,9 +85,20 @@ impl Runtime {
 
     /// Instantiates a compiled component and asks it for its commands.
     pub fn load(&self, component: Component) -> Result<Plugin> {
+        let mut linker = Linker::<State>::new(&self.engine);
+        host::add_to_linker::<State, HasSelf<State>>(&mut linker, |state| state)
+            .map_err(|error| anyhow!("{error}"))?;
+        // Resolve imports and export indices once. Each task still gets its own store.
+        let prepared = linker
+            .instantiate_pre(&component)
+            .and_then(PluginPre::new)
+            .map_err(|error| anyhow!("{error:#}"))
+            .with_context(|| t!("plugin.does-not-start"))?;
         let mut plugin = Plugin {
-            runtime: self.clone(),
-            component,
+            runner: TaskRunner {
+                prepared,
+                fuel: self.fuel,
+            },
             live: None,
             commands: Vec::new(),
         };
@@ -146,8 +157,7 @@ pub fn check_commands(commands: Vec<PluginCommand>) -> Result<Vec<PluginCommand>
 
 /// A loaded plugin.
 pub struct Plugin {
-    runtime: Runtime,
-    component: Component,
+    runner: TaskRunner,
     /// The instance, until a call traps.
     live: Option<(Store<State>, Bindings)>,
     commands: Vec<PluginCommand>,
@@ -159,16 +169,9 @@ impl Plugin {
         &self.commands
     }
 
-    fn instantiate(&self) -> Result<(Store<State>, Bindings)> {
-        instantiate(&self.runtime, &self.component, self.runtime.fuel)
-    }
-
     /// What runs the plugin's background tasks, on another thread.
     pub fn task_runner(&self) -> TaskRunner {
-        TaskRunner {
-            runtime: self.runtime.clone(),
-            component: self.component.clone(),
-        }
+        self.runner.clone()
     }
 
     /// Calls into the plugin with `session`, and gives back what the call returned with what
@@ -180,11 +183,11 @@ impl Plugin {
     ) -> Result<(T, Outcome)> {
         let (mut store, bindings) = match self.live.take() {
             Some(live) => live,
-            None => self.instantiate()?,
+            None => instantiate(&self.runner.prepared, self.runner.fuel)?,
         };
         store.data_mut().session = session;
         store
-            .set_fuel(self.runtime.fuel)
+            .set_fuel(self.runner.fuel)
             .map_err(|error| anyhow!("{error}"))?;
         let result = f(&bindings, &mut store);
         let session = std::mem::take(&mut store.data_mut().session);
@@ -269,8 +272,8 @@ impl Plugin {
 /// wait for the plugin's calls nor see its state. It can be sent to another thread.
 #[derive(Clone)]
 pub struct TaskRunner {
-    runtime: Runtime,
-    component: Component,
+    prepared: PluginPre<State>,
+    fuel: u64,
 }
 
 impl TaskRunner {
@@ -282,8 +285,8 @@ impl TaskRunner {
         input: &str,
         session: Session,
     ) -> Result<(Result<String, String>, Outcome)> {
-        let fuel = self.runtime.fuel.saturating_mul(TASK_FUEL_FACTOR);
-        let (mut store, bindings) = instantiate(&self.runtime, &self.component, fuel)?;
+        let fuel = self.fuel.saturating_mul(TASK_FUEL_FACTOR);
+        let (mut store, bindings) = instantiate(&self.prepared, fuel)?;
         store.data_mut().session = session;
         let result = bindings.call_run_task(&mut store, task, input);
         let session = std::mem::take(&mut store.data_mut().session);
@@ -294,15 +297,8 @@ impl TaskRunner {
     }
 }
 
-/// A fresh instance of `component` with `fuel` to burn.
-fn instantiate(
-    runtime: &Runtime,
-    component: &Component,
-    fuel: u64,
-) -> Result<(Store<State>, Bindings)> {
-    let mut linker = Linker::<State>::new(&runtime.engine);
-    host::add_to_linker::<State, HasSelf<State>>(&mut linker, |state| state)
-        .map_err(|error| anyhow!("{error}"))?;
+/// A fresh instance of the prepared plugin with `fuel` to burn.
+fn instantiate(prepared: &PluginPre<State>, fuel: u64) -> Result<(Store<State>, Bindings)> {
     let state = State {
         session: Session::empty(),
         limits: StoreLimitsBuilder::new()
@@ -312,10 +308,11 @@ fn instantiate(
             .memories(4)
             .build(),
     };
-    let mut store = Store::new(&runtime.engine, state);
+    let mut store = Store::new(prepared.engine(), state);
     store.limiter(|state| &mut state.limits);
     store.set_fuel(fuel).map_err(|error| anyhow!("{error}"))?;
-    let bindings = Bindings::instantiate(&mut store, component, &linker)
+    let bindings = prepared
+        .instantiate(&mut store)
         .map_err(|error| anyhow!("{error:#}"))
         .with_context(|| t!("plugin.does-not-start"))?;
     Ok((store, bindings))

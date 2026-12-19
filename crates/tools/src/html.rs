@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 use std::ops::Range;
 
-use birchpad_core::Rope;
+use birchpad_core::{LINE_TYPE, Rope};
 use birchpad_theme::{EditorColors, Style};
 
 /// Escapes text for HTML.
@@ -97,8 +97,7 @@ pub fn to_html(
     editor: &EditorColors,
     print: bool,
 ) -> String {
-    let source = text.to_string();
-    let mut html = String::with_capacity(source.len() * 2 + 1024);
+    let mut html = String::with_capacity(text.len() * 2 + 1024);
     html.push_str("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>");
     escape(title, &mut html);
     let _ = write!(
@@ -116,39 +115,56 @@ pub fn to_html(
         html.push_str("<script>window.addEventListener('load',()=>window.print())</script>");
     }
     html.push_str("</head><body><pre>");
-    let lines = source.split_inclusive('\n').count().max(1);
-    let width = lines.to_string().len();
-    let mut line = 1;
-    let number = |line: usize, html: &mut String| {
-        let _ = write!(html, "<span class=\"n\">{line:>width$}</span>");
-    };
-    number(line, &mut html);
-    for (range, style) in flatten(spans, source.len()) {
-        let piece = &source[range];
-        let open = style
-            .map(|index| css(&spans[index].1))
-            .filter(|css| !css.is_empty());
-        let mut first = true;
-        for part in piece.split_inclusive('\n') {
-            if !first {
-                line += 1;
-                number(line, &mut html);
+    let mut pieces = flatten(spans, text.len())
+        .into_iter()
+        .map(|(range, style)| {
+            let open = style
+                .map(|i| css(&spans[i].1))
+                .filter(|css| !css.is_empty());
+            (range, open)
+        })
+        .peekable();
+    let count = text.len_lines(LINE_TYPE);
+    let trailing = text.len() > 0 && text.line_to_byte_idx(count - 1, LINE_TYPE) == text.len();
+    let width = (count - usize::from(trailing)).to_string().len();
+    let mut offset = 0;
+    if text.len() == 0 {
+        html.push_str("<span class=\"n\">1</span>");
+    }
+    for (index, line) in text.lines(LINE_TYPE).enumerate() {
+        if line.len() == 0 {
+            break;
+        }
+        let _ = write!(html, "<span class=\"n\">{:>width$}</span>", index + 1);
+        let end = offset
+            + line
+                .trailing_line_break_idx(LINE_TYPE)
+                .unwrap_or(line.len());
+        while let Some((range, open)) = pieces.peek() {
+            if range.start >= end {
+                break;
             }
-            first = false;
-            let (body, newline) = match part.strip_suffix('\n') {
-                Some(body) => (body.strip_suffix('\r').unwrap_or(body), true),
-                None => (part, false),
-            };
-            if let Some(css) = &open {
-                let _ = write!(html, "<span style=\"{css}\">");
-                escape(body, &mut html);
-                html.push_str("</span>");
-            } else {
-                escape(body, &mut html);
+            if range.end > offset {
+                let start = range.start.max(offset) - offset;
+                let stop = range.end.min(end) - offset;
+                if let Some(css) = open {
+                    let _ = write!(html, "<span style=\"{css}\">");
+                }
+                for chunk in line.slice(start..stop).chunks() {
+                    escape(chunk, &mut html);
+                }
+                if open.is_some() {
+                    html.push_str("</span>");
+                }
             }
-            if newline {
-                html.push('\n');
+            if range.end > end {
+                break;
             }
+            pieces.next();
+        }
+        offset += line.len();
+        if end < offset {
+            html.push('\n');
         }
     }
     html.push_str("</pre></body></html>\n");

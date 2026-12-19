@@ -15,7 +15,7 @@ birchpad-config.workspace = true
 birchpad-core.workspace = true
 birchpad-i18n.workspace = true
 birchpad-io.workspace = true
-futures = "0.3"
+futures.workspace = true
 gpui-kit = "1.0"
 serde.workspace = true
 

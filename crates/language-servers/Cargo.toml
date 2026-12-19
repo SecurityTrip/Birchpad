@@ -15,7 +15,7 @@ birchpad-editor.workspace = true
 birchpad-i18n.workspace = true
 birchpad-lsp.workspace = true
 birchpad-ui.workspace = true
-futures = "0.3"
+futures.workspace = true
 gpui-kit = "1.0"
 serde_json.workspace = true
 

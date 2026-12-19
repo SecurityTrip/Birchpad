@@ -2,7 +2,7 @@
 //! Use events instead of YAML alias expansion and keep decimal numbers as text so large
 //! integers and precise fractions never pass through a fixed-width number or a float.
 
-use std::{collections::HashSet, fmt::Write as _};
+use std::{borrow::Cow, collections::HashSet, fmt::Write as _};
 
 use birchpad_i18n::t;
 use yaml_rust2::{
@@ -60,12 +60,12 @@ impl ConversionError {
 
 type Result<T> = std::result::Result<T, ConversionError>;
 
-enum Value {
-    // All non-string scalars are represented by their JSON spelling.
-    Scalar(String),
-    String(String),
-    Array(Vec<Value>),
-    Object(Vec<(String, Value)>),
+enum Value<'a> {
+    // Keep exact decimal spellings and unescaped JSON strings in the input.
+    Scalar(Cow<'a, str>),
+    String(Cow<'a, str>),
+    Array(Vec<Value<'a>>),
+    Object(Vec<(Cow<'a, str>, Value<'a>)>),
 }
 
 /// Convert a complete document, returning an error rather than discarding values or keys.
@@ -141,8 +141,13 @@ impl Budget {
     }
 }
 
-fn json_string(input: &str, token: Token) -> Result<String> {
-    serde_json::from_str(&input[token.start..token.end]).map_err(|_| {
+fn json_string(input: &str, token: Token) -> Result<Cow<'_, str>> {
+    // The lexer already checked the quotes, escapes and control characters.
+    let quoted = &input[token.start..token.end];
+    if !quoted.contains('\\') {
+        return Ok(Cow::Borrowed(&quoted[1..quoted.len() - 1]));
+    }
+    serde_json::from_str(quoted).map(Cow::Owned).map_err(|_| {
         ConversionError::at_json(
             input,
             crate::SyntaxError::new(token.start, t!("convert-formats.invalid-string")),
@@ -150,17 +155,17 @@ fn json_string(input: &str, token: Token) -> Result<String> {
     })
 }
 
-fn parse_json(
-    input: &str,
+fn parse_json<'a>(
+    input: &'a str,
     tokens: &mut std::vec::IntoIter<Token>,
     budget: &mut Budget,
     depth: usize,
-) -> Result<Value> {
+) -> Result<Value<'a>> {
     budget.bump(depth)?;
     let token = tokens.next().expect("checked JSON token");
     match token.kind {
         Kind::String => json_string(input, token).map(Value::String),
-        Kind::Scalar => Ok(Value::Scalar(input[token.start..token.end].to_owned())),
+        Kind::Scalar => Ok(Value::Scalar(Cow::Borrowed(&input[token.start..token.end]))),
         Kind::OpenArray => {
             let mut entries = Vec::new();
             while tokens.as_slice()[0].kind != Kind::CloseArray {
@@ -219,7 +224,7 @@ fn parse_yaml<I: Iterator<Item = char>>(
     (event, mark): (Event, Marker),
     budget: &mut Budget,
     depth: usize,
-) -> Result<Value> {
+) -> Result<Value<'static>> {
     budget.bump(depth)?;
     match event {
         Event::Scalar(text, style, anchor, tag) => {
@@ -286,9 +291,9 @@ fn parse_yaml<I: Iterator<Item = char>>(
     }
 }
 
-fn yaml_scalar(text: String, style: TScalarStyle, mark: Marker) -> Result<Value> {
+fn yaml_scalar(text: String, style: TScalarStyle, mark: Marker) -> Result<Value<'static>> {
     if style != TScalarStyle::Plain {
-        return Ok(Value::String(text));
+        return Ok(Value::String(text.into()));
     }
     let ordinary = match text.as_str() {
         "" | "~" | "null" | "Null" | "NULL" => Some("null"),
@@ -316,12 +321,12 @@ fn yaml_scalar(text: String, style: TScalarStyle, mark: Marker) -> Result<Value>
             let value = u128::from_str_radix(digits, radix).map_err(|_| {
                 ConversionError::at_yaml(mark, t!("convert-formats.based-number-limit"))
             })?;
-            return Ok(Value::Scalar(value.to_string()));
+            return Ok(Value::Scalar(value.to_string().into()));
         }
     }
     Ok(match decimal_as_json(&text) {
-        Some(number) => Value::Scalar(number),
-        None => Value::String(text),
+        Some(number) => Value::Scalar(number.into()),
+        None => Value::String(text.into()),
     })
 }
 
@@ -408,7 +413,7 @@ impl Output {
         self.push(&quoted[start..])
     }
 
-    fn json(&mut self, value: &Value, depth: usize) -> Result<()> {
+    fn json(&mut self, value: &Value<'_>, depth: usize) -> Result<()> {
         match value {
             Value::Scalar(s) => self.push(s),
             Value::String(s) => self.string(s, false),
@@ -445,7 +450,7 @@ impl Output {
         }
     }
 
-    fn yaml(&mut self, value: &Value, depth: usize) -> Result<()> {
+    fn yaml(&mut self, value: &Value<'_>, depth: usize) -> Result<()> {
         match value {
             Value::Scalar(s) => self.push(s),
             Value::String(s) => self.string(s, true),
@@ -475,7 +480,7 @@ impl Output {
         }
     }
 
-    fn yaml_child(&mut self, value: &Value, depth: usize) -> Result<()> {
+    fn yaml_child(&mut self, value: &Value<'_>, depth: usize) -> Result<()> {
         match value {
             Value::Array(values) if !values.is_empty() => self.next_line(depth + 1)?,
             Value::Object(entries) if !entries.is_empty() => self.next_line(depth + 1)?,
@@ -488,6 +493,24 @@ impl Output {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_escaped_json_strings_need_decoding() {
+        let input = r#"{"key":[123,"plain","\u0041"]}"#;
+        let tokens = json::lex(input).unwrap();
+        let Value::Object(entries) =
+            parse_json(input, &mut tokens.into_iter(), &mut Budget::default(), 0).unwrap()
+        else {
+            panic!()
+        };
+        assert!(matches!(entries[0].0, Cow::Borrowed("key")));
+        let Value::Array(values) = &entries[0].1 else {
+            panic!()
+        };
+        assert!(matches!(values[0], Value::Scalar(Cow::Borrowed("123"))));
+        assert!(matches!(values[1], Value::String(Cow::Borrowed("plain"))));
+        assert!(matches!(&values[2], Value::String(Cow::Owned(s)) if s == "A"));
+    }
 
     #[test]
     fn converts_data_without_rounding_numbers_or_changing_strings() {
