@@ -1632,7 +1632,7 @@ search-extras:
 search-results:
   clear: "Очистить"
   clear-all: "Очистить всё"
-  copy-selected-line: "Копировать строку"
+  copy-selected-lines: "Копировать выбранные строки"
   copy-selected-pathname: "Копировать путь"
   find-in-these-search-results: "Найти в этих результатах поиска..."
   fold-all: "Свернуть всё"

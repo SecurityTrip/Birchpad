@@ -1632,7 +1632,7 @@ search-extras:
 search-results:
   clear: "Limpiar"
   clear-all: "Limpiar todo"
-  copy-selected-line: "Copiar línea seleccionada"
+  copy-selected-lines: "Copiar líneas seleccionadas"
   copy-selected-pathname: "Copiar ruta seleccionada"
   find-in-these-search-results: "Buscar en estos resultados de búsqueda..."
   fold-all: "Doblar todo"

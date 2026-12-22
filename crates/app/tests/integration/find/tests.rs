@@ -343,6 +343,32 @@ fn find_all_lists_lines_and_f4_walks_them(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn copy_all_search_results_and_paste_into_a_new_document(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    cx.simulate_input("foo first\nother\nfoo second");
+    search_for(&workspace, "foo", FindOptions::default(), cx);
+    act(
+        &workspace,
+        FindBarEvent::FindAll {
+            all_documents: false,
+        },
+        cx,
+    );
+    workspace.update_in(cx, |workspace, window, cx| {
+        let focus = workspace.search_results.read(cx).focus_handle.clone();
+        window.focus(&focus, cx);
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes(&secondary("a"));
+    cx.simulate_keystrokes(&secondary("c"));
+    let copied = cx.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    assert_eq!(copied.as_deref(), Some("foo first\nfoo second"));
+    cx.simulate_keystrokes(&secondary("n"));
+    cx.simulate_keystrokes(&secondary("v"));
+    assert_eq!(active_text(&workspace, cx), "foo first\nfoo second");
+}
+
+#[gpui_kit::test]
 fn copy_marked_text_from_the_menu_copies_and_says_so(cx: &mut TestAppContext) {
     let (workspace, cx) = open_workspace(cx);
     cx.simulate_input("foo bar\nfoo");
