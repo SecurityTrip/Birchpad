@@ -7,11 +7,14 @@
 //! previous line from anywhere. Lines are kept as their line number and the match's offsets
 //! within the line, as Notepad++ does: an edit above a match moves it away from its result.
 //!
-//! Delete removes the selected line, document or search from the list; the right-click menu
-//! does too, and copies the selected line or path, folds and unfolds everything, clears the
+//! Select result lines with Ctrl/Cmd-click or Shift-click (or Shift+Up/Down). Ctrl/Cmd+A
+//! selects all result lines, and Ctrl/Cmd+C copies their previews in panel order.
+//! Delete removes a single selected line, document or search from the list; the right-click menu
+//! does too, and copies the selected lines or path, folds and unfolds everything, clears the
 //! list, and searches the lines of a search again (Find in These Search Results...), which
 //! lists what it finds as a search of its own.
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 use std::path::PathBuf;
 
@@ -22,7 +25,7 @@ use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{IconName, Sizable};
 use gpui_kit::{
     App, ClickEvent, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, FontWeight,
-    HighlightStyle, KeyDownEvent, ListAlignment, ListState, MouseButton, ScrollStrategy,
+    HighlightStyle, KeyDownEvent, ListAlignment, ListState, Modifiers, MouseButton, ScrollStrategy,
     SharedString, StyledText, UniformListScrollHandle, WeakEntity, Window, div, list, prelude::*,
     px, uniform_list,
 };
@@ -165,7 +168,11 @@ pub struct SearchResults {
     runs: Vec<SearchRun>,
     /// The rows shown: searches, documents and lines, without those inside folded rows.
     rows: Vec<Row>,
+    /// The focused row, used by navigation and commands addressed to one search.
     pub selected: Option<usize>,
+    /// Indices into the current visible rows. Cleared whenever their identity changes.
+    selection: BTreeSet<usize>,
+    anchor: Option<usize>,
     scroll: UniformListScrollHandle,
     /// The rows' heights when long lines wrap.
     list_state: ListState,
@@ -193,6 +200,8 @@ impl SearchResults {
             runs: Vec::new(),
             rows: Vec::new(),
             selected: None,
+            selection: BTreeSet::new(),
+            anchor: None,
             scroll: UniformListScrollHandle::new(),
             list_state: ListState::new(0, ListAlignment::Top, px(200.)),
             focus_handle: cx.focus_handle(),
@@ -216,7 +225,7 @@ impl SearchResults {
         }
         self.runs.insert(0, run);
         self.rebuild_rows();
-        self.selected = None;
+        self.select_one(None);
         self.scroll_to(0);
         cx.notify();
     }
@@ -224,7 +233,7 @@ impl SearchResults {
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         self.runs.clear();
         self.rebuild_rows();
-        self.selected = None;
+        self.select_one(None);
         cx.notify();
     }
 
@@ -305,7 +314,7 @@ impl SearchResults {
             self.runs.remove(r);
         }
         self.rebuild_rows();
-        self.selected = (!self.rows.is_empty()).then(|| index.min(self.rows.len() - 1));
+        self.select_one((!self.rows.is_empty()).then(|| index.min(self.rows.len() - 1)));
         cx.notify();
     }
 
@@ -318,7 +327,7 @@ impl SearchResults {
             }
         }
         self.rebuild_rows();
-        self.selected = None;
+        self.select_one(None);
         cx.notify();
     }
 
@@ -396,6 +405,86 @@ impl SearchResults {
         }
     }
 
+    fn select_one(&mut self, index: Option<usize>) {
+        self.selected = index;
+        self.anchor = index;
+        self.selection.clear();
+        self.selection.extend(index);
+    }
+
+    fn select_line(&mut self, index: usize, toggle: bool, range: bool) {
+        if range {
+            let anchor = self.anchor.or(self.selected).unwrap_or(index);
+            self.anchor = Some(anchor);
+            self.selection = (anchor.min(index)..=anchor.max(index))
+                .filter(|&i| matches!(self.rows.get(i), Some(Row::Line(..))))
+                .collect();
+            self.selected = Some(index);
+        } else if toggle {
+            if matches!(self.rows.get(index), Some(Row::Line(..))) {
+                // A previously selected heading must not become part of a line selection.
+                self.selection
+                    .retain(|&i| matches!(self.rows.get(i), Some(Row::Line(..))));
+                if !self.selection.remove(&index) {
+                    self.selection.insert(index);
+                }
+                self.selected = Some(index);
+                self.anchor = Some(index);
+            }
+        } else {
+            self.select_one(Some(index));
+        }
+    }
+
+    /// All results, including the lines of folded files and searches. Unfold them so
+    /// selection highlights correspond to exactly what will be copied.
+    fn select_all(&mut self) {
+        let folded = self
+            .runs
+            .iter()
+            .any(|run| run.collapsed || run.files.iter().any(|file| file.collapsed));
+        if folded {
+            for run in &mut self.runs {
+                run.collapsed = false;
+                for file in &mut run.files {
+                    file.collapsed = false;
+                }
+            }
+            self.rebuild_rows();
+        }
+        self.selection = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, row)| matches!(row, Row::Line(..)).then_some(i))
+            .collect();
+        self.selected = self.selection.first().copied();
+        self.anchor = self.selected;
+    }
+
+    /// Copies only result text, not search headings, paths or line-number prefixes.
+    /// The existing one-entry-per-match setting determines which rows exist.
+    fn copy_selected_lines(&self, cx: &mut Context<Self>) {
+        let mut text = String::new();
+        let mut first = true;
+        for &index in &self.selection {
+            if let Some(Row::Line(r, f, l)) = self.rows.get(index).copied() {
+                if !first {
+                    text.push('\n');
+                }
+                first = false;
+                text.push_str(&self.runs[r].files[f].lines[l].text);
+            }
+        }
+        if !first {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+
+    fn can_remove(&self) -> bool {
+        self.selection.len() == 1 && self.selected.is_some_and(|i| self.selection.contains(&i))
+    }
+
     /// The right-click menu of row `index`.
     fn context_menu(
         &self,
@@ -404,6 +493,7 @@ impl SearchResults {
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         let this = cx.entity().downgrade();
         let line = self.line_text(index);
+        let multiple = self.selection.len() > 1 && self.selection.contains(&index);
         let path = self.path_text(index);
         let (wrap, purge) = (self.wrap, self.purge);
         move |menu, _, _| {
@@ -421,15 +511,19 @@ impl SearchResults {
                 }
             };
             menu.item(
-                PopupMenuItem::new(t!("search-results.remove")).on_click(act(|this, index, cx| {
-                    this.remove(index, cx);
-                })),
+                PopupMenuItem::new(t!("search-results.remove"))
+                    .disabled(multiple)
+                    .on_click(act(|this, index, cx| {
+                        if this.selection.len() <= 1 {
+                            this.remove(index, cx);
+                        }
+                    })),
             )
             .separator()
             .item(
-                PopupMenuItem::new(t!("search-results.copy-selected-line"))
+                PopupMenuItem::new(t!("search-results.copy-selected-lines"))
                     .disabled(line.is_none())
-                    .on_click(copy(line.as_ref().map(ToString::to_string))),
+                    .on_click(act(|this, _, cx| this.copy_selected_lines(cx))),
             )
             .item(
                 PopupMenuItem::new(t!("search-results.copy-selected-pathname"))
@@ -522,13 +616,13 @@ impl SearchResults {
             Row::Line(..) => return,
         }
         self.rebuild_rows();
-        self.selected = self.rows.iter().position(|shown| *shown == row);
+        self.select_one(self.rows.iter().position(|shown| *shown == row));
         cx.notify();
     }
 
     /// Opens the line in `row`, if it is one.
     fn open(&mut self, index: usize, cx: &mut Context<Self>) {
-        self.selected = Some(index);
+        self.select_one(Some(index));
         self.scroll_to(index);
         if let Some(Row::Line(r, f, l)) = self.rows.get(index).copied() {
             let file = &self.runs[r].files[f];
@@ -592,17 +686,38 @@ impl SearchResults {
 
     fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
-        if keystroke.modifiers.modified() {
+        let modifiers = keystroke.modifiers;
+        let key = keystroke.key.as_str();
+        if modifiers == Modifiers::secondary_key(cx) {
+            match key {
+                "a" => self.select_all(),
+                "c" => self.copy_selected_lines(cx),
+                _ => return,
+            }
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        let range = modifiers
+            == Modifiers {
+                shift: true,
+                ..Modifiers::none()
+            };
+        if modifiers.modified() && !(range && matches!(key, "up" | "down")) {
             return;
         }
         let last = self.rows.len().saturating_sub(1);
-        match keystroke.key.as_str() {
+        match key {
             // An empty list has no row to select.
             "down" | "up" if self.rows.is_empty() => {}
-            "down" => {
-                self.selected = Some(self.selected.map_or(0, |i| (i + 1).min(last)));
+            "down" | "up" => {
+                let index = if key == "down" {
+                    self.selected.map_or(0, |i| (i + 1).min(last))
+                } else {
+                    self.selected.map_or(0, |i| i.saturating_sub(1))
+                };
+                self.select_line(index, false, modifiers.shift);
             }
-            "up" => self.selected = Some(self.selected.map_or(0, |i| i.saturating_sub(1))),
             "enter" => {
                 if let Some(index) = self.selected
                     && let Some(row) = self.rows.get(index).copied()
@@ -614,7 +729,9 @@ impl SearchResults {
                 }
             }
             "delete" => {
-                if let Some(index) = self.selected {
+                if self.can_remove()
+                    && let Some(index) = self.selected
+                {
                     self.remove(index, cx);
                 }
             }
@@ -629,7 +746,7 @@ impl SearchResults {
 
     fn render_row(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let row = self.rows[index];
-        let selected = self.selected == Some(index);
+        let selected = self.selection.contains(&index);
         let wrap = self.wrap;
         let base = div()
             .id(("search-result", index))
@@ -652,16 +769,27 @@ impl SearchResults {
                 MouseButton::Right,
                 cx.listener(move |this, _, window, cx| {
                     window.focus(&this.focus_handle, cx);
-                    this.selected = Some(index);
+                    if !this.selection.contains(&index) {
+                        this.select_one(Some(index));
+                    } else {
+                        this.selected = Some(index);
+                    }
                     cx.notify();
                 }),
             )
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 window.focus(&this.focus_handle, cx);
+                let modifiers = event.modifiers();
+                let toggle = modifiers.secondary(cx);
+                if toggle || modifiers.shift {
+                    this.select_line(index, toggle, modifiers.shift);
+                    cx.notify();
+                    return;
+                }
                 match row {
                     Row::Line(..) if event.click_count() >= 2 => this.open(index, cx),
                     Row::Line(..) => {
-                        this.selected = Some(index);
+                        this.select_one(Some(index));
                         cx.notify();
                     }
                     row => this.toggle(row, cx),

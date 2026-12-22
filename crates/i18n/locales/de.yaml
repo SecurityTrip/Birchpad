@@ -1618,7 +1618,7 @@ search-extras:
 search-results:
   clear: "Leeren"
   clear-all: "Alle leeren"
-  copy-selected-line: "Gewählte Zeile kopieren"
+  copy-selected-lines: "Ausgewählte Zeilen kopieren"
   copy-selected-pathname: "Gewählten Pfad kopieren"
   find-in-these-search-results: "In diesen Suchergebnissen suchen..."
   fold-all: "Alle einklappen"
