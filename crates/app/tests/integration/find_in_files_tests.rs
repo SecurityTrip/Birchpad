@@ -117,6 +117,31 @@ fn selection(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (usiz
 }
 
 #[gpui_kit::test]
+fn late_file_progress_cannot_overwrite_a_completed_document_search(cx: &mut TestAppContext) {
+    use birchpad::search_results::{FileResults, ResultLocation};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.txt");
+    fs::write(&path, "foo").unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    search_files(&workspace, "foo", dir.path(), "*.txt", cx);
+    // Finish a newer group before the event loop can deliver the directory listing.
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.find_in_files(window, cx);
+        ws.search_results.update(cx, |p, cx| {
+            let file = FileResults::new(ResultLocation::File(path), "current".into(), vec![], 0);
+            let token = p.begin("absent", file, cx);
+            assert_eq!(p.finish(&token, None, cx), Some(0));
+        });
+        ws.report(Some("Find All: 0 hits".into()), true, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(status(&workspace, cx).as_deref(), Some("Find All: 0 hits"));
+    let shown = rows(&workspace, cx);
+    assert!(shown[0].starts_with("Search \"absent\""));
+    assert!(shown[1].starts_with("Search \"foo\""));
+}
+
+#[gpui_kit::test]
 fn finds_in_the_files_that_the_filters_take(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("a.txt"), "foo\nbar").unwrap();

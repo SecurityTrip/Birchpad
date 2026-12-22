@@ -530,7 +530,34 @@ fn diagnostics_are_underlined_followed_and_listed(cx: &mut TestAppContext) {
     )
     .len()
         == 1)));
+    // A diagnostic listing requested during Find All replaces it even with Purge enabled.
+    let resume = setup.workspace.update_in(cx, |ws, window, cx| {
+        use birchpad::find::{FindBarEvent, FindTab};
+        ws.search_results.update(cx, |panel, _| panel.purge = true);
+        let resume = ws.pause_after_first_result();
+        let bar = ws.find_bar.clone();
+        bar.update(cx, |bar, cx| {
+            bar.show(FindTab::Find, Some("fresh".into()), None, window, cx);
+        });
+        ws.on_find_bar_event(
+            &bar,
+            &FindBarEvent::FindAll {
+                all_documents: false,
+            },
+            window,
+            cx,
+        );
+        resume
+    });
+    cx.run_until_parked();
+    assert!(
+        setup
+            .workspace
+            .read_with(cx, |ws, cx| ws.search_results.read(cx).running())
+    );
     run(&setup.workspace, Invocation::new("lsp.diagnostics"), cx).unwrap();
+    resume.send(()).unwrap();
+    cx.run_until_parked();
     let rows = result_rows(&setup.workspace, cx);
     assert!(rows[0].starts_with("Diagnostics of "), "{rows:?}");
     assert!(

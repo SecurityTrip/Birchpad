@@ -14,7 +14,9 @@
 //!   when only a part (a selection) is searched.
 
 use std::ops::Range;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use fancy_regex::{Regex, RegexBuilder, RegexInput};
 use memchr::memmem;
@@ -246,6 +248,17 @@ impl Searcher {
         scan.into_matches()
     }
 
+    /// Prepare on the worker. The input owns any flattened text so the regex iterator
+    /// can borrow one full haystack across all deliveries, even for a selection.
+    pub fn input<'a>(&'a self, text: &'a Rope, range: Range<usize>) -> SearchInput<'a> {
+        SearchInput {
+            searcher: self,
+            text,
+            range,
+            flat: self.is_regex().then(|| haystack(text)),
+        }
+    }
+
     /// Whether `range` of `text` is a match (to decide what "Replace" replaces).
     pub fn is_match(&self, text: &Rope, range: Range<usize>) -> bool {
         if let Matcher::Regex(regex) = &self.matcher {
@@ -379,6 +392,60 @@ fn search_input(haystack: &str, range: Range<usize>) -> RegexInput<'_, str> {
     RegexInput::new(haystack)
         .range(start.min(end)..end)
         .from_pos(start)
+}
+
+/// An immutable search prepared for incremental consumption.
+pub struct SearchInput<'a> {
+    searcher: &'a Searcher,
+    text: &'a Rope,
+    range: Range<usize>,
+    flat: Option<std::borrow::Cow<'a, str>>,
+}
+
+impl SearchInput<'_> {
+    /// Absolute, non-overlapping byte ranges. The first batch holds just the first
+    /// match. Subsequent batches may continue its line. Check Searcher::failure at EOF.
+    pub fn batches<'a>(
+        &'a self,
+        cancel: &'a AtomicBool,
+    ) -> impl Iterator<Item = Vec<Range<usize>>> + Send + 'a {
+        let stopped = move || cancel.load(Ordering::Relaxed);
+        let mut matches: Box<dyn Iterator<Item = Range<usize>> + Send + 'a> =
+            match (&self.searcher.matcher, &self.flat) {
+                (Matcher::Regex(regex), Some(flat)) => Box::new(
+                    self.searcher
+                        .regex_matches(regex, flat, self.range.clone())
+                        .fuse(),
+                ),
+                _ => {
+                    let mut scan = Scan::new(self.range.clone());
+                    Box::new(
+                        std::iter::from_fn(move || {
+                            if stopped() || scan.is_done() {
+                                return None;
+                            }
+                            scan.step(self.searcher, self.text);
+                            Some(std::mem::take(&mut scan.matches))
+                        })
+                        .flatten(),
+                    )
+                }
+            };
+        let mut limit = 1;
+        std::iter::from_fn(move || {
+            let mut batch = Vec::new();
+            let start = Instant::now();
+            while !stopped() {
+                let Some(found) = matches.next() else { break };
+                batch.push(found);
+                if batch.len() == limit || start.elapsed() >= Duration::from_millis(20) {
+                    break;
+                }
+            }
+            limit = 512;
+            (!batch.is_empty() && !stopped()).then_some(batch)
+        })
+    }
 }
 
 /// Bytes a [`Scan`] searches between two checks of its caller's budget.

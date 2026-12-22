@@ -884,7 +884,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-core"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "base64 0.23.1",
  "birchpad-i18n",
@@ -1166,7 +1166,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-search-results"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "birchpad-buffer",
  "birchpad-config",

@@ -537,6 +537,40 @@ fn results(report: &Value) -> Vec<String> {
 }
 
 #[test]
+fn current_document_search_returns_to_the_window_before_completion() {
+    let install = Install::new();
+    fs::write(install.path("log.txt"), "xx hit\r\nhit hit").unwrap();
+    let run = install.run(
+        &["log.txt"],
+        r#"
+        [[step]]
+        find_all = "hit"
+        report = "submitted.json"
+        [[step]]
+        keys = "f4"
+        [[step]]
+        report = "opened.json"
+        [[step]]
+        command = "file.exit"
+        "#,
+    );
+    let submitted = run.get("submitted.json");
+    assert_eq!(submitted["status"], "Find All: …");
+    assert!(
+        !results(&submitted)
+            .iter()
+            .any(|row| row.contains("Line 1:"))
+    );
+    let opened = run.get("opened.json");
+    assert_eq!(opened["status"], "Find All: 3 hits");
+    assert_eq!(
+        &results(&opened)[2..],
+        ["    Line 1: xx hit", "    Line 2: hit hit"]
+    );
+    assert_eq!(opened["tabs"][0]["caret"], 6);
+}
+
+#[test]
 fn find_and_replace_in_files() {
     let install = Install::new();
     let src = install.path("src");

@@ -286,6 +286,315 @@ fn select_and_find_next_takes_the_word_at_the_caret(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn current_document_returns_before_publishing_matches(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    cx.simulate_input("한글 foo\nfoo foo\nfoo");
+    search_for(&workspace, "foo", regex(), cx);
+    let status = act(
+        &workspace,
+        FindBarEvent::FindAll {
+            all_documents: false,
+        },
+        cx,
+    );
+    assert_eq!(status.as_deref(), Some("Find All: …"));
+    cx.run_until_parked();
+    let rows = workspace.read_with(cx, |workspace, cx| {
+        workspace.search_results.read(cx).rows_text()
+    });
+    assert_eq!(
+        rows,
+        [
+            "Search \"foo\" (4 hits in 1 file of 1 searched)",
+            "  new 1 (4)",
+            "    Line 1: 한글 foo",
+            "    Line 2: foo foo",
+            "    Line 3: foo",
+        ]
+    );
+}
+
+#[gpui_kit::test]
+fn a_full_delivery_budget_waits_for_a_frame_or_minimized_window_timeout(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    cx.simulate_input(&"x\n".repeat(17));
+    for minimized in [false, true] {
+        search_for(&workspace, "x", FindOptions::default(), cx);
+        let frame = workspace.update(cx, |ws, _| ws.withhold_search_frame());
+        act(
+            &workspace,
+            FindBarEvent::FindAll {
+                all_documents: false,
+            },
+            cx,
+        );
+        cx.run_until_parked();
+        let panel = workspace.read_with(cx, |ws, _| ws.search_results.clone());
+        assert!(panel.read_with(cx, |p, _| p.running()));
+        assert_eq!(panel.read_with(cx, |p, _| p.line_hit(17).unwrap().line), 15);
+        assert!(panel.read_with(cx, |p, _| p.line_hit(18).is_none()));
+        if minimized {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(100));
+        } else {
+            frame.send(()).unwrap();
+        }
+        cx.run_until_parked();
+        assert!(!panel.read_with(cx, |p, _| p.running()));
+        assert_eq!(panel.read_with(cx, |p, _| p.line_hit(18).unwrap().line), 16);
+    }
+}
+
+#[gpui_kit::test]
+fn an_empty_document_finishes_without_a_file(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    search_for(&workspace, "foo", regex(), cx);
+    act(
+        &workspace,
+        FindBarEvent::FindAll {
+            all_documents: false,
+        },
+        cx,
+    );
+    cx.run_until_parked();
+    workspace.read_with(cx, |ws, cx| {
+        assert_eq!(ws.search_results.read(cx).rows_text().len(), 1);
+        assert_eq!(
+            ws.find_bar.read(cx).status,
+            Some(("Find All: 0 hits".into(), true))
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn switching_language_does_not_leave_find_all_pending(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    cx.simulate_input("foo foo");
+    search_for(&workspace, "foo", regex(), cx);
+    let resume = workspace.update(cx, |ws, _| ws.pause_after_first_result());
+    act(
+        &workspace,
+        FindBarEvent::FindAll {
+            all_documents: false,
+        },
+        cx,
+    );
+    cx.run_until_parked();
+    birchpad_i18n::set_language("ru");
+    resume.send(()).unwrap();
+    cx.run_until_parked();
+    let title = birchpad_i18n::t!("find.find-all");
+    birchpad_i18n::set_language("en");
+    let status = workspace.read_with(cx, |ws, cx| ws.find_bar.read(cx).status.clone());
+    let (message, failed) = status.unwrap();
+    assert!(
+        !failed && message.starts_with(&title) && message.contains('2'),
+        "{message}"
+    );
+}
+
+#[gpui_kit::test]
+fn navigate_the_first_hit_before_later_hits_arrive(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    cx.simulate_input("x foo foo\nfoo\noutside foo");
+    select(&workspace, 2, 13, cx);
+    search_for(
+        &workspace,
+        "foo",
+        FindOptions {
+            in_selection: true,
+            ..regex()
+        },
+        cx,
+    );
+    let resume = workspace.update(cx, |ws, _| ws.pause_after_first_result());
+    act(
+        &workspace,
+        FindBarEvent::FindAll {
+            all_documents: false,
+        },
+        cx,
+    );
+    cx.run_until_parked();
+    let panel = workspace.read_with(cx, |ws, _| ws.search_results.clone());
+    assert!(panel.read_with(cx, |panel, _| panel.running()));
+    assert_eq!(panel.read_with(cx, |p, _| p.rows_text().len()), 3);
+    cx.simulate_keystrokes("f4");
+    assert_eq!(selection(&workspace, cx), (2, 5));
+    let before = cx.debug_bounds("search-result-2").unwrap();
+    resume.send(()).unwrap();
+    cx.run_until_parked();
+    panel.read_with(cx, |panel, _| {
+        assert_eq!(panel.selected, Some(2));
+        let line = panel.line_hit(2).unwrap();
+        assert_eq!(line.highlights, [2..5, 6..9]);
+        assert_eq!(line.target, 2..5);
+        assert_eq!(line.matches, 2);
+        assert_eq!(
+            panel.rows_text(),
+            [
+                "Search \"foo\" (3 hits in 1 file of 1 searched)",
+                "  new 1 (3)",
+                "    Line 1: x foo foo",
+                "    Line 2: foo",
+            ]
+        );
+        assert!(!panel.running());
+    });
+    assert_eq!(cx.debug_bounds("search-result-2"), Some(before));
+    cx.simulate_keystrokes("f4");
+    assert_eq!(selection(&workspace, cx), (10, 13));
+    cx.simulate_keystrokes("shift-f4");
+    assert_eq!(selection(&workspace, cx), (2, 5));
+}
+
+#[gpui_kit::test]
+fn deleting_a_single_match_keeps_later_matches_on_its_line(cx: &mut TestAppContext) {
+    use birchpad::search_results::{FileResults, ResultLocation};
+    use birchpad_core::Rope;
+    use birchpad_core::search::line_hits;
+    let (workspace, cx) = open_workspace(cx);
+    cx.update(|_, cx| {
+        cx.global_mut::<birchpad::app_state::AppState>()
+            .settings
+            .searching
+            .one_entry_per_line = false
+    });
+    let panel = workspace.read_with(cx, |ws, _| ws.search_results.clone());
+    panel.update(cx, |p, cx| {
+        let text = Rope::from_str("xxxxx");
+        let token = p.begin(
+            "x",
+            FileResults::new(ResultLocation::File("log".into()), "log".into(), vec![], 0),
+            cx,
+        );
+        let hits = (0..5).map(|i| i..i + 1).collect::<Vec<_>>();
+        p.append(&token, line_hits(&text, &hits[..1]), cx);
+        p.append(&token, line_hits(&text, &hits[1..3]), cx);
+        p.remove(4, cx);
+        p.append(&token, line_hits(&text, &hits[3..]), cx);
+        assert_eq!(p.finish(&token, None, cx), Some(4));
+        assert_eq!(
+            (2..6)
+                .map(|i| p.line_hit(i).unwrap().target.clone())
+                .collect::<Vec<_>>(),
+            [0..1, 1..2, 3..4, 4..5]
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn a_streaming_error_is_reported_instead_of_zero_hits(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    cx.simulate_input(&format!("{}!", "a".repeat(64)));
+    search_for(&workspace, r"^(a|a)*\1b", regex(), cx);
+    act(
+        &workspace,
+        FindBarEvent::FindAll {
+            all_documents: false,
+        },
+        cx,
+    );
+    cx.run_until_parked();
+    workspace.read_with(cx, |ws, cx| {
+        let panel = ws.search_results.read(cx);
+        assert!(!panel.running());
+        let (message, failed) = ws.find_bar.read(cx).status.as_ref().unwrap();
+        assert!(*failed);
+        let error = message.strip_prefix("Find All: ").unwrap();
+        assert_ne!(error, "0 hits");
+        assert!(panel.rows_text()[0].ends_with(error));
+    });
+}
+
+#[gpui_kit::test]
+fn late_results_cannot_restore_a_cancelled_group(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    cx.simulate_input("red blue\nred\nred");
+    let panel = workspace.read_with(cx, |ws, _| ws.search_results.clone());
+    let start = |cx: &mut VisualTestContext| {
+        search_for(&workspace, "red", regex(), cx);
+        let resume = workspace.update(cx, |ws, _| ws.pause_after_first_result());
+        act(
+            &workspace,
+            FindBarEvent::FindAll {
+                all_documents: false,
+            },
+            cx,
+        );
+        cx.run_until_parked();
+        assert!(panel.read_with(cx, |p, _| p.running()));
+        resume
+    };
+    for reason in ["stop", "delete", "replace", "edit", "close"] {
+        let resume = start(cx);
+        match reason {
+            "stop" => panel.update(cx, |p, cx| p.stop(cx)),
+            "delete" => panel.update(cx, |p, cx| p.remove(0, cx)),
+            "replace" => {
+                search_for(&workspace, "blue", regex(), cx);
+                act(
+                    &workspace,
+                    FindBarEvent::FindAll {
+                        all_documents: false,
+                    },
+                    cx,
+                );
+            }
+            "edit" => {
+                cx.simulate_keystrokes("escape");
+                cx.simulate_input("!");
+            }
+            _ => workspace.update_in(cx, |ws, window, cx| {
+                let view = ws.active_view(cx).unwrap();
+                ws.close_view(&view, window, cx);
+            }),
+        }
+        cx.run_until_parked();
+        let partial = panel.read_with(cx, |p, _| p.rows_text());
+        resume.send(()).unwrap();
+        cx.run_until_parked();
+        let done = panel.read_with(cx, |p, _| p.rows_text());
+        if reason == "replace" {
+            assert_eq!(done[0], "Search \"blue\" (1 hit in 1 file of 1 searched)");
+            assert_eq!(done[2], "    Line 1: red blue");
+        } else {
+            assert_eq!(done, partial, "{reason}");
+        }
+        assert!(!panel.read_with(cx, |p, _| p.running()));
+        assert!(!done.iter().any(|s| s.contains("Line 2: red")));
+    }
+}
+
+#[gpui_kit::test]
+fn hiding_results_and_switching_tabs_keep_the_original_source(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    cx.simulate_input("red\nx red");
+    search_for(&workspace, "red", regex(), cx);
+    let resume = workspace.update(cx, |ws, _| ws.pause_after_first_result());
+    act(
+        &workspace,
+        FindBarEvent::FindAll {
+            all_documents: false,
+        },
+        cx,
+    );
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape f7");
+    cx.simulate_keystrokes(&secondary("n"));
+    cx.simulate_input("other");
+    resume.send(()).unwrap();
+    cx.run_until_parked();
+    workspace.read_with(cx, |ws, cx| {
+        let p = ws.search_results.read(cx);
+        assert!(!p.visible);
+        assert_eq!(p.rows_text()[3], "    Line 2: x red");
+    });
+    cx.simulate_keystrokes("f4 f4");
+    assert_eq!(selection(&workspace, cx), (6, 9));
+}
+
+#[gpui_kit::test]
 fn find_all_lists_lines_and_f4_walks_them(cx: &mut TestAppContext) {
     let (workspace, cx) = open_workspace(cx);
     cx.simulate_input("foo\nbar foo\nfoo foo");
@@ -383,6 +692,7 @@ fn find_in_these_search_results_searches_their_lines(cx: &mut TestAppContext) {
         },
         cx,
     );
+    cx.run_until_parked();
     let within = |pattern: &str, regex: bool, cx: &mut VisualTestContext| {
         workspace.update(cx, |workspace, cx| {
             let query = birchpad_core::search::Query {

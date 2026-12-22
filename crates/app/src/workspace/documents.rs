@@ -488,6 +488,9 @@ impl Workspace {
                 }
             }
             BufferEvent::StateChanged | BufferEvent::Reloaded { .. } => {
+                if matches!(event, BufferEvent::Reloaded { .. }) {
+                    self.invalidate_search(buffer, cx);
+                }
                 if let BufferEvent::Reloaded { previous: Some(_) } = event {
                     crate::git::reloaded(buffer, cx);
                 }
@@ -506,6 +509,7 @@ impl Workspace {
                 cx.notify();
             }
             BufferEvent::Edited { transaction, .. } => {
+                self.invalidate_search(buffer, cx);
                 crate::language_servers::edited(buffer, transaction, cx);
                 crate::git::edited(buffer, cx);
                 self.map_places(buffer, transaction);
@@ -537,6 +541,7 @@ impl Workspace {
             self.refresh_menus(cx);
         }
         if !still_shown {
+            self.invalidate_search(&buffer, cx);
             self.sync_document_tools(window, cx);
             let closed = view.clone();
             cx.defer_in(window, move |this, window, cx| {

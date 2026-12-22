@@ -193,6 +193,11 @@ fn definition(
     let head = view.read(cx).selection.primary().head;
     let word = word_at(&view, cx);
     let encoding = target.abilities.encoding;
+    let listing = SearchRun::titled(
+        &t!("language-servers.definitions-of", name = word),
+        vec![],
+        0,
+    );
     let answer = target
         .client
         .request("textDocument/definition", target.document_position(head));
@@ -214,8 +219,7 @@ fn definition(
                 ),
                 [place] => open_place(this, place.clone(), encoding, window, cx),
                 _ => {
-                    let heading = t!("language-servers.definitions-of", name = word);
-                    list_places(this, &heading, places, encoding, cx);
+                    list_places(this, listing, places, encoding, cx);
                 }
             }
         })
@@ -243,6 +247,11 @@ fn references(
     let encoding = target.abilities.encoding;
     let mut params = target.document_position(head);
     params["context"] = json!({ "includeDeclaration": true });
+    let listing = SearchRun::titled(
+        &t!("language-servers.references-of", name = word),
+        vec![],
+        0,
+    );
     let answer = target.client.request("textDocument/references", params);
     cx.spawn_in(window, async move |this, cx| {
         let result = timeout(answer, cx).await;
@@ -262,8 +271,7 @@ fn references(
                 );
                 return;
             }
-            let heading = t!("language-servers.references-of", name = word);
-            list_places(this, &heading, places, encoding, cx);
+            list_places(this, listing, places, encoding, cx);
         })
         .ok();
     })
@@ -283,10 +291,10 @@ fn text_of(this: &Workspace, path: &Path, cx: &gpui_kit::App) -> Option<(Rope, R
     Some((text, ResultLocation::File(path.to_owned())))
 }
 
-/// Places in the search results, under `heading`, by file and line.
-pub fn list_places(
+/// Places in the search results, by file and line.
+fn list_places(
     this: &mut Workspace,
-    heading: &str,
+    listing: SearchRun,
     places: Vec<FileRange>,
     encoding: PositionEncoding,
     cx: &mut Context<Workspace>,
@@ -314,7 +322,7 @@ pub fn list_places(
         ));
     }
     let searched = files.len();
-    let run = SearchRun::titled(heading, files, searched);
+    let run = listing.with_results(files, searched);
     this.search_results
         .update(cx, |results, cx| results.add(run, cx));
     cx.notify();

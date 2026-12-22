@@ -59,6 +59,18 @@ tabs: Find, Replace, Find in Files and Mark. Phase 3 brings Birchpad to that.
   Notepad++'s Search results window does: `Search "foo" (5 hits in 2 files of 3 searched)`, each
   document with its count, and one row per line with its matches highlighted. The active
   document comes first.
+- **Find All in Current Document** takes a snapshot of the open buffer, including unsaved
+  edits, with the selected byte range and search options at submission. A background task
+  walks the same matches in order. A regular expression sees the entire snapshot even when
+  the search is limited to a selection. The first hit can be opened immediately. Later hits
+  on the same line extend the row already shown.
+- The results panel shows a running count and **Stop**. Stopping keeps the rows already
+  displayed. A new search, editing or closing the source document, or removing the search
+  invalidates outstanding batches. Hiding the panel or switching tabs leaves the search
+  running. A matcher call already in progress may return after cancellation. Only the latest
+  pending request waits for the worker, and cancelled work cannot update a newer search.
+- Batches enter the list ahead of older searches without changing the selected or top
+  visible row. Purge for Every Search applies once, when the search starts.
 - Searches stack, the newest on top, until Clear; a search or a document folds when clicked.
   The list is virtual (`uniform_list`), so tens of thousands of lines cost nothing to show; a
   line shows at most its first kilobyte.

@@ -31,6 +31,45 @@ fn regex(pattern: &str) -> Searcher {
     mode(pattern, SearchMode::Regex)
 }
 
+#[test]
+fn batches_keep_the_reference_ranges_and_selection_context() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let source = format!(
+        "한글😀 foo foo\tFoo\r\n{}bar foo!",
+        "foo xfoo ".repeat(9000)
+    );
+    let text = Rope::from_str(&source);
+    let start = source.find("foo").unwrap();
+    for search in [
+        searcher("foo", false, true),
+        searcher("foo", true, false),
+        searcher("absent", true, false),
+        mode(r"\tFoo\r\nfoo", SearchMode::Extended),
+        regex(r"(?<=😀 )foo|foo(?=!)"),
+        regex(r"(?m)^|$"),
+        regex(r"Foo\r\nfoo"),
+        regex(r"한글|😀|foo"),
+    ] {
+        for scope in [0..text.len(), start..text.len() - 1, start..start] {
+            let reference = search.find_all_in(&text, scope.clone());
+            let cancel = AtomicBool::new(false);
+            let input = search.input(&text, scope);
+            let batches = input.batches(&cancel).collect::<Vec<_>>();
+            if !reference.is_empty() {
+                assert_eq!(batches[0], reference[..1]);
+            }
+            assert!(batches.iter().all(|b| !b.is_empty() && b.len() <= 512));
+            let ranges = batches.into_iter().flatten().collect::<Vec<_>>();
+            assert_eq!(ranges, reference);
+            assert_eq!(search.failure(), None);
+            let mut again = input.batches(&cancel);
+            assert_eq!(again.next().is_some(), !reference.is_empty());
+            cancel.store(true, Ordering::Relaxed);
+            assert_eq!(again.next(), None);
+        }
+    }
+}
+
 fn matched(searcher: &Searcher, text: &Rope) -> Vec<String> {
     searcher
         .find_all(text)

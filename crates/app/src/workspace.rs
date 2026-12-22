@@ -55,6 +55,7 @@ pub struct Workspace {
     pub(crate) pending_find_window: Option<crate::find::window::PendingFindWindow>,
     pub incremental: Entity<IncrementalBar>,
     pub search_results: Entity<SearchResults>,
+    pub(crate) document_search: crate::find::DocumentSearch,
     /// View > Terminal (ADR 0067).
     pub terminal: Entity<crate::terminal::TerminalPanel>,
     /// The inactive tab the mouse is over, which the Document Map shows (MISC > Document
@@ -123,6 +124,7 @@ impl Workspace {
             pending_find_window: None,
             incremental,
             search_results,
+            document_search: Default::default(),
             terminal,
             peeked: None,
             title: String::new(),
