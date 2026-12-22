@@ -545,3 +545,155 @@ fn the_token_is_the_selection_or_the_word_at_the_caret() {
         "between punctuation and a space"
     );
 }
+
+#[test]
+fn document_blocks_preserve_the_workload_rows() {
+    let text = Rope::from_str(&"RNTI=0xABcd DRX 한국어🙂\tDRX\r\n".repeat(40000));
+    let searcher = Searcher::new(&Query {
+        pattern: r"RNTI=0x[0-9A-Fa-f]{4}.*\bDRX\b".into(),
+        match_case: true,
+        mode: SearchMode::Regex,
+        ..Query::default()
+    })
+    .unwrap();
+    let blocks = searcher
+        .document_blocks(&text, 0..text.len(), Default::default())
+        .expect("line-local workload must take the fast path");
+    let rows: Vec<_> = blocks.flat_map(Result::unwrap).collect();
+    assert_eq!(rows.len(), 40000);
+    assert_eq!(rows, line_hits(&text, &searcher.find_all(&text)));
+}
+
+#[test]
+fn tiny_blocks_match_full_context_across_all_line_endings() {
+    let text = Rope::from_str(&format!(
+        "한🙂 DRX DRX\r\n\rx\nDrx\rabc\r\nKk\t DRX\n{}DRX",
+        "장".repeat(6000)
+    ));
+    for (pattern, mode, case) in [
+        ("DRX", SearchMode::Normal, true),
+        ("drx", SearchMode::Normal, false),
+        ("k", SearchMode::Normal, false),
+        (r"\t", SearchMode::Extended, true),
+        (r"\bDRX\b", SearchMode::Regex, true),
+        (r"한|🙂|[a-z]+", SearchMode::Regex, false),
+        ("absent", SearchMode::Normal, true),
+    ] {
+        let s = Searcher::new(&Query {
+            pattern: pattern.into(),
+            mode,
+            match_case: case,
+            ..Query::default()
+        })
+        .unwrap();
+        let expected = line_hits(&text, &s.find_all(&text));
+        for size in [1, 2, 3, 5, 7, 11, 16, 22, 31, 83, 512, 16384] {
+            let blocks = s
+                .test_blocks(&text, Default::default(), size, 4, None)
+                .unwrap();
+            let rows: Vec<_> = blocks.flat_map(Result::unwrap).collect();
+            assert_eq!(rows, expected, "{pattern} {size}");
+        }
+    }
+}
+
+#[test]
+fn unsafe_patterns_and_restricted_ranges_stay_on_the_reference_path() {
+    let text = Rope::from_str(&"abc\r\n".repeat(220000));
+    for pat in [
+        r"\Aab", "a*", r"[^,]+", r"\s", "(?s)a.*", r"(a)\1", "(?<=a)b", "^abc", r"\r\n",
+    ] {
+        let s = Searcher::new(&Query {
+            pattern: pat.into(),
+            mode: SearchMode::Regex,
+            ..Query::default()
+        })
+        .unwrap();
+        assert!(
+            s.document_blocks(&text, 0..text.len(), Default::default())
+                .is_none(),
+            "{pat}"
+        );
+    }
+    for (pat, whole_word, range) in [
+        ("abc", true, 0..text.len()),
+        ("abc", false, 1..text.len()),
+        ("abc", false, 0..17),
+        ("ab\n", false, 0..text.len()),
+    ] {
+        assert!(
+            searcher(pat, true, whole_word)
+                .document_blocks(&text, range, Default::default())
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn later_empty_block_can_complete_before_the_first_and_cancel_stops_delivery() {
+    use std::sync::{Arc, Condvar, Mutex, atomic::Ordering};
+    let s = searcher("x", true, false);
+    let text = Rope::from_str("x\r\nempty\r\nx\nx\n");
+    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let latch = Arc::new((Mutex::new(false), Condvar::new()));
+    let hook = Arc::new(move |i: usize, done: bool| {
+        let (lock, cv) = &*latch;
+        if i == 0 && !done {
+            let (_guard, status) = cv
+                .wait_timeout_while(
+                    lock.lock().unwrap(),
+                    std::time::Duration::from_secs(10),
+                    |ready| !*ready,
+                )
+                .unwrap();
+            assert!(!status.timed_out());
+        } else if i == 1 && done {
+            *lock.lock().unwrap() = true;
+            cv.notify_one();
+        }
+    });
+    let mut blocks = s
+        .test_blocks(&text, cancel.clone(), 1, 2, Some(hook))
+        .unwrap();
+    if blocks.workers() < 2 {
+        return;
+    }
+    assert_eq!(blocks.next().unwrap().unwrap()[0].line, 0);
+    assert!(blocks.next().unwrap().unwrap().is_empty());
+    cancel.store(true, Ordering::Relaxed);
+    assert!(blocks.next().is_none());
+}
+
+proptest::proptest! {
+    #[test]
+    fn partitioned_rows_and_absolute_ranges_match_the_original(
+        parts in proptest::collection::vec("[xX가🙂 \t\r\n]{0,40}",1..30),
+        size in 1usize..160, workers in 1usize..9,
+    ) {
+        let mut text=Rope::new();
+        for part in parts {text.insert(text.len(),&part);}
+        let s=Searcher::new(&Query{pattern:r"x+|가|🙂".into(),mode:SearchMode::Regex,..Query::default()}).unwrap();
+        let ranges=s.find_all(&text);
+        let got:Vec<_>=s.test_blocks(&text,Default::default(),size,workers,None).unwrap().flat_map(Result::unwrap).collect();
+        assert_eq!(got,line_hits(&text,&ranges));
+        let actual:Vec<_>=got.iter().flat_map(|row|{
+            let base=birchpad_core::motion::line_range(&text,row.line).start+row.preview_start;
+            row.highlights.iter().map(move |r|base+r.start..base+r.end)
+        }).collect();
+        assert_eq!(actual,ranges);
+    }
+}
+
+#[test]
+fn oversized_lines_fall_back_before_work_starts() {
+    let s = searcher("needle", true, false);
+    let limit = 4 * 1024 * 1024;
+    for len in [limit, limit + 1] {
+        let text = Rope::from_str(&"x".repeat(len));
+        assert_eq!(
+            s.document_blocks(&text, 0..len, Default::default())
+                .is_some(),
+            len == limit
+        );
+    }
+}

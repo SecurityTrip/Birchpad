@@ -15,6 +15,8 @@ fancy-regex = "0.21"
 # Sort in Locale Order's letters without their accents; the version GPUI builds through `url`.
 icu_normalizer = { version = "2.3", default-features = false, features = ["compiled_data"] }
 memchr = "2"
+rayon = "1"
+regex-syntax = "0.8"
 md-5 = "0.11"
 ropey.workspace = true
 sha1 = "0.11"
@@ -23,7 +25,11 @@ similar.workspace = true
 thiserror.workspace = true
 smallvec.workspace = true
 
+[features]
+test-support = []
+
 [dev-dependencies]
+birchpad-core = { path = ".", features = ["test-support"] }
 proptest.workspace = true
 
 [lints]

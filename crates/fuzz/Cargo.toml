@@ -15,7 +15,7 @@ base64 = "0.23"
 birchpad-cli.workspace = true
 birchpad-commands.workspace = true
 birchpad-config.workspace = true
-birchpad-core.workspace = true
+birchpad-core = { workspace = true, features = ["test-support"] }
 birchpad-git.workspace = true
 birchpad-io.workspace = true
 birchpad-lsp.workspace = true

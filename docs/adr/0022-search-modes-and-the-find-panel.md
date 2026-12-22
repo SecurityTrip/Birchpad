@@ -64,6 +64,19 @@ tabs: Find, Replace, Find in Files and Mark. Phase 3 brings Birchpad to that.
   walks the same matches in order. A regular expression sees the entire snapshot even when
   the search is limited to a selection. The first hit can be opened immediately. Later hits
   on the same line extend the row already shown.
+- For full documents of at least 1 MiB, Find All can search complete lines in parallel.
+  A 32 KiB first block precedes blocks of about 1 MiB, extended through the line break.
+  A shared pool uses up to eight workers. Each search limits outstanding input to 8 MiB
+  and reads independent reply slots in order, including blocks without hits.
+  The original matcher handles selections, whole-word literals, very long lines,
+  the one-row-per-match setting (also excluded from caching), and
+  patterns that may be empty, span lines or depend on document context. The regex
+  syntax tree only determines eligibility. Matching uses the validated expression.
+  ASCII folding is used only when both the folded literal and the block are ASCII.
+- A window can reuse one completed search of at least 1 MiB, up to 8,192 rows and
+  an estimated 8 MiB. The buffer, revision, range and query must all agree.
+  This copy is independent of panel history. Editing, reloading or closing the last
+  view invalidates it. A cancelled or failed search never supplies a cache entry.
 - The results panel shows a running count and **Stop**. Stopping keeps the rows already
   displayed. A new search, editing or closing the source document, or removing the search
   invalidates outstanding batches. Hiding the panel or switching tabs leaves the search

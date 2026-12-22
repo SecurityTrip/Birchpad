@@ -72,6 +72,7 @@ pub enum Direction {
 /// A compiled query.
 #[derive(Debug, Clone)]
 pub struct Searcher {
+    query: Arc<Query>,
     whole_word: bool,
     mode: SearchMode,
     matcher: Matcher,
@@ -135,11 +136,16 @@ impl Searcher {
             }
         };
         Ok(Self {
+            query: Arc::new(query.clone()),
             whole_word: query.whole_word && query.mode != SearchMode::Regex,
             mode: query.mode,
             matcher,
             failure: Arc::default(),
         })
+    }
+
+    pub fn query(&self) -> &Query {
+        &self.query
     }
 
     pub fn is_regex(&self) -> bool {
@@ -928,29 +934,34 @@ pub struct LineHit {
 /// The lines of `text` with `matches` (sorted), each with its matches.
 pub fn line_hits(text: &Rope, matches: &[Range<usize>]) -> Vec<LineHit> {
     let mut hits: Vec<LineHit> = Vec::new();
+    let mut bounds = 0..0;
     for found in matches {
-        let line = line_of(text, found.start);
-        let bounds = line_range(text, line);
-        if hits.last().is_none_or(|last| last.line != line) {
-            let begin = if found.end.min(bounds.end) > bounds.start + MAX_LINE_SHOWN
-                || found.start >= bounds.start + MAX_LINE_SHOWN
-            {
-                let context = (MAX_LINE_SHOWN / 4).min(MAX_LINE_SHOWN.saturating_sub(found.len()));
-                text.ceil_char_boundary(found.start.saturating_sub(context).max(bounds.start))
-            } else {
-                bounds.start
-            };
-            let mut end = bounds.end.min(begin + MAX_LINE_SHOWN);
-            end = text.floor_char_boundary(end);
-            hits.push(LineHit {
-                line,
-                preview_start: begin - bounds.start,
-                clipped_end: None,
-                text: text.slice(begin..end).to_string().into(),
-                highlights: Vec::new(),
-                target: found.start - bounds.start..found.end - bounds.start,
-                matches: 0,
-            });
+        // Sorted starts strictly inside the previous line need no Rope lookup.
+        if found.start >= bounds.end {
+            let line = line_of(text, found.start);
+            bounds = line_range(text, line);
+            if hits.last().is_none_or(|last| last.line != line) {
+                let begin = if found.end.min(bounds.end) > bounds.start + MAX_LINE_SHOWN
+                    || found.start >= bounds.start + MAX_LINE_SHOWN
+                {
+                    let context =
+                        (MAX_LINE_SHOWN / 4).min(MAX_LINE_SHOWN.saturating_sub(found.len()));
+                    text.ceil_char_boundary(found.start.saturating_sub(context).max(bounds.start))
+                } else {
+                    bounds.start
+                };
+                let mut end = bounds.end.min(begin + MAX_LINE_SHOWN);
+                end = text.floor_char_boundary(end);
+                hits.push(LineHit {
+                    line,
+                    preview_start: begin - bounds.start,
+                    clipped_end: None,
+                    text: text.slice(begin..end).to_string().into(),
+                    highlights: Vec::new(),
+                    target: found.start - bounds.start..found.end - bounds.start,
+                    matches: 0,
+                });
+            }
         }
         let hit = hits.last_mut().expect("just pushed");
         hit.matches += 1;
@@ -967,3 +978,6 @@ pub fn line_hits(text: &Rope, matches: &[Range<usize>]) -> Vec<LineHit> {
     }
     hits
 }
+
+mod blocks;
+pub use blocks::DocumentBlocks;

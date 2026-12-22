@@ -510,7 +510,20 @@ fn a_streaming_error_is_reported_instead_of_zero_hits(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn late_results_cannot_restore_a_cancelled_group(cx: &mut TestAppContext) {
     let (workspace, cx) = open_workspace(cx);
-    cx.simulate_input("red blue\nred\nred");
+    let text = format!("red blue\n{}red\nred", "padding\n".repeat(132000));
+    workspace
+        .update_in(cx, |ws, window, cx| {
+            ws.dispatch(
+                &birchpad_commands::Invocation::with_args(
+                    "edit.insert-text",
+                    serde_json::json!({"text":text}),
+                ),
+                window,
+                cx,
+            )
+        })
+        .unwrap();
+    cx.run_until_parked();
     let panel = workspace.read_with(cx, |ws, _| ws.search_results.clone());
     let start = |cx: &mut VisualTestContext| {
         search_for(&workspace, "red", regex(), cx);
@@ -562,7 +575,7 @@ fn late_results_cannot_restore_a_cancelled_group(cx: &mut TestAppContext) {
             assert_eq!(done, partial, "{reason}");
         }
         assert!(!panel.read_with(cx, |p, _| p.running()));
-        assert!(!done.iter().any(|s| s.contains("Line 2: red")));
+        assert!(!done.iter().any(|s| s.contains("Line 132002: red")));
     }
 }
 
@@ -761,4 +774,89 @@ fn replace_all_in_all_waits_for_its_answer(cx: &mut TestAppContext) {
     act(&workspace, FindBarEvent::ReplaceAllInAll, cx);
     cx.run_until_parked();
     assert_eq!(active_text(&workspace, cx), "b b");
+}
+
+#[gpui_kit::test]
+fn repeated_sparse_search_reuses_only_completed_unchanged_rows(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    let text = format!("hit hit\n{}", "abc def\n".repeat(132000));
+    workspace
+        .update_in(cx, |ws, window, cx| {
+            ws.dispatch(
+                &birchpad_commands::Invocation::with_args(
+                    "edit.insert-text",
+                    serde_json::json!({"text":text}),
+                ),
+                window,
+                cx,
+            )
+        })
+        .unwrap();
+    cx.run_until_parked();
+    for (pat, cached) in [
+        ("hit", false),
+        ("hit", true),
+        ("^hit|hit", false),
+        ("^hit|hit", true),
+        ("absent", false),
+    ] {
+        search_for(&workspace, pat, regex(), cx);
+        act(
+            &workspace,
+            FindBarEvent::FindAll {
+                all_documents: false,
+            },
+            cx,
+        );
+        cx.run_until_parked();
+        assert_eq!(
+            workspace.read_with(cx, |ws, _| ws.used_document_cache()),
+            cached
+        );
+        if pat != "absent" {
+            workspace.update(cx, |ws, cx| {
+                ws.search_results.update(cx, |p, cx| {
+                    assert_eq!(p.line_hit(2).unwrap().target, 0..3);
+                    assert_eq!(p.line_hit(2).unwrap().matches, 2);
+                    p.remove(2, cx);
+                })
+            });
+        }
+    }
+    workspace
+        .update_in(cx, |ws, window, cx| {
+            ws.dispatch(
+                &birchpad_commands::Invocation::with_args(
+                    "edit.insert-text",
+                    serde_json::json!({"text":"absent"}),
+                ),
+                window,
+                cx,
+            )
+        })
+        .unwrap();
+    cx.run_until_parked();
+    search_for(&workspace, "absent", regex(), cx);
+    act(
+        &workspace,
+        FindBarEvent::FindAll {
+            all_documents: false,
+        },
+        cx,
+    );
+    cx.run_until_parked();
+    workspace.read_with(cx, |ws, cx| {
+        assert!(!ws.used_document_cache());
+        assert_eq!(ws.search_results.read(cx).line_hit(2).unwrap().target, 0..6);
+    });
+}
+
+#[test]
+fn document_cache_limits_are_inclusive() {
+    const M: usize = 1024 * 1024;
+    assert!(Workspace::document_cache_fits(M, 4096, 8192, 8 * M));
+    assert!(!Workspace::document_cache_fits(M - 1, 4096, 8192, 8 * M));
+    assert!(!Workspace::document_cache_fits(M, 4097, 8192, 8 * M));
+    assert!(!Workspace::document_cache_fits(M, 4096, 8193, 8 * M));
+    assert!(!Workspace::document_cache_fits(M, 4096, 8192, 8 * M + 1));
 }

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use birchpad_core::search::{SearchError, Searcher, line_hits};
+use birchpad_core::search::{LineHit, Query, SearchError, Searcher, line_hits};
 use birchpad_core::{RevisionId, Rope};
 use futures::{SinkExt, StreamExt, channel::mpsc};
 use gpui_kit::{AnyWindowHandle, App, AppContext as _, Context, Entity, WeakEntity, Window};
@@ -20,13 +20,56 @@ pub(crate) struct DocumentSearch {
     active: Option<Source>,
     pending: Option<Job>,
     busy: bool,
+    completed: Option<Completed>,
+    #[cfg(feature = "test-support")]
+    cache_hit: bool,
     #[cfg(feature = "test-support")]
     frame: Option<futures::channel::oneshot::Receiver<()>>,
     #[cfg(feature = "test-support")]
     pause: Option<futures::channel::oneshot::Receiver<()>>,
 }
 
+// One completed sparse result per window. Keep independent rows so that
+// removing or folding history cannot change what a repeat search delivers.
+struct Completed {
+    buffer: WeakEntity<Buffer>,
+    revision: RevisionId,
+    query: Query,
+    range: Range<usize>,
+    // Preserve the reference stream's batch boundaries: its first line can
+    // continue at the start of the next batch.
+    batches: Arc<Vec<Vec<LineHit>>>,
+    count: usize,
+    bytes: usize,
+}
+
+impl Completed {
+    fn eligible(scope: usize, pattern: usize) -> bool {
+        scope >= 1024 * 1024 && pattern <= 4096
+    }
+
+    fn fits(count: usize, bytes: usize) -> bool {
+        count <= 8192 && bytes <= 8 * 1024 * 1024
+    }
+
+    fn retain(&mut self, rows: &[LineHit]) -> bool {
+        self.bytes += rows
+            .iter()
+            .map(|r| {
+                size_of::<LineHit>() + r.text.len() + r.highlights.len() * size_of::<Range<usize>>()
+            })
+            .sum::<usize>();
+        self.count += rows.len();
+        if !Self::fits(self.count, self.bytes) {
+            return false;
+        }
+        Arc::make_mut(&mut self.batches).push(rows.to_vec());
+        true
+    }
+}
+
 struct Source {
+    collecting: Option<Completed>,
     buffer: WeakEntity<Buffer>,
     revision: RevisionId,
     token: Arc<AtomicBool>,
@@ -34,6 +77,8 @@ struct Source {
 }
 
 struct Job {
+    cached: Option<Arc<Vec<Vec<LineHit>>>>,
+    grouped: bool,
     window: AnyWindowHandle,
     text: Rope,
     range: Range<usize>,
@@ -44,6 +89,14 @@ struct Job {
 }
 
 impl Workspace {
+    #[cfg(feature = "test-support")]
+    pub fn document_cache_fits(scope: usize, pattern: usize, count: usize, bytes: usize) -> bool {
+        Completed::eligible(scope, pattern) && Completed::fits(count, bytes)
+    }
+    #[cfg(feature = "test-support")]
+    pub fn used_document_cache(&self) -> bool {
+        self.document_search.cache_hit
+    }
     pub(crate) fn stop_document_search(&mut self, cx: &mut Context<Self>) {
         if self.document_search.active.is_some() {
             self.document_search.pending = None;
@@ -92,13 +145,49 @@ impl Workspace {
             .update(cx, |panel, cx| panel.begin(pattern, file, cx));
         let pending_status = format!("{}: …", t!("find.find-all"));
         self.report(Some(pending_status.clone()), false, cx);
+        // Per-match display can expand a single grouped row into thousands
+        // of UI rows. Keep the original 512-match budget in that mode.
+        let grouped = cx
+            .try_global::<birchpad_ui::AppState>()
+            .is_none_or(|s| s.settings.searching.one_entry_per_line);
+        let cached = self
+            .document_search
+            .completed
+            .as_ref()
+            .filter(|entry| {
+                grouped
+                    && entry.buffer == buffer
+                    && entry.revision == revision
+                    && entry.range == range
+                    && &entry.query == searcher.query()
+            })
+            .map(|entry| entry.batches.clone());
+        #[cfg(feature = "test-support")]
+        {
+            self.document_search.cache_hit = cached.is_some();
+        }
+        let collecting = (grouped
+            && cached.is_none()
+            && Completed::eligible(range.len(), searcher.query().pattern.len()))
+        .then(|| Completed {
+            buffer: buffer.clone(),
+            revision,
+            query: searcher.query().clone(),
+            range: range.clone(),
+            batches: Default::default(),
+            count: 0,
+            bytes: 0,
+        });
         self.document_search.active = Some(Source {
+            collecting,
             buffer,
             revision,
             token: token.clone(),
             pending_status,
         });
         self.document_search.pending = Some(Job {
+            grouped,
+            cached,
             window: window.window_handle(),
             text,
             range,
@@ -112,6 +201,14 @@ impl Workspace {
     }
 
     pub(crate) fn invalidate_search(&mut self, buffer: &Entity<Buffer>, cx: &mut Context<Self>) {
+        if self
+            .document_search
+            .completed
+            .as_ref()
+            .is_some_and(|entry| entry.buffer == buffer.downgrade())
+        {
+            self.document_search.completed = None;
+        }
         if self
             .document_search
             .active
@@ -166,6 +263,47 @@ impl Workspace {
         let worker = cx.background_spawn(async move {
             #[cfg(feature = "test-support")]
             let mut pause = job.pause;
+            #[cfg(not(feature = "test-support"))]
+            let single_hits = false;
+            if let Some(batches) = job.cached {
+                for batch in batches.iter() {
+                    if job.cancel.load(Ordering::Relaxed)
+                        || sender.send(batch.to_vec()).await.is_err()
+                    {
+                        break;
+                    }
+                }
+                return None;
+            }
+            if job.grouped
+                && !single_hits
+                && let Some(blocks) =
+                    job.searcher
+                        .document_blocks(&job.text, job.range.clone(), job.cancel.clone())
+            {
+                for block in blocks {
+                    let rows = match block {
+                        Ok(rows) => rows,
+                        Err(error) => return Some(error),
+                    };
+                    let mut rows = rows.into_iter();
+                    while rows.len() != 0 {
+                        if job.cancel.load(Ordering::Relaxed)
+                            || sender
+                                .send(rows.by_ref().take(512).collect())
+                                .await
+                                .is_err()
+                        {
+                            return None;
+                        }
+                        #[cfg(feature = "test-support")]
+                        if let Some(resume) = pause.take() {
+                            let _ = resume.await;
+                        }
+                    }
+                }
+                return None;
+            }
             let input = job.searcher.input(&job.text, job.range);
             let batches = input.batches(&job.cancel);
             #[cfg(feature = "test-support")]
@@ -212,6 +350,12 @@ impl Workspace {
                     .update(cx, |this, cx| {
                         if !this.accepts(&token, cx) {
                             return false;
+                        }
+                        if let Some(source) = &mut this.document_search.active
+                            && let Some(entry) = &mut source.collecting
+                            && !entry.retain(&lines)
+                        {
+                            source.collecting = None;
                         }
                         this.search_results
                             .update(cx, |panel, cx| panel.append(&token, lines, cx));
@@ -269,6 +413,15 @@ impl Workspace {
         else {
             return;
         };
+        if error.is_none()
+            && let Some(entry) = self
+                .document_search
+                .active
+                .as_mut()
+                .and_then(|s| s.collecting.take())
+        {
+            self.document_search.completed = Some(entry);
+        }
         let failed = error.is_some() || hits == 0;
         let message = error.unwrap_or_else(|| plural(hits, "hit", "hits"));
         self.report_document(message, failed, cx);
