@@ -12,8 +12,10 @@
 //! list, and searches the lines of a search again (Find in These Search Results...), which
 //! lists what it finds as a search of its own.
 
+use std::cell::Cell;
 use std::ops::Range;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -21,6 +23,7 @@ use birchpad_core::search::LineHit;
 use birchpad_i18n::t;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
 use gpui_kit::component::{IconName, Sizable};
 use gpui_kit::{
     App, ClickEvent, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, FontWeight,
@@ -28,6 +31,8 @@ use gpui_kit::{
     SharedString, StyledText, UniformListScrollHandle, WeakEntity, Window, div, list, prelude::*,
     px, uniform_list,
 };
+use gpui_kit::{Bounds, Pixels, Point, Size};
+use unicode_width::UnicodeWidthStr;
 
 use birchpad_buffer::Buffer;
 use birchpad_config::SearchResultsState;
@@ -154,7 +159,13 @@ fn split_highlights(rows: &mut Vec<LineHit>, line: LineHit) {
         rows.push(LineHit {
             line: line.line,
             text: line.text.clone(),
-            target: range.clone(),
+            preview_start: line.preview_start,
+            clipped_end: line.clipped_end,
+            target: range.start + line.preview_start..if range.end == line.text.len() {
+                line.clipped_end.unwrap_or(range.end + line.preview_start)
+            } else {
+                range.end + line.preview_start
+            },
             highlights: vec![range],
             matches: 1,
         });
@@ -172,7 +183,26 @@ fn append_lines(rows: &mut Vec<LineHit>, batch: Vec<LineHit>, one_per_line: bool
             split_highlights(rows, more);
         } else {
             last.matches += more.matches;
-            last.highlights.extend(more.highlights);
+            let shift = more.preview_start.saturating_sub(last.preview_start);
+            if let Some(range) = more
+                .highlights
+                .iter()
+                .find(|r| r.start + shift < last.text.len() && r.end + shift >= last.text.len())
+            {
+                let end = range.end + more.preview_start;
+                let end = if range.end == more.text.len() {
+                    more.clipped_end.unwrap_or(end)
+                } else {
+                    end
+                };
+                last.clipped_end = (end > last.preview_start + last.text.len()).then_some(end);
+            }
+            last.highlights
+                .extend(more.highlights.into_iter().filter_map(|range| {
+                    let start = range.start + shift;
+                    let end = (range.end + shift).min(last.text.len());
+                    (start < end).then_some(start..end)
+                }));
             if !one_per_line && last.highlights.len() > 1 {
                 let line = rows.pop().expect("continuation");
                 split_highlights(rows, line);
@@ -229,6 +259,48 @@ struct Stream {
     removed_tail: Option<usize>,
 }
 
+// The last rows can grow as they are measured. At the track end, anchor
+// to the actual end instead of the pixel estimate from the start of the drag.
+#[derive(Clone)]
+struct WrappedRows(ListState, Rc<Cell<usize>>);
+
+impl WrappedRows {
+    fn resolve_pending(&self) {
+        if self.1.take() != 0 {
+            self.0.clone().with_uniform_item_height(px(ROW_HEIGHT));
+        }
+    }
+}
+
+impl ScrollbarHandle for WrappedRows {
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        self.0.viewport_bounds()
+    }
+    fn content_size(&self) -> Size<Pixels> {
+        let mut size = self.0.content_size();
+        size.height += px(self.1.get() as f32 * ROW_HEIGHT);
+        size
+    }
+    fn offset(&self) -> Point<Pixels> {
+        self.0.offset()
+    }
+    fn start_drag(&self) {
+        self.resolve_pending();
+        self.0.start_drag();
+    }
+    fn end_drag(&self) {
+        self.0.end_drag();
+    }
+    fn set_offset(&self, offset: Point<Pixels>) {
+        self.resolve_pending();
+        if offset.y < px(0.) && -offset.y >= self.0.max_offset_for_scrollbar().y - px(1.) {
+            self.0.scroll_to_end();
+        } else {
+            self.0.set_offset(offset);
+        }
+    }
+}
+
 pub struct SearchResults {
     pub visible: bool,
     /// Long lines wrap (as rows of their own height) instead of being cut.
@@ -242,10 +314,13 @@ pub struct SearchResults {
     stream: Option<Stream>,
     /// The rows shown: searches, documents and lines, without those inside folded rows.
     rows: Vec<Row>,
+    widest: (usize, usize),
     pub selected: Option<usize>,
     scroll: UniformListScrollHandle,
     /// The rows' heights when long lines wrap.
     list_state: ListState,
+    pending_heights: Rc<Cell<usize>>,
+    reveal_wrapped: Option<usize>,
     pub focus_handle: FocusHandle,
 }
 
@@ -272,9 +347,12 @@ impl SearchResults {
             purged_before: 0,
             stream: None,
             rows: Vec::new(),
+            widest: (0, 0),
             selected: None,
             scroll: UniformListScrollHandle::new(),
             list_state: ListState::new(0, ListAlignment::Top, px(200.)),
+            pending_heights: Rc::default(),
+            reveal_wrapped: None,
             focus_handle: cx.focus_handle(),
         }
     }
@@ -321,6 +399,11 @@ impl SearchResults {
         self.runs.insert(0, run);
         self.rebuild_rows();
         self.selected = None;
+        self.scroll
+            .0
+            .borrow()
+            .base_handle
+            .set_offset(Default::default());
         self.scroll_to(0);
         cx.notify();
         true
@@ -374,6 +457,12 @@ impl SearchResults {
             return None;
         }
         self.stream = None;
+        self.pending_heights.set(0);
+        if self.wrap {
+            self.list_state
+                .clone()
+                .with_uniform_item_height(px(ROW_HEIGHT));
+        }
         let run = &mut self.runs[0];
         run.status = error;
         cx.notify();
@@ -419,6 +508,10 @@ impl SearchResults {
                         .into_iter()
                         .chain((old..file.lines.len()).map(|i| Row::Line(0, 0, i))),
                 );
+                if self.widest.1 >= at {
+                    self.widest.1 += count;
+                }
+                self.track_width(at..at + count);
                 self.inserted(at, count);
             }
         }
@@ -428,6 +521,21 @@ impl SearchResults {
     fn inserted(&mut self, at: usize, count: usize) {
         if self.wrap {
             self.list_state.splice(at..at, count);
+            self.pending_heights.set(self.pending_heights.get() + count);
+            // Spliced rows have no height hint. Refresh at geometric intervals
+            // during delivery, then once more when the stream completes.
+            let total = self.rows.len();
+            if at == 1 || total.ilog2() != (total - count).max(1).ilog2() {
+                self.pending_heights.set(0);
+                self.list_state
+                    .clone()
+                    .with_uniform_item_height(px(ROW_HEIGHT));
+            }
+        }
+        if let Some(index) = &mut self.reveal_wrapped
+            && *index >= at
+        {
+            *index += count;
         }
         if let Some(selected) = &mut self.selected
             && *selected >= at
@@ -458,6 +566,7 @@ impl SearchResults {
 
     /// Brings row `index` into view, as the list is drawn now.
     fn scroll_to(&mut self, index: usize) {
+        self.reveal_wrapped = self.wrap.then_some(index);
         if self.wrap {
             if self.list_state.bounds_for_item(index).is_some() {
                 self.list_state.scroll_to_reveal_item(index);
@@ -475,6 +584,13 @@ impl SearchResults {
 
     /// Wrap Long Lines and Purge for Every Search, remembered for the next start.
     pub fn set_switches(&mut self, wrap: bool, purge: bool, cx: &mut Context<Self>) {
+        if self.wrap != wrap {
+            self.scroll
+                .0
+                .borrow()
+                .base_handle
+                .set_offset(Default::default());
+        }
         self.wrap = wrap;
         self.purge = purge;
         AppState::update_state(cx, |state, _| {
@@ -560,6 +676,29 @@ impl SearchResults {
         cx.notify();
     }
 
+    // GPUI measures one representative at max-content width, even when offscreen.
+    fn track_width(&mut self, range: Range<usize>) {
+        for i in range {
+            let width = match self.rows[i] {
+                Row::Run(r) => self.runs[r].title().width(),
+                Row::File(r, f) => self.runs[r].files[f].name.width() + 12,
+                Row::Line(r, f, l) => {
+                    let hit = &self.runs[r].files[f].lines[l];
+                    let text = hit.text.as_ref();
+                    let cells = if text.is_ascii() {
+                        text.len()
+                    } else {
+                        text.width()
+                    };
+                    cells + 3 * text.matches('\t').count() + (hit.line + 1).ilog10() as usize + 13
+                }
+            };
+            if width > self.widest.0 {
+                self.widest = (width, i);
+            }
+        }
+    }
+
     /// Folds or unfolds every search and document.
     fn fold_all(&mut self, collapsed: bool, cx: &mut Context<Self>) {
         for run in &mut self.runs {
@@ -607,7 +746,9 @@ impl SearchResults {
                 lines.push(LineHit {
                     line: hit.line,
                     text: hit.text.clone(),
-                    target: first.clone(),
+                    preview_start: hit.preview_start,
+                    clipped_end: None,
+                    target: first.start + hit.preview_start..first.end + hit.preview_start,
                     matches: found.len(),
                     highlights: found,
                 });
@@ -755,9 +896,12 @@ impl SearchResults {
     }
 
     fn rebuild_rows(&mut self) {
+        self.pending_heights.set(0);
+        self.reveal_wrapped = None;
         self.rows.clear();
         self.push_rows();
-        self.list_state.reset(self.rows.len());
+        self.list_state
+            .reset_with_uniform_height(self.rows.len(), px(ROW_HEIGHT));
     }
 
     /// The rows of the searches and documents that are not folded.
@@ -776,6 +920,8 @@ impl SearchResults {
                     .extend((0..file.lines.len()).map(|l| Row::Line(r, f, l)));
             }
         }
+        self.widest = (0, 0);
+        self.track_width(0..self.rows.len());
     }
 
     /// Folds or unfolds a search or a document.
@@ -835,7 +981,12 @@ impl SearchResults {
         true
     }
 
-    /// The rows as text, indented by level: for tests.
+    /// Horizontal overflow in logical pixels after layout.
+    #[cfg(feature = "test-support")]
+    pub fn horizontal_range(&self) -> f32 {
+        self.scroll.0.borrow().base_handle.max_offset().x.into()
+    }
+
     #[cfg(feature = "test-support")]
     pub fn rows_text(&self) -> Vec<String> {
         self.rows
@@ -911,14 +1062,19 @@ impl SearchResults {
         let base = div()
             .id(("search-result", index))
             .debug_selector(move || format!("search-result-{index}"))
+            .text_size(px(13.))
             .w_full()
             .when(!wrap, |row| {
-                row.h(px(ROW_HEIGHT)).whitespace_nowrap().overflow_hidden()
+                row.h(px(ROW_HEIGHT))
+                    .font_family(birchpad_widgets::MONOSPACE)
+                    .whitespace_nowrap()
+                    .overflow_hidden()
             })
-            .when(wrap, |row| row.min_h(px(ROW_HEIGHT)))
             .flex()
-            .flex_row()
-            .items_center()
+            .when(wrap, |row| {
+                row.min_h(px(ROW_HEIGHT)).flex_col().whitespace_normal()
+            })
+            .when(!wrap, |row| row.flex_row().items_center())
             .when(selected, |row| {
                 row.bg(birchpad_widgets::theme::paint(
                     birchpad_widgets::theme::ui().selected,
@@ -981,7 +1137,16 @@ impl SearchResults {
             Row::Line(r, f, l) => {
                 let hit = &self.runs[r].files[f].lines[l];
                 let prefix = t!("search-results.line", line = hit.line + 1);
-                let text = format!("{prefix}{}", hit.text);
+                let text = format!("{prefix}{}", hit.text.replace('\t', "    "));
+                // Highlights are ordered. Walk each tab only once, even on dense rows.
+                let mut tabs = hit.text.match_indices('\t').peekable();
+                let mut extra = prefix.len();
+                let mut display = |byte: usize| {
+                    while tabs.next_if(|(at, _)| *at < byte).is_some() {
+                        extra += 3;
+                    }
+                    byte + extra
+                };
                 let highlight = HighlightStyle {
                     background_color: Some(
                         birchpad_widgets::theme::paint(
@@ -995,16 +1160,48 @@ impl SearchResults {
                 let highlights: Vec<(Range<usize>, HighlightStyle)> = hit
                     .highlights
                     .iter()
-                    .map(|range| {
-                        (
-                            range.start + prefix.len()..range.end + prefix.len(),
-                            highlight,
-                        )
-                    })
+                    .map(|range| (display(range.start)..display(range.end), highlight))
                     .collect();
+                let start = highlights.first().map(|(range, _)| range.start);
+                let styled = StyledText::new(text).with_highlights(highlights);
+                let layout = styled.layout().clone();
+                let panel = cx.entity().downgrade();
                 base.pl(px(36.))
                     .font_family(birchpad_widgets::MONOSPACE)
-                    .child(StyledText::new(text).with_highlights(highlights))
+                    .child(styled)
+                    .when(self.reveal_wrapped == Some(index), |row| {
+                        row.child(
+                            gpui_kit::canvas(
+                                |_, _, _| {},
+                                move |_, _, window, _| {
+                                    let y = start
+                                        .and_then(|byte| layout.position_for_index(byte))
+                                        .map(|p| p.y);
+                                    let panel = panel.clone();
+                                    window.on_next_frame(move |_, cx| {
+                                        let _ = panel.update(cx, |p, cx| {
+                                            if p.reveal_wrapped != Some(index) {
+                                                return;
+                                            }
+                                            p.reveal_wrapped = None;
+                                            let bounds = p.list_state.viewport_bounds();
+                                            if let Some(y) = y
+                                                && (y < bounds.top()
+                                                    || y + px(ROW_HEIGHT) > bounds.bottom())
+                                            {
+                                                p.list_state.scroll_by(
+                                                    y - bounds.top() - bounds.size.height * 0.25,
+                                                );
+                                                cx.notify();
+                                            }
+                                        });
+                                    });
+                                },
+                            )
+                            .absolute()
+                            .inset_0(),
+                        )
+                    })
                     .context_menu(menu)
                     .into_any_element()
             }
@@ -1012,8 +1209,49 @@ impl SearchResults {
     }
 }
 
+impl SearchResults {
+    // Only reveal on a navigation request. Appending or repainting must not undo a drag.
+    fn reveal_match(&self, window: &mut Window) {
+        let scroll = self.scroll.0.borrow();
+        let Some(request) = &scroll.deferred_scroll_to_item else {
+            return;
+        };
+        let handle = &scroll.base_handle;
+        let mut offset = handle.offset();
+        let Some(Row::Line(r, f, l)) = self.rows.get(request.item_index).copied() else {
+            offset.x = px(0.);
+            handle.set_offset(offset);
+            return;
+        };
+        let hit = &self.runs[r].files[f].lines[l];
+        let Some(range) = hit.highlights.first() else {
+            return;
+        };
+        let prefix = t!("search-results.line", line = hit.line + 1);
+        let text = format!("{prefix}{}", hit.text[..range.end].replace('\t', "    "));
+        let start = prefix.len() + range.start + 3 * hit.text[..range.start].matches('\t').count();
+        let run = gpui_kit::TextRun {
+            font: gpui_kit::font(birchpad_widgets::MONOSPACE),
+            len: text.len(),
+            ..Default::default()
+        };
+        let line = window
+            .text_system()
+            .shape_line(text.into(), px(13.), &[run], None);
+        let left = px(36.) + line.x_for_index(start);
+        let width = handle.bounds().size.width;
+        if left + offset.x < px(0.) || px(36.) + line.width + offset.x > width {
+            offset.x = (width * 0.25 - left).min(px(0.));
+            handle.set_offset(offset);
+        }
+    }
+}
+
 impl Render for SearchResults {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.wrap {
+            self.reveal_match(window);
+        }
         let header = bar(BarColors::surface(), Line::Under)
             .gap_2()
             .px_2()
@@ -1063,10 +1301,14 @@ impl Render for SearchResults {
                 }),
             )
             .track_scroll(&self.scroll)
+            .with_horizontal_sizing_behavior(gpui_kit::ListHorizontalSizingBehavior::Unconstrained)
+            .with_width_from_item(Some(self.widest.1))
             .flex_1()
             .text_size(px(13.))
             .into_any_element()
         };
+        let gutter = px(14.);
+        let bottom = if self.wrap { px(0.) } else { gutter };
         div()
             .id("search-results")
             .key_context("SearchResults")
@@ -1079,6 +1321,67 @@ impl Render for SearchResults {
                 birchpad_widgets::theme::ui().background,
             ))
             .child(header)
-            .child(list)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .pr(gutter)
+                    .pb(bottom)
+                    .child(list)
+                    .when(self.wrap, |d| {
+                        // GPUI discards even initial size hints on the first layout and
+                        // on width changes. Restore them after list prepaint.
+                        let state = self.list_state.clone();
+                        let pending = self.pending_heights.clone();
+                        let width = state.viewport_bounds().size.width;
+                        d.child(
+                            gpui_kit::canvas(
+                                move |_, _, _| {
+                                    if state.viewport_bounds().size.width != width {
+                                        pending.set(0);
+                                        state.clone().with_uniform_item_height(px(ROW_HEIGHT));
+                                    }
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .inset_0(),
+                        )
+                    })
+                    // Each track must match its viewport exactly for dragging to the end.
+                    .when(!self.wrap, |d| {
+                        d.child(
+                            div().absolute().inset_0().right(gutter).top(gutter).child(
+                                Scrollbar::horizontal(&self.scroll)
+                                    .id("result-horizontal")
+                                    .mode(ScrollbarMode::Always)
+                                    .viewport_from_layout(),
+                            ),
+                        )
+                    })
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .bottom(bottom)
+                            .left(gutter)
+                            .child(
+                                (if self.wrap {
+                                    Scrollbar::vertical(&WrappedRows(
+                                        self.list_state.clone(),
+                                        self.pending_heights.clone(),
+                                    ))
+                                } else {
+                                    Scrollbar::vertical(&self.scroll)
+                                })
+                                .id("result-scrollbars")
+                                .mode(ScrollbarMode::Always)
+                                .viewport_from_layout(),
+                            ),
+                    ),
+            )
     }
 }

@@ -90,6 +90,7 @@ struct Report {
     errors: Vec<String>,
     /// The rows of the search results panel, and the find panel's message.
     results: Vec<String>,
+    result_width: f32,
     status: Option<String>,
 }
 
@@ -310,6 +311,7 @@ fn report(workspace: &Entity<Workspace>, errors: Vec<String>, window: &Window, c
         tabs,
         active: active.and_then(|active| views.iter().position(|view| *view == active)),
         errors,
+        result_width: workspace.search_results.read(cx).horizontal_range(),
         results: workspace.search_results.read(cx).rows_text(),
         status: workspace.find_bar.read(cx).status_text(),
     }

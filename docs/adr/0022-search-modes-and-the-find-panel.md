@@ -72,8 +72,13 @@ tabs: Find, Replace, Find in Files and Mark. Phase 3 brings Birchpad to that.
 - Batches enter the list ahead of older searches without changing the selected or top
   visible row. Purge for Every Search applies once, when the search starts.
 - Searches stack, the newest on top, until Clear; a search or a document folds when clicked.
-  The list is virtual (`uniform_list`), so tens of thousands of lines cost nothing to show; a
-  line shows at most its first kilobyte.
+  Drag the vertical scrollbar to move through results. With Wrap Long Lines off, the
+  horizontal scrollbar reaches the rest of a wide preview. Turning wrapping on returns
+  to the left edge. The toolbar stays fixed above both virtual lists.
+  A preview shows up to 16 KiB on UTF-8 boundaries. When the first match starts beyond
+  that limit, the excerpt begins about 4 KiB before it. Copy and Find in These Search
+  Results use the preview. Matches outside it count but have no visible highlight.
+  Navigation keeps the source byte offset even when the preview starts mid-line.
 - **Going to a result:** double-click or Enter, and F4 / Shift+F4 from anywhere, which walk the
   lines and wrap around. The result's tab comes forward and its first match on the line is
   selected. Results keep the line number and the offsets in the line, as Notepad++ does, so an

@@ -537,6 +537,28 @@ fn results(report: &Value) -> Vec<String> {
 }
 
 #[test]
+fn wide_result_is_scrollable_and_opens_at_its_source_offset() {
+    let install = Install::new();
+    fs::write(install.path("log.txt"), format!("{}hit", "x".repeat(2000))).unwrap();
+    let run = install.run(
+        &["log.txt"],
+        r#"
+        [[step]]
+        find_all = "hit"
+        [[step]]
+        keys = "f4"
+        [[step]]
+        report = "opened.json"
+        [[step]]
+        command = "file.exit"
+    "#,
+    );
+    let opened = run.get("opened.json");
+    assert_eq!(opened["tabs"][0]["caret"], 2003);
+    assert!(opened["result_width"].as_f64().unwrap() > 0.);
+}
+
+#[test]
 fn current_document_search_returns_to_the_window_before_completion() {
     let install = Install::new();
     fs::write(install.path("log.txt"), "xx hit\r\nhit hit").unwrap();

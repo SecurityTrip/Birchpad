@@ -16,6 +16,7 @@ birchpad-i18n.workspace = true
 birchpad-ui.workspace = true
 birchpad-widgets.workspace = true
 gpui-kit = "1.0"
+unicode-width = "0.2"
 
 [features]
 # What the tests and the end-to-end script of the application read of the panel.

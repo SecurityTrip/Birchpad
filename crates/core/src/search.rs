@@ -905,14 +905,18 @@ fn expand_with(captures: &fancy_regex::Captures<'_, str>, template: &str) -> Str
 }
 
 /// The most of a line a result shows; longer lines are cut there.
-pub const MAX_LINE_SHOWN: usize = 1024;
+pub const MAX_LINE_SHOWN: usize = 16 * 1024;
 /// A line with matches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LineHit {
     /// 0-based.
     pub line: usize,
-    /// The line, without its line break, cut at [`MAX_LINE_SHOWN`] bytes.
-    pub text: String,
+    /// Byte offset of the preview in the source line.
+    pub preview_start: usize,
+    /// Source end of a visible highlight clipped by the preview.
+    pub clipped_end: Option<usize>,
+    /// The line excerpt, without its line break, cut at [`MAX_LINE_SHOWN`] bytes.
+    pub text: Arc<str>,
     /// The matches within `text`.
     pub highlights: Vec<Range<usize>>,
     /// The first match, in bytes from the start of the line (it may run past its end).
@@ -928,11 +932,21 @@ pub fn line_hits(text: &Rope, matches: &[Range<usize>]) -> Vec<LineHit> {
         let line = line_of(text, found.start);
         let bounds = line_range(text, line);
         if hits.last().is_none_or(|last| last.line != line) {
-            let mut end = bounds.end.min(bounds.start + MAX_LINE_SHOWN);
+            let begin = if found.end.min(bounds.end) > bounds.start + MAX_LINE_SHOWN
+                || found.start >= bounds.start + MAX_LINE_SHOWN
+            {
+                let context = (MAX_LINE_SHOWN / 4).min(MAX_LINE_SHOWN.saturating_sub(found.len()));
+                text.ceil_char_boundary(found.start.saturating_sub(context).max(bounds.start))
+            } else {
+                bounds.start
+            };
+            let mut end = bounds.end.min(begin + MAX_LINE_SHOWN);
             end = text.floor_char_boundary(end);
             hits.push(LineHit {
                 line,
-                text: text.slice(bounds.start..end).to_string(),
+                preview_start: begin - bounds.start,
+                clipped_end: None,
+                text: text.slice(begin..end).to_string().into(),
                 highlights: Vec::new(),
                 target: found.start - bounds.start..found.end - bounds.start,
                 matches: 0,
@@ -941,9 +955,13 @@ pub fn line_hits(text: &Rope, matches: &[Range<usize>]) -> Vec<LineHit> {
         let hit = hits.last_mut().expect("just pushed");
         hit.matches += 1;
         let shown = hit.text.len();
-        let start = found.start - bounds.start;
-        let end = (found.end.min(bounds.end) - bounds.start).min(shown);
+        let origin = bounds.start + hit.preview_start;
+        let start = found.start - origin;
+        let end = (found.end.min(bounds.end) - origin).min(shown);
         if start < end {
+            if found.end > origin + end {
+                hit.clipped_end = Some(found.end - bounds.start);
+            }
             hit.highlights.push(start..end);
         }
     }

@@ -360,8 +360,10 @@ pub fn line_hits(
                     Vec::new()
                 };
                 lines.push(LineHit {
+                    preview_start: 0,
+                    clipped_end: None,
                     line,
-                    text: shown,
+                    text: shown.into(),
                     highlights,
                     target: start..end,
                     matches: 1,
@@ -764,8 +766,10 @@ fn list_diagnostics(this: &mut Workspace, cx: &mut Context<Workspace>) -> Result
             let shown = describe(entry.level, first_line);
             let label = shown.len() - first_line.len();
             birchpad_core::search::LineHit {
+                preview_start: 0,
+                clipped_end: None,
                 line,
-                text: shown,
+                text: shown.into(),
                 highlights: std::iter::once(0..label.saturating_sub(2)).collect(),
                 target: start..end,
                 matches: 1,
