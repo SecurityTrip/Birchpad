@@ -449,9 +449,14 @@ impl SearchResults {
         self.stream.is_some()
     }
 
+    fn wrapped_rows(&self) -> WrappedRows {
+        WrappedRows(self.list_state.clone(), self.pending_heights.clone())
+    }
+
     pub fn stop(&mut self, cx: &mut Context<Self>) {
         if let Some(stream) = self.stream.take() {
             stream.cancel.store(true, Ordering::Relaxed);
+            self.wrapped_rows().resolve_pending();
             self.runs[0].status = Some(t!("find-in-files.stopped"));
             cx.emit(SearchResultsEvent::Stopped(stream.cancel));
             cx.notify();
@@ -470,12 +475,7 @@ impl SearchResults {
             return None;
         }
         self.stream = None;
-        self.pending_heights.set(0);
-        if self.wrap {
-            self.list_state
-                .clone()
-                .with_uniform_item_height(px(ROW_HEIGHT));
-        }
+        self.wrapped_rows().resolve_pending();
         let run = &mut self.runs[0];
         run.status = error;
         cx.notify();
@@ -539,10 +539,7 @@ impl SearchResults {
             // during delivery, then once more when the stream completes.
             let total = self.rows.len();
             if at == 1 || total.ilog2() != (total - count).max(1).ilog2() {
-                self.pending_heights.set(0);
-                self.list_state
-                    .clone()
-                    .with_uniform_item_height(px(ROW_HEIGHT));
+                self.wrapped_rows().resolve_pending();
             }
         }
         if let Some(index) = &mut self.reveal_wrapped
@@ -557,7 +554,8 @@ impl SearchResults {
         }
         if self.selection.last().is_some_and(|&last| last >= at) {
             let shifted = self.selection.split_off(&at);
-            self.selection.extend(shifted.into_iter().map(|i| i + count));
+            self.selection
+                .extend(shifted.into_iter().map(|i| i + count));
         }
         let mut scroll = self.scroll.0.borrow_mut();
         let mut offset = scroll.base_handle.offset();
@@ -1477,6 +1475,7 @@ impl Render for SearchResults {
                         // on width changes. Restore them after list prepaint.
                         let state = self.list_state.clone();
                         let pending = self.pending_heights.clone();
+                        let rows = self.wrapped_rows();
                         let width = state.viewport_bounds().size.width;
                         d.child(
                             gpui_kit::canvas(
@@ -1486,7 +1485,20 @@ impl Render for SearchResults {
                                         state.clone().with_uniform_item_height(px(ROW_HEIGHT));
                                     }
                                 },
-                                |_, _, _, _| {},
+                                move |bounds, _, window, _| {
+                                    // GPUI's wheel handler reads the list's own heights.
+                                    // Apply hints before it scrolls, without revisiting
+                                    // every row on each background delivery.
+                                    window.on_mouse_event(
+                                        move |event: &gpui_kit::ScrollEvent, phase, _, _| {
+                                            if phase == gpui_kit::DispatchPhase::Capture
+                                                && bounds.contains(&event.position)
+                                            {
+                                                rows.resolve_pending();
+                                            }
+                                        },
+                                    );
+                                },
                             )
                             .absolute()
                             .inset_0(),
@@ -1511,10 +1523,7 @@ impl Render for SearchResults {
                             .left(gutter)
                             .child(
                                 (if self.wrap {
-                                    Scrollbar::vertical(&WrappedRows(
-                                        self.list_state.clone(),
-                                        self.pending_heights.clone(),
-                                    ))
+                                    Scrollbar::vertical(&self.wrapped_rows())
                                 } else {
                                     Scrollbar::vertical(&self.scroll)
                                 })

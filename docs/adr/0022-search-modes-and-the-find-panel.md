@@ -86,7 +86,8 @@ tabs: Find, Replace, Find in Files and Mark. Phase 3 brings Birchpad to that.
   running. A matcher call already in progress may return after cancellation. Only the latest
   pending request waits for the worker, and cancelled work cannot update a newer search.
 - Batches enter the list ahead of older searches without changing the selected or top
-  visible row. Purge for Every Search applies once, when the search starts.
+  visible row. Wrapped scrolling uses height estimates for incoming rows, including
+  when the search is stopped. Purge for Every Search applies once, when the search starts.
 - Searches stack, the newest on top. Clear also discards results and progress from
   requests submitted before the click, including pending References and Find in Files
   listings. Clicking a search or a document folds it.

@@ -164,6 +164,48 @@ fn wheel_and_double_click_work_during_a_foldable_stream(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
+fn wrapped_wheel_keeps_the_same_position_during_delivery_and_after_stop(cx: &mut TestAppContext) {
+    use gpui_kit::{ScrollDelta, ScrollEvent, point, px};
+
+    let (results, cx) = panel_with_results(cx);
+    let mut scroll = |finish: Option<bool>| {
+        let token = results.update(cx, |p, cx| {
+            p.clear(cx);
+            p.wrap = true;
+            p.purge = false;
+            let history = (0..600).map(|i| hit(i, "old", 1)).collect();
+            p.add(SearchRun::new("old", vec![file("old", history)], 1), cx);
+            let token = p.begin("new", file("new", vec![]), cx);
+            p.append(&token, vec![hit(0, "new", 1)], cx);
+            token
+        });
+        cx.run_until_parked();
+        results.update(cx, |p, cx| {
+            p.append(&token, (1..=300).map(|i| hit(i, "new", 1)).collect(), cx);
+            match finish {
+                Some(true) => assert_eq!(p.finish(&token, None, cx), Some(301)),
+                Some(false) => p.stop(cx),
+                None => {}
+            }
+        });
+        cx.run_until_parked();
+        let position = cx.debug_bounds("search-result-2").unwrap().center();
+        cx.simulate_event(ScrollEvent {
+            position,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-2520.))),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        cx.debug_bounds("search-result-140")
+    };
+    let completed = scroll(Some(true));
+    assert!(completed.is_some());
+    let stopped = scroll(Some(false));
+    let streaming = scroll(None);
+    assert_eq!((stopped, streaming), (completed, completed));
+}
+
+#[gpui_kit::test]
 fn clear_discards_pending_listings_and_progress_but_accepts_new_requests(cx: &mut TestAppContext) {
     let (results, cx) = panel_with_results(cx);
     results.update(cx, |p, cx| {
