@@ -14,6 +14,10 @@
 //! [[step]]
 //! files = { pattern = "x", folder = ".", filters = "*.txt" }       # Find in Files
 //! [[step]]
+//! find_all = "x"                 # Find All in Current Document
+//! [[step]]
+//! click_result = [80, 50]        # logical pixels from the top left of the results list
+//! [[step]]
 //! files = { pattern = "x", folder = ".", replace = "y" }           # Replace in Files
 //! [[step]]
 //! window_size = [640, 480]        # resize the normal window (logical pixels)
@@ -32,7 +36,8 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail};
 use birchpad_commands::{Invocation, Keystroke as KeymapKeystroke};
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, Keystroke, Modifiers, Window, px, size,
+    AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, InputEvent as _, Keystroke, Modifiers,
+    MouseButton, MouseDownEvent, MouseUpEvent, Window, point, px, size,
 };
 use serde::{Deserialize, Serialize};
 
@@ -58,6 +63,8 @@ struct Step {
     args: Option<serde_json::Value>,
     wait: Option<u64>,
     files: Option<FilesStep>,
+    find_all: Option<String>,
+    click_result: Option<[f32; 2]>,
     report: Option<PathBuf>,
     window_size: Option<[u32; 2]>,
     maximize: bool,
@@ -86,6 +93,7 @@ struct Report {
     errors: Vec<String>,
     /// The rows of the search results panel, and the find panel's message.
     results: Vec<String>,
+    results_visible: bool,
     status: Option<String>,
 }
 
@@ -174,6 +182,25 @@ async fn settle(window: AnyWindowHandle, workspace: &Entity<Workspace>, cx: &mut
     }
 }
 
+fn find_all(workspace: &Entity<Workspace>, pattern: &str, window: &mut Window, cx: &mut App) {
+    workspace.update(cx, |workspace, cx| {
+        let bar = workspace.find_bar.clone();
+        bar.update(cx, |bar, cx| {
+            bar.show(
+                crate::find::FindTab::Find,
+                Some(pattern.to_owned()),
+                None,
+                window,
+                cx,
+            );
+        });
+        let event = crate::find::FindBarEvent::FindAll {
+            all_documents: false,
+        };
+        workspace.on_find_bar_event(&bar, &event, window, cx);
+    });
+}
+
 fn perform(
     step: &Step,
     dir: &Path,
@@ -186,6 +213,34 @@ fn perform(
     }
     if step.maximize {
         window.zoom_window();
+    }
+    if let Some([x, y]) = step.click_result {
+        let panel = workspace.read(cx).search_results.read(cx);
+        let bounds = panel.viewport();
+        let position = bounds.origin + point(px(x), px(y));
+        if !panel.visible || !bounds.contains(&position) {
+            bail!("click outside the results list: {position:?} in {bounds:?}");
+        }
+        window.dispatch_event(
+            MouseDownEvent {
+                position,
+                button: MouseButton::Left,
+                click_count: 1,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(
+            MouseUpEvent {
+                position,
+                button: MouseButton::Left,
+                click_count: 1,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
     }
     if let Some(keys) = &step.keys {
         let platform = birchpad_commands::Platform::current();
@@ -219,6 +274,9 @@ fn perform(
         workspace.update(cx, |workspace, cx| {
             workspace.dispatch(&invocation, window, cx)
         })?;
+    }
+    if let Some(pattern) = &step.find_all {
+        find_all(workspace, pattern, window, cx);
     }
     if let Some(files) = &step.files {
         let folder = dir.join(&files.folder);
@@ -282,6 +340,7 @@ fn report(workspace: &Entity<Workspace>, errors: Vec<String>, window: &Window, c
         active: active.and_then(|active| views.iter().position(|view| *view == active)),
         errors,
         results: workspace.search_results.read(cx).rows_text(),
+        results_visible: workspace.search_results.read(cx).visible,
         status: workspace.find_bar.read(cx).status_text(),
     }
 }

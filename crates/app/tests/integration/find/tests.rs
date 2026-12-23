@@ -343,6 +343,70 @@ fn find_all_lists_lines_and_f4_walks_them(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn escape_only_hides_focused_results_and_returns_to_the_editor(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    let panel = workspace.read_with(cx, |ws, _| ws.search_results.clone());
+    cx.simulate_keystrokes("f7 escape");
+    assert!(
+        panel.read_with(cx, |p, _| p.visible),
+        "Escape in the editor"
+    );
+    panel.update_in(cx, |p, window, cx| window.focus(&p.focus_handle, cx));
+    cx.simulate_keystrokes("shift-escape");
+    assert!(panel.read_with(cx, |p, _| p.visible));
+    cx.simulate_keystrokes("escape");
+    assert!(!panel.read_with(cx, |p, _| p.visible));
+    cx.simulate_input("back");
+    assert_eq!(active_text(&workspace, cx), "back");
+
+    cx.simulate_keystrokes("f7");
+    panel.update_in(cx, |p, window, cx| window.focus(&p.focus_handle, cx));
+    cx.simulate_keystrokes("tab");
+    panel.update_in(cx, |p, window, cx| {
+        assert!(p.focus_handle.contains_focused(window, cx));
+        assert!(!p.focus_handle.is_focused(window));
+    });
+    cx.simulate_keystrokes("escape");
+    assert!(!panel.read_with(cx, |p, _| p.visible));
+    cx.simulate_input(" again");
+    assert_eq!(active_text(&workspace, cx), "back again");
+}
+
+#[gpui_kit::test]
+fn enter_on_a_heading_button_does_not_open_the_selected_line(cx: &mut TestAppContext) {
+    use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke};
+    let (workspace, cx) = open_workspace(cx);
+    cx.simulate_input("first second");
+    for pattern in ["first", "second"] {
+        search_for(&workspace, pattern, FindOptions::default(), cx);
+        act(
+            &workspace,
+            FindBarEvent::FindAll {
+                all_documents: false,
+            },
+            cx,
+        );
+        cx.run_until_parked();
+    }
+    let panel = workspace.read_with(cx, |ws, _| ws.search_results.clone());
+    panel.update_in(cx, |p, window, cx| window.focus(&p.focus_handle, cx));
+    // Select the first match, then tab past Clear and Close to the first ×.
+    cx.simulate_keystrokes("down down down tab tab tab");
+    let keystroke = Keystroke::parse("enter").unwrap();
+    cx.simulate_event(KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(KeyUpEvent { keystroke });
+    cx.run_until_parked();
+    let shown = panel.read_with(cx, |p, _| p.rows_text());
+    assert_eq!(shown.len(), 3);
+    assert!(shown[0].contains("first"));
+    assert_eq!(selection(&workspace, cx), (12, 12));
+}
+
+#[gpui_kit::test]
 fn copy_all_search_results_and_paste_into_a_new_document(cx: &mut TestAppContext) {
     let (workspace, cx) = open_workspace(cx);
     cx.simulate_input("foo first\nother\nfoo second");

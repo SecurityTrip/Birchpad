@@ -9,7 +9,8 @@
 //!
 //! Select result lines with Ctrl/Cmd-click or Shift-click (or Shift+Up/Down). Ctrl/Cmd+A
 //! selects all result lines, and Ctrl/Cmd+C copies their previews in panel order.
-//! Delete removes a single selected line, document or search from the list; the right-click menu
+//! Escape hides the panel. The × on a search removes that group. Delete removes a single
+//! selected line, document or search from the list; the right-click menu
 //! does too, and copies the selected lines or path, folds and unfolds everything, clears the
 //! list, and searches the lines of a search again (Find in These Search Results...), which
 //! lists what it finds as a search of its own.
@@ -70,6 +71,7 @@ impl FileResults {
 
 /// One search: what was searched for, and its documents.
 pub struct SearchRun {
+    id: usize,
     pattern: String,
     /// A heading of its own instead of `Search "pattern"` (a language server's references).
     heading: Option<String>,
@@ -82,6 +84,7 @@ pub struct SearchRun {
 impl SearchRun {
     pub fn new(pattern: &str, files: Vec<FileResults>, searched: usize) -> Self {
         Self {
+            id: 0,
             pattern: pattern.to_owned(),
             heading: None,
             searched,
@@ -165,6 +168,7 @@ pub struct SearchResults {
     pub wrap: bool,
     /// Each new search clears the earlier ones.
     pub purge: bool,
+    next_id: usize,
     runs: Vec<SearchRun>,
     /// The rows shown: searches, documents and lines, without those inside folded rows.
     rows: Vec<Row>,
@@ -197,6 +201,7 @@ impl SearchResults {
             visible: false,
             wrap: remembered.wrap_long_lines,
             purge: remembered.purge,
+            next_id: 0,
             runs: Vec::new(),
             rows: Vec::new(),
             selected: None,
@@ -223,6 +228,10 @@ impl SearchResults {
         if self.purge {
             self.runs.clear();
         }
+        // A Find in Files result can arrive between mouse-down and mouse-up.
+        // Keep the heading and its Remove button tied to the same search.
+        run.id = self.next_id;
+        self.next_id += 1;
         self.runs.insert(0, run);
         self.rebuild_rows();
         self.select_one(None);
@@ -665,6 +674,16 @@ impl SearchResults {
         true
     }
 
+    /// The visible list area in window coordinates, for scripted pointer input.
+    #[cfg(feature = "test-support")]
+    pub fn viewport(&self) -> gpui_kit::Bounds<gpui_kit::Pixels> {
+        if self.wrap {
+            self.list_state.viewport_bounds()
+        } else {
+            self.scroll.0.borrow().base_handle.bounds()
+        }
+    }
+
     /// The rows as text, indented by level: for tests.
     #[cfg(feature = "test-support")]
     pub fn rows_text(&self) -> Vec<String> {
@@ -684,7 +703,7 @@ impl SearchResults {
             .collect()
     }
 
-    fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         let modifiers = keystroke.modifiers;
         let key = keystroke.key.as_str();
@@ -708,6 +727,11 @@ impl SearchResults {
         }
         let last = self.rows.len().saturating_sub(1);
         match key {
+            "escape" => {
+                cx.stop_propagation();
+                cx.emit(SearchResultsEvent::Close);
+                return;
+            }
             // An empty list has no row to select.
             "down" | "up" if self.rows.is_empty() => {}
             "down" | "up" => {
@@ -718,7 +742,8 @@ impl SearchResults {
                 };
                 self.select_line(index, false, modifiers.shift);
             }
-            "enter" => {
+            // A focused button activates on key-up. Opening a line here would steal focus.
+            "enter" if self.focus_handle.is_focused(window) => {
                 if let Some(index) = self.selected
                     && let Some(row) = self.rows.get(index).copied()
                 {
@@ -748,8 +773,19 @@ impl SearchResults {
         let row = self.rows[index];
         let selected = self.selection.contains(&index);
         let wrap = self.wrap;
+        let run = match row {
+            Row::Run(r) | Row::File(r, _) | Row::Line(r, ..) => r,
+        };
+        let id = self.runs[run].id;
+        // The previous frame can still receive clicks after a removal or a new search.
+        let current =
+            move |panel: &Self| panel.rows.get(index) == Some(&row) && panel.runs[run].id == id;
+        let row_id = match row {
+            Row::Run(_) => ("search-run", id),
+            _ => ("search-result", index),
+        };
         let base = div()
-            .id(("search-result", index))
+            .id(row_id)
             .debug_selector(move || format!("search-result-{index}"))
             .w_full()
             .when(!wrap, |row| {
@@ -768,6 +804,9 @@ impl SearchResults {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, _, window, cx| {
+                    if !current(this) {
+                        return;
+                    }
                     window.focus(&this.focus_handle, cx);
                     if !this.selection.contains(&index) {
                         this.select_one(Some(index));
@@ -778,6 +817,9 @@ impl SearchResults {
                 }),
             )
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                if !current(this) {
+                    return;
+                }
                 window.focus(&this.focus_handle, cx);
                 let modifiers = event.modifiers();
                 let toggle = modifiers.secondary(cx);
@@ -800,15 +842,49 @@ impl SearchResults {
         match row {
             Row::Run(r) => {
                 let run = &self.runs[r];
-                base.pl_1()
+                let heading = base
+                    .text_size(px(13.))
+                    .pl_1()
                     .bg(if selected {
                         birchpad_widgets::theme::paint(birchpad_widgets::theme::ui().selected)
                     } else {
                         birchpad_widgets::theme::paint(birchpad_widgets::theme::ui().heading)
                     })
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("{}{}", fold(run.collapsed), run.title()))
-                    .context_menu(menu)
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(16.))
+                            .whitespace_nowrap()
+                            .child(fold(run.collapsed).trim_end()),
+                    )
+                    .child(
+                        Button::new(("remove-search", id))
+                            .xsmall()
+                            .ghost()
+                            .icon(IconName::Close)
+                            .tooltip(t!("search-results.remove"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                if current(this) {
+                                    window.focus(&this.focus_handle, cx);
+                                    this.remove(index, cx);
+                                }
+                            })),
+                    )
+                    .child(run.title());
+                // Keep the menu at the pointer when a new search moves this heading.
+                div()
+                    .relative()
+                    .w_full()
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .id(("search-result", index))
+                            .context_menu(menu),
+                    )
+                    .child(heading)
                     .into_any_element()
             }
             Row::File(r, f) => {
