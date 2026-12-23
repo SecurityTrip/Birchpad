@@ -946,7 +946,12 @@ pub fn line_hits(text: &Rope, matches: &[Range<usize>]) -> Vec<LineHit> {
                 {
                     let context =
                         (MAX_LINE_SHOWN / 4).min(MAX_LINE_SHOWN.saturating_sub(found.len()));
-                    text.ceil_char_boundary(found.start.saturating_sub(context).max(bounds.start))
+                    text.ceil_char_boundary(
+                        found
+                            .start
+                            .saturating_sub(context)
+                            .clamp(bounds.start, bounds.end),
+                    )
                 } else {
                     bounds.start
                 };

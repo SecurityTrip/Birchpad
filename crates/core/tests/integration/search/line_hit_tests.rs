@@ -99,3 +99,21 @@ fn a_match_straddling_the_preview_limit_is_highlighted() {
     assert_eq!(hits[0].target, start..start + 4);
     assert_eq!(&hits[0].text[hits[0].highlights[0].clone()], "🙂");
 }
+
+#[test]
+fn long_match_on_the_lf_of_crlf_keeps_its_full_target() {
+    let text = Rope::from_str(&format!("{}\r\n{}", "a".repeat(16384), "b".repeat(16383)));
+    let searcher = Searcher::new(&Query {
+        mode: SearchMode::Regex,
+        pattern: r"\nb+".into(),
+        ..Query::default()
+    })
+    .unwrap();
+    let hits = line_hits(&text, &searcher.find_all(&text));
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].line, 0);
+    assert_eq!(hits[0].target, 16385..32769);
+    assert_eq!(hits[0].preview_start, 16384);
+    assert!(hits[0].text.is_empty());
+    assert!(hits[0].highlights.is_empty());
+}
