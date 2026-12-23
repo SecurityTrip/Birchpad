@@ -90,10 +90,14 @@ pub struct SearchRun {
 }
 
 impl SearchRun {
-    pub fn new(pattern: &str, files: Vec<FileResults>, searched: usize) -> Self {
+    fn next_id() -> usize {
         static NEXT: AtomicUsize = AtomicUsize::new(1);
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    }
+
+    pub fn new(pattern: &str, files: Vec<FileResults>, searched: usize) -> Self {
         Self {
-            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            id: Self::next_id(),
             pattern: pattern.to_owned(),
             heading: None,
             searched,
@@ -570,6 +574,8 @@ impl SearchResults {
 
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         self.stop(cx);
+        // Include submissions that have not displayed a single row yet.
+        self.latest = SearchRun::next_id();
         self.purged_before = self.latest;
         self.runs.clear();
         self.rebuild_rows();

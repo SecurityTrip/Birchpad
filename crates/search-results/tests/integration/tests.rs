@@ -164,6 +164,27 @@ fn wheel_and_double_click_work_during_a_foldable_stream(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
+fn clear_discards_pending_listings_and_progress_but_accepts_new_requests(cx: &mut TestAppContext) {
+    let (results, cx) = panel_with_results(cx);
+    results.update(cx, |p, cx| {
+        p.purge = false;
+        let references = SearchRun::titled("References", vec![], 0);
+        let files = SearchRun::new("pending", vec![], 0);
+        let places = || vec![file("a", vec![hit(0, "pending", 1)])];
+        assert!(p.is_current(&files));
+        p.clear(cx);
+        assert!(!p.is_current(&files));
+        assert!(!p.add(references.with_results(places(), 1), cx));
+        assert!(p.rows_text().is_empty());
+        let fresh = SearchRun::new("fresh", vec![], 0);
+        assert!(p.is_current(&fresh));
+        assert!(p.add(fresh, cx));
+        assert!(!p.add(files.with_results(places(), 1), cx));
+        assert_eq!(p.rows_text().len(), 1);
+    });
+}
+
+#[gpui_kit::test]
 fn an_unrelated_completion_cannot_replace_a_hidden_stream(cx: &mut TestAppContext) {
     let (results, cx) = panel_with_results(cx);
     for purge in [false, true] {

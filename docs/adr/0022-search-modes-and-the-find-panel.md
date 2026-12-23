@@ -87,7 +87,9 @@ tabs: Find, Replace, Find in Files and Mark. Phase 3 brings Birchpad to that.
   pending request waits for the worker, and cancelled work cannot update a newer search.
 - Batches enter the list ahead of older searches without changing the selected or top
   visible row. Purge for Every Search applies once, when the search starts.
-- Searches stack, the newest on top, until Clear; a search or a document folds when clicked.
+- Searches stack, the newest on top. Clear also discards results and progress from
+  requests submitted before the click, including pending References and Find in Files
+  listings. Clicking a search or a document folds it.
   Drag the vertical scrollbar to move through results. With Wrap Long Lines off, the
   horizontal scrollbar reaches the rest of a wide preview. Turning wrapping on returns
   to the left edge. The toolbar stays fixed above both virtual lists.
