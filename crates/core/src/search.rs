@@ -933,14 +933,29 @@ pub struct LineHit {
 
 /// The lines of `text` with `matches` (sorted), each with its matches.
 pub fn line_hits(text: &Rope, matches: &[Range<usize>]) -> Vec<LineHit> {
-    let mut hits: Vec<LineHit> = Vec::new();
-    let mut bounds = 0..0;
+    let mut hits = LineHits::default();
     for found in matches {
+        hits.push(text, found);
+    }
+    hits.rows
+}
+
+/// Accumulate matches as they are found, without keeping a second copy of
+/// all the source ranges in a worker's block.
+#[derive(Default)]
+struct LineHits {
+    rows: Vec<LineHit>,
+    bounds: Range<usize>,
+}
+
+impl LineHits {
+    fn push(&mut self, text: &Rope, found: &Range<usize>) {
+        let Self { rows, bounds } = self;
         // Sorted starts strictly inside the previous line need no Rope lookup.
         if found.start >= bounds.end {
             let line = line_of(text, found.start);
-            bounds = line_range(text, line);
-            if hits.last().is_none_or(|last| last.line != line) {
+            *bounds = line_range(text, line);
+            if rows.last().is_none_or(|last| last.line != line) {
                 let begin = if found.end.min(bounds.end) > bounds.start + MAX_LINE_SHOWN
                     || found.start >= bounds.start + MAX_LINE_SHOWN
                 {
@@ -957,7 +972,7 @@ pub fn line_hits(text: &Rope, matches: &[Range<usize>]) -> Vec<LineHit> {
                 };
                 let mut end = bounds.end.min(begin + MAX_LINE_SHOWN);
                 end = text.floor_char_boundary(end);
-                hits.push(LineHit {
+                rows.push(LineHit {
                     line,
                     preview_start: begin - bounds.start,
                     clipped_end: None,
@@ -968,7 +983,7 @@ pub fn line_hits(text: &Rope, matches: &[Range<usize>]) -> Vec<LineHit> {
                 });
             }
         }
-        let hit = hits.last_mut().expect("just pushed");
+        let hit = rows.last_mut().expect("just pushed");
         hit.matches += 1;
         let shown = hit.text.len();
         let origin = bounds.start + hit.preview_start;
@@ -981,7 +996,6 @@ pub fn line_hits(text: &Rope, matches: &[Range<usize>]) -> Vec<LineHit> {
             hit.highlights.push(start..end);
         }
     }
-    hits
 }
 
 mod blocks;

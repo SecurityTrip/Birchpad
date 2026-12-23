@@ -565,6 +565,41 @@ fn document_blocks_preserve_the_workload_rows() {
 }
 
 #[test]
+fn dense_blocks_bound_output_before_delivery_and_cancel_while_full() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    let s = searcher("x", true, false);
+    let text = Rope::from_str(&"x\n".repeat(4 * 1024 * 1024));
+    let cancel = Arc::new(AtomicBool::new(false));
+    let mut blocks = s
+        .document_blocks(&text, 0..text.len(), cancel.clone())
+        .unwrap();
+    let first = blocks.next().unwrap().unwrap();
+    assert_eq!(first.len(), 512);
+    assert_eq!(first[0].line, 0);
+    assert_eq!(first[511].line, 511);
+    cancel.store(true, Ordering::Relaxed);
+    assert!(blocks.next().is_none());
+    drop(blocks);
+    let text = Rope::from_str(&"xx\r\n".repeat(4097));
+    let mut next = 0;
+    for rows in s
+        .test_blocks(&text, Default::default(), 1024 * 1024, 8, None)
+        .unwrap()
+    {
+        let rows = rows.unwrap();
+        assert!(rows.len() <= 512);
+        for row in rows {
+            assert_eq!((row.line, row.matches), (next, 2));
+            next += 1;
+        }
+    }
+    assert_eq!(next, 4097);
+}
+
+#[test]
 fn tiny_blocks_match_full_context_across_all_line_endings() {
     let text = Rope::from_str(&format!(
         "한🙂 DRX DRX\r\n\rx\nDrx\rabc\r\nKk\t DRX\n{}DRX",

@@ -286,20 +286,15 @@ impl Workspace {
                         Ok(rows) => rows,
                         Err(error) => return Some(error),
                     };
-                    let mut rows = rows.into_iter();
-                    while rows.len() != 0 {
-                        if job.cancel.load(Ordering::Relaxed)
-                            || sender
-                                .send(rows.by_ref().take(512).collect())
-                                .await
-                                .is_err()
-                        {
-                            return None;
-                        }
-                        #[cfg(feature = "test-support")]
-                        if let Some(resume) = pause.take() {
-                            let _ = resume.await;
-                        }
+                    if rows.is_empty() {
+                        continue;
+                    }
+                    if job.cancel.load(Ordering::Relaxed) || sender.send(rows).await.is_err() {
+                        return None;
+                    }
+                    #[cfg(feature = "test-support")]
+                    if let Some(resume) = pause.take() {
+                        let _ = resume.await;
                     }
                 }
                 return None;

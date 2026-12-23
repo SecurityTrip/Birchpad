@@ -65,9 +65,12 @@ tabs: Find, Replace, Find in Files and Mark. Phase 3 brings Birchpad to that.
   the search is limited to a selection. The first hit can be opened immediately. Later hits
   on the same line extend the row already shown.
 - For full documents of at least 1 MiB, Find All can search complete lines in parallel.
-  A 32 KiB first block precedes blocks of about 1 MiB, extended through the line break.
-  A shared pool uses up to eight workers. Each search limits outstanding input to 8 MiB
-  and reads independent reply slots in order, including blocks without hits.
+  Blocks target 32 KiB first and 1 MiB thereafter, ending at a line break or EOF.
+  Each block stops after at most 512 lines. A shared pool uses up to eight workers.
+  Each search limits outstanding input to 8 MiB and holds one reply per worker,
+  at most 4,096 queued rows before delivery to the bounded UI channel. Workers group
+  matches as they scan, checking cancellation between matches. Replies are read
+  in order, including blocks without hits.
   The original matcher handles selections, whole-word literals, very long lines,
   the one-row-per-match setting (also excluded from caching), and
   patterns that may be empty, span lines or depend on document context. The regex

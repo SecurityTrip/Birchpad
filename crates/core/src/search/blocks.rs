@@ -1,5 +1,5 @@
 //! Bounded, ordered work for Find All in one immutable document.
-use super::{LineHit, Matcher, SearchError, Searcher, line_hits};
+use super::{LineHit, LineHits, Matcher, SearchError, Searcher};
 use crate::motion::{line_of, line_range_with_break};
 use memchr::memmem;
 use rayon::{ThreadPool, ThreadPoolBuilder};
@@ -11,6 +11,9 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, mpsc};
 
+// A line-local block produces at most one row per source line. Each of
+// the (at most eight) outstanding tickets holds only one such block.
+const BLOCK_LINES: usize = 512;
 const BLOCK: usize = 1024 * 1024;
 const MAX_IN_FLIGHT: usize = 8 * 1024 * 1024;
 type Rows = Result<Vec<LineHit>, SearchError>;
@@ -221,7 +224,8 @@ impl DocumentBlocks {
                 self.size
             };
             let at = (self.next + size - 1).min(text.len() - 1);
-            let end = line_range_with_break(text, line_of(text, at)).end;
+            let last = line_of(text, at).min(line_of(text, self.next) + BLOCK_LINES - 1);
+            let end = line_range_with_break(text, last).end;
             let range = self.next..end;
             if !self.pending.is_empty() && self.bytes + range.len() > MAX_IN_FLIGHT {
                 break;
@@ -320,23 +324,31 @@ impl Plan {
 
     fn matches(&self, s: &str, range: Range<usize>) -> Rows {
         let base = range.start;
-        let mut matches = Vec::new();
+        let mut hits = LineHits::default();
         if let Some(finder) = &self.finder {
             if matches!(self.searcher.matcher, Matcher::Folded { .. }) && !s.is_ascii() {
                 // Use the existing character fold on the entire block, without
                 // altering offsets or switching paths after a partial delivery.
-                for batch in self.searcher.input(&self.text, range).batches(&self.cancel) {
+                for found in self
+                    .searcher
+                    .input(&self.text, range)
+                    .batches(&self.cancel)
+                    .flatten()
+                {
                     if self.stopped() {
                         return Ok(Vec::new());
                     }
-                    matches.extend(batch);
+                    hits.push(&self.text, &found);
                 }
             } else {
                 for pos in finder.find_iter(s.as_bytes()) {
                     if self.stopped() {
                         return Ok(Vec::new());
                     }
-                    matches.push(base + pos..base + pos + finder.needle().len());
+                    hits.push(
+                        &self.text,
+                        &(base + pos..base + pos + finder.needle().len()),
+                    );
                 }
             }
         } else if let Matcher::Regex(regex) = &self.searcher.matcher {
@@ -345,12 +357,12 @@ impl Plan {
                     return Ok(Vec::new());
                 }
                 let m = found.map_err(|e| SearchError::RegexFailed(e.to_string()))?;
-                matches.push(base + m.start()..base + m.end());
+                hits.push(&self.text, &(base + m.start()..base + m.end()));
             }
         }
         if self.stopped() {
             return Ok(Vec::new());
         }
-        Ok(line_hits(&self.text, &matches))
+        Ok(hits.rows)
     }
 }
