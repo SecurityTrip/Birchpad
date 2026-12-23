@@ -13,8 +13,10 @@ use gpui_kit::{
 
 fn hit(line: usize, text: &str, matches: usize) -> LineHit {
     LineHit {
+        preview_start: 0,
+        clipped_end: None,
         line,
-        text: text.to_owned(),
+        text: text.into(),
         highlights: Vec::new(),
         target: 0..1,
         matches,
@@ -67,6 +69,312 @@ fn rows(results: &Entity<SearchResults>, cx: &mut VisualTestContext) -> Vec<Stri
 
 fn selected(results: &Entity<SearchResults>, cx: &mut VisualTestContext) -> Option<usize> {
     results.read_with(cx, |results, _| results.selected)
+}
+
+#[gpui_kit::test]
+fn inserting_before_history_keeps_the_selected_line_in_place(cx: &mut TestAppContext) {
+    let (results, cx) = panel_with_results(cx);
+    for wrap in [false, true] {
+        let token = results.update(cx, |p, cx| {
+            p.clear(cx);
+            p.wrap = wrap;
+            let history = (0..200).map(|i| hit(i, "old", 1)).collect();
+            p.add(SearchRun::new("old", vec![file("old.txt", history)], 1), cx);
+            let token = p.begin("new", file("new.txt", vec![]), cx);
+            p.append(&token, vec![hit(0, "new new", 1)], cx);
+            token
+        });
+        cx.run_until_parked();
+        assert!(results.update(cx, |p, cx| p.step(false, cx)));
+        cx.run_until_parked();
+        assert_eq!(selected(&results, cx), Some(204));
+        let before = cx
+            .debug_bounds("search-result-204")
+            .unwrap_or_else(|| panic!("last history row, wrap={wrap}"));
+        results.update(cx, |p, cx| {
+            p.append(&token, vec![hit(0, "new new", 1), hit(1, "new", 1)], cx);
+            assert_eq!(p.finish(&token, None, cx), Some(3));
+        });
+        cx.run_until_parked();
+        assert_eq!(selected(&results, cx), Some(205));
+        assert_eq!(
+            cx.debug_bounds("search-result-205"),
+            Some(before),
+            "wrap={wrap}"
+        );
+        assert_eq!(rows(&results, cx)[205], "    Line 200: old");
+        assert_eq!(rows(&results, cx)[1], "  new.txt (3)");
+    }
+}
+
+#[gpui_kit::test]
+fn wheel_and_double_click_work_during_a_foldable_stream(cx: &mut TestAppContext) {
+    use gpui_kit::{MouseDownEvent, MouseUpEvent, ScrollDelta, ScrollEvent, point, px};
+    let (results, cx) = panel_with_results(cx);
+    for wrap in [false, true] {
+        let token = results.update(cx, |p, cx| {
+            p.clear(cx);
+            p.wrap = wrap;
+            let token = p.begin("live", file("live.txt", vec![]), cx);
+            p.append(&token, (0..200).map(|i| hit(i, "live", 1)).collect(), cx);
+            token
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("down enter");
+        results.update(cx, |p, cx| p.append(&token, vec![hit(200, "live", 1)], cx));
+        assert_eq!(rows(&results, cx).len(), 1);
+        cx.simulate_keystrokes("enter");
+        assert_eq!(rows(&results, cx).len(), 203);
+        let initial = cx.debug_bounds("search-result-12").expect("drawn");
+        cx.simulate_event(ScrollEvent {
+            position: initial.center(),
+            delta: ScrollDelta::Pixels(point(px(0.), px(-163.))),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        let scrolled = cx.debug_bounds("search-result-12").expect("scrolled");
+        assert_eq!(initial.top() - scrolled.top(), px(163.));
+        results.update(cx, |p, cx| p.append(&token, vec![hit(201, "live", 1)], cx));
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds("search-result-12"), Some(scrolled));
+        cx.simulate_event(MouseDownEvent {
+            position: scrolled.center(),
+            button: MouseButton::Left,
+            modifiers: Modifiers::none(),
+            click_count: 2,
+            first_mouse: false,
+        });
+        cx.simulate_event(MouseUpEvent {
+            position: scrolled.center(),
+            button: MouseButton::Left,
+            modifiers: Modifiers::none(),
+            click_count: 2,
+        });
+        cx.run_until_parked();
+        assert_eq!(selected(&results, cx), Some(12));
+        let opened = cx.debug_bounds("search-result-12").expect("opened");
+        results.update(cx, |p, cx| {
+            p.append(&token, vec![hit(202, "live", 1)], cx);
+            assert_eq!(p.finish(&token, None, cx), Some(203));
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds("search-result-12"), Some(opened));
+        assert_eq!(selected(&results, cx), Some(12));
+    }
+}
+
+#[gpui_kit::test]
+fn wrapped_wheel_keeps_the_same_position_during_delivery_and_after_stop(cx: &mut TestAppContext) {
+    use gpui_kit::{ScrollDelta, ScrollEvent, point, px};
+
+    let (results, cx) = panel_with_results(cx);
+    let mut scroll = |finish: Option<bool>| {
+        let token = results.update(cx, |p, cx| {
+            p.clear(cx);
+            p.wrap = true;
+            p.purge = false;
+            let history = (0..600).map(|i| hit(i, "old", 1)).collect();
+            p.add(SearchRun::new("old", vec![file("old", history)], 1), cx);
+            let token = p.begin("new", file("new", vec![]), cx);
+            p.append(&token, vec![hit(0, "new", 1)], cx);
+            token
+        });
+        cx.run_until_parked();
+        results.update(cx, |p, cx| {
+            p.append(&token, (1..=300).map(|i| hit(i, "new", 1)).collect(), cx);
+            match finish {
+                Some(true) => assert_eq!(p.finish(&token, None, cx), Some(301)),
+                Some(false) => p.stop(cx),
+                None => {}
+            }
+        });
+        cx.run_until_parked();
+        let position = cx.debug_bounds("search-result-2").unwrap().center();
+        cx.simulate_event(ScrollEvent {
+            position,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-2520.))),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        cx.debug_bounds("search-result-140")
+    };
+    let completed = scroll(Some(true));
+    assert!(completed.is_some());
+    let stopped = scroll(Some(false));
+    let streaming = scroll(None);
+    assert_eq!((stopped, streaming), (completed, completed));
+}
+
+#[gpui_kit::test]
+fn clear_discards_pending_listings_and_progress_but_accepts_new_requests(cx: &mut TestAppContext) {
+    let (results, cx) = panel_with_results(cx);
+    results.update(cx, |p, cx| {
+        p.purge = false;
+        let references = SearchRun::titled("References", vec![], 0);
+        let files = SearchRun::new("pending", vec![], 0);
+        let places = || vec![file("a", vec![hit(0, "pending", 1)])];
+        assert!(p.is_current(&files));
+        p.clear(cx);
+        assert!(!p.is_current(&files));
+        assert!(!p.add(references.with_results(places(), 1), cx));
+        assert!(p.rows_text().is_empty());
+        let fresh = SearchRun::new("fresh", vec![], 0);
+        assert!(p.is_current(&fresh));
+        assert!(p.add(fresh, cx));
+        assert!(!p.add(files.with_results(places(), 1), cx));
+        assert_eq!(p.rows_text().len(), 1);
+    });
+}
+
+#[gpui_kit::test]
+fn an_unrelated_completion_cannot_replace_a_hidden_stream(cx: &mut TestAppContext) {
+    let (results, cx) = panel_with_results(cx);
+    for purge in [false, true] {
+        results.update(cx, |p, cx| {
+            p.purge = purge;
+            let older =
+                SearchRun::titled("Older", vec![file("other", vec![hit(0, "other", 1)])], 1);
+            let token = p.begin("live", file("live.txt", vec![]), cx);
+            p.visible = false;
+            p.purge = !purge;
+            p.add(older, cx);
+            p.append(&token, vec![hit(0, "live", 1)], cx);
+            assert!(!p.visible);
+            assert_eq!(p.finish(&token, None, cx), Some(1));
+            assert_eq!(p.line_text(2).as_deref(), Some("live"));
+            assert_eq!(p.rows_text().iter().any(|r| r.starts_with("Older")), !purge);
+            if !purge {
+                assert!(p.rows_text()[3].starts_with("Older"));
+                assert!(p.rows_text()[6].starts_with("Search \"foo\""));
+            }
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn a_delayed_listing_only_replaces_the_stream_it_was_requested_over(cx: &mut TestAppContext) {
+    let (results, cx) = panel_with_results(cx);
+    results.update(cx, |p, cx| {
+        p.purge = true;
+        let listing = || SearchRun::titled("References", vec![], 0);
+        let places = || vec![file("other", vec![hit(0, "foo", 1), hit(1, "foo", 1)])];
+        let first = p.begin("one", file("one", vec![]), cx);
+        let requested = listing();
+        p.append(&first, vec![hit(0, "one", 1)], cx);
+        assert!(p.add(requested.with_results(places(), 1), cx));
+        assert!(!p.running());
+        assert_eq!(p.finish(&first, None, cx), None);
+        assert!(p.rows_text()[0].starts_with("References"));
+        let delayed = listing();
+        let second = p.begin("two", file("two", vec![]), cx);
+        assert!(!p.add(delayed.with_results(places(), 1), cx));
+        assert!(p.running());
+        p.append(&second, vec![hit(0, "two", 1)], cx);
+        assert_eq!(p.finish(&second, None, cx), Some(1));
+        assert_eq!(p.line_text(2).as_deref(), Some("two"));
+    });
+}
+
+#[gpui_kit::test]
+fn menu_remove_tracks_history_as_the_running_group_grows(cx: &mut TestAppContext) {
+    let (results, cx) = panel_with_results(cx);
+    let token = results.update(cx, |p, cx| {
+        let token = p.begin("live", file("live.txt", vec![]), cx);
+        p.append(&token, vec![hit(0, "live", 1)], cx);
+        token
+    });
+    cx.run_until_parked();
+    let center = cx.debug_bounds("search-result-6").unwrap().center();
+    cx.simulate_mouse_down(center, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(center, MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+    results.update(cx, |p, cx| p.append(&token, vec![hit(1, "live", 1)], cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("down enter");
+    let shown = rows(&results, cx);
+    assert!(shown.contains(&"    Line 1: foo foo".to_owned()));
+    assert!(!shown.contains(&"    Line 3: foo".to_owned()));
+}
+
+#[gpui_kit::test]
+fn grouped_batches_preserve_text_highlights_counts_and_destinations(cx: &mut TestAppContext) {
+    use birchpad_core::Rope;
+    use birchpad_core::search::{Query, SearchMode, Searcher, line_hits};
+    let (results, cx) = panel_with_results(cx);
+    let source = format!("한글😀 foo foo\tFoo\r\n{}bar foo!", "foo xfoo ".repeat(180));
+    let text = Rope::from_str(&source);
+    let start = source.find("foo").unwrap();
+    for pattern in [
+        r"(?i)\bfoo\b",
+        r"(?m)^|$",
+        r"Foo\r\nfoo",
+        "한글|😀|foo",
+        "absent",
+    ] {
+        let searcher = Searcher::new(&Query {
+            pattern: pattern.into(),
+            match_case: true,
+            mode: SearchMode::Regex,
+            ..Query::default()
+        })
+        .unwrap();
+        for scope in [0..text.len(), start..text.len() - 1, start..start] {
+            let hits = searcher.find_all_in(&text, scope);
+            let expected = line_hits(&text, &hits);
+            results.update(cx, |panel, cx| {
+                panel.purge = true;
+                let token = panel.begin(pattern, file("a", vec![]), cx);
+                for batch in hits.chunks(1) {
+                    panel.append(&token, line_hits(&text, batch), cx);
+                }
+                assert_eq!(panel.finish(&token, None, cx), Some(hits.len()));
+                for (i, row) in expected.iter().enumerate() {
+                    assert_eq!(panel.line_hit(i + 2), Some(row));
+                }
+                assert!(panel.line_hit(expected.len() + 2).is_none());
+            });
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn deleting_two_tail_rows_does_not_restore_the_first_one(cx: &mut TestAppContext) {
+    let (results, cx) = panel_with_results(cx);
+    results.update(cx, |p, cx| {
+        p.purge = true;
+        let token = p.begin("x", file("x.txt", vec![]), cx);
+        p.append(&token, (0..3).map(|i| hit(i, "x x", 1)).collect(), cx);
+        p.remove(4, cx);
+        p.remove(3, cx);
+        p.append(&token, vec![hit(2, "x x", 1), hit(3, "x", 1)], cx);
+        assert_eq!(p.finish(&token, None, cx), Some(2));
+        assert_eq!(p.line_hit(3).unwrap().line, 3);
+    });
+}
+
+#[gpui_kit::test]
+fn a_late_batch_cannot_replace_the_current_search_or_a_deleted_line(cx: &mut TestAppContext) {
+    let (results, cx) = panel_with_results(cx);
+    results.update(cx, |p, cx| {
+        p.purge = true;
+        let old = p.begin("old", file("old.txt", vec![]), cx);
+        let current = p.begin("x", file("x.txt", vec![]), cx);
+        p.append(&current, vec![hit(0, "x", 1), hit(1, "x x", 1)], cx);
+        p.remove(3, cx);
+        p.append(&old, vec![hit(3, "old", 1)], cx);
+        assert_eq!(p.finish(&old, None, cx), None);
+        p.append(&current, vec![hit(1, "x x", 1), hit(2, "x", 1)], cx);
+        assert_eq!(p.finish(&current, None, cx), Some(2));
+        assert_eq!(
+            p.rows_text(),
+            [
+                "Search \"x\" (2 hits in 1 file of 1 searched)",
+                "  x.txt (2)",
+                "    Line 1: x",
+                "    Line 3: x"
+            ]
+        );
+    });
 }
 
 #[gpui_kit::test]
@@ -226,6 +534,25 @@ fn click_row(index: usize, modifiers: Modifiers, button: MouseButton, cx: &mut V
 }
 
 #[gpui_kit::test]
+fn copying_history_tracks_the_selection_and_anchor_as_results_arrive(cx: &mut TestAppContext) {
+    let (results, cx) = panel_with_results(cx);
+    let token = results.update(cx, |panel, cx| {
+        panel.purge = false;
+        panel.begin("live", file("live.txt", vec![]), cx)
+    });
+    cx.run_until_parked();
+    click_row(3, Modifiers::none(), MouseButton::Left, cx);
+    cx.simulate_keystrokes("shift-down");
+    results.update(cx, |p, cx| p.append(&token, vec![hit(0, "live", 1)], cx));
+    cx.run_until_parked();
+    copy_key(cx);
+    assert_eq!(clipboard(cx).as_deref(), Some("foo foo\nfoo"));
+    cx.simulate_keystrokes("shift-up");
+    copy_key(cx);
+    assert_eq!(clipboard(cx).as_deref(), Some("foo foo"));
+}
+
+#[gpui_kit::test]
 fn copy_all_includes_folded_files_and_searches_without_headings(cx: &mut TestAppContext) {
     let (results, cx) = panel_with_results(cx);
     // Fold the oldest search, then add a second search above it.
@@ -352,4 +679,139 @@ fn a_list_with_a_heading_of_its_own() {
     // Empty, a heading alone.
     let empty = SearchRun::titled("", Vec::new(), 0);
     assert!(empty.title().starts_with(" ("), "{}", empty.title());
+}
+
+#[gpui_kit::test]
+fn offscreen_width_grows_and_shrinks_with_the_stream(cx: &mut TestAppContext) {
+    let (panel, cx) = panel_with_results(cx);
+    let token = panel.update(cx, |p, cx| {
+        p.clear(cx);
+        let token = p.begin("live", file("log", vec![]), cx);
+        p.append(&token, (0..200).map(|i| hit(i, "short", 1)).collect(), cx);
+        token
+    });
+    cx.run_until_parked();
+    assert_eq!(panel.read_with(cx, |p, _| p.horizontal_range()), 0.);
+    panel.update(cx, |p, cx| {
+        p.append(&token, vec![hit(200, &"한\t🙂".repeat(150), 1)], cx)
+    });
+    cx.run_until_parked();
+    assert!(panel.read_with(cx, |p, _| p.horizontal_range()) > 0.);
+    use gpui_kit::{ScrollDelta, ScrollEvent, point, px};
+    let initial = cx.debug_bounds("search-result-2").unwrap();
+    cx.simulate_event(ScrollEvent {
+        position: initial.center(),
+        delta: ScrollDelta::Pixels(point(px(-150.), px(0.))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    let left = || initial.left() - px(150.);
+    assert_eq!(cx.debug_bounds("search-result-2").unwrap().left(), left());
+    panel.update(cx, |p, cx| p.append(&token, vec![hit(201, "short", 1)], cx));
+    cx.run_until_parked();
+    assert_eq!(cx.debug_bounds("search-result-2").unwrap().left(), left());
+    panel.update(cx, |p, cx| p.remove(202, cx));
+    cx.run_until_parked();
+    assert_eq!(panel.read_with(cx, |p, _| p.horizontal_range()), 0.);
+    assert_eq!(
+        cx.debug_bounds("search-result-2").unwrap().left(),
+        initial.left()
+    );
+}
+
+#[gpui_kit::test]
+fn stepping_reveals_a_distant_hit(cx: &mut TestAppContext) {
+    let (panel, cx) = panel_with_results(cx);
+    let mut row = hit(0, &format!("{}hit", "x".repeat(2000)), 1);
+    row.target = 2000..2003;
+    row.highlights = vec![2000..2003];
+    panel.update(cx, |p, cx| {
+        p.clear(cx);
+        p.add(SearchRun::new("hit", vec![file("log", vec![row])], 1), cx);
+    });
+    cx.run_until_parked();
+    let bounds = cx.debug_bounds("search-result-2").unwrap();
+    let range = gpui_kit::px(panel.read_with(cx, |p, _| p.horizontal_range()));
+    assert!(range > gpui_kit::px(0.));
+    panel.update(cx, |p, cx| p.step(true, cx));
+    cx.run_until_parked();
+    assert_eq!(
+        cx.debug_bounds("search-result-2").unwrap().left(),
+        bounds.left() - range
+    );
+}
+
+#[gpui_kit::test]
+fn dragging_the_vertical_thumb_reaches_the_end_without_selecting(cx: &mut TestAppContext) {
+    use gpui_kit::{point, px};
+    let (panel, cx) = panel_with_results(cx);
+    for wrap in [false, true] {
+        let token = panel.update(cx, |p, cx| {
+            p.clear(cx);
+            p.wrap = wrap;
+            let token = p.begin("live", file("log", vec![]), cx);
+            p.append(&token, (0..800).map(|i| hit(i, "short", 1)).collect(), cx);
+            token
+        });
+        cx.run_until_parked();
+        let first = cx.debug_bounds("search-result-0").unwrap();
+        let thumb = point(first.right() + px(7.), first.top() + px(8.));
+        let end = point(thumb.x, thumb.y + px(3000.));
+        cx.simulate_mouse_move(thumb, None, Modifiers::none());
+        cx.simulate_mouse_down(thumb, MouseButton::Left, Modifiers::none());
+        panel.update(cx, |p, cx| {
+            p.append(
+                &token,
+                (800..1000).map(|i| hit(i, "short", 1)).collect(),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds("search-result-0"), Some(first));
+        cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(selected(&panel, cx), None);
+        assert!(
+            cx.debug_bounds("search-result-1001").is_some(),
+            "wrap={wrap}"
+        );
+    }
+}
+
+#[test]
+fn split_rows_share_the_preview_and_keep_the_full_clipped_target() {
+    use birchpad_core::search::{MAX_LINE_SHOWN, line_hits};
+    let start = MAX_LINE_SHOWN - 5;
+    let text = birchpad_core::Rope::from_str(&format!("{}hit-hit", "x".repeat(start)));
+    let rows = entry_per_match(line_hits(&text, &[start..start + 3, start + 4..start + 7]));
+    assert_eq!(rows[1].target, start + 4..start + 7);
+    assert!(std::sync::Arc::ptr_eq(&rows[0].text, &rows[1].text));
+}
+
+#[gpui_kit::test]
+fn wrapped_navigation_reveals_a_hit_in_the_middle_of_a_tall_row(cx: &mut TestAppContext) {
+    let (panel, cx) = panel_with_results(cx);
+    let mut row = hit(
+        0,
+        &format!("{}hit {}", "x".repeat(9000), "y".repeat(6000)),
+        1,
+    );
+    row.target = 9000..9003;
+    row.highlights = vec![9000..9003];
+    panel.update(cx, |p, cx| {
+        p.clear(cx);
+        p.wrap = true;
+        p.add(SearchRun::new("hit", vec![file("log", vec![row])], 1), cx);
+    });
+    cx.run_until_parked();
+    panel.update(cx, |p, cx| p.step(true, cx));
+    cx.run_until_parked();
+    let row = cx.debug_bounds("search-result-2").unwrap();
+    assert!(row.size.height > gpui_kit::px(1080.), "{row:?}");
+    let middle = row.top() + row.size.height * 0.6;
+    assert!(
+        middle > gpui_kit::px(28.) && middle < gpui_kit::px(1080.),
+        "{row:?}"
+    );
 }

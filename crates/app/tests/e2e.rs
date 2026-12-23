@@ -537,6 +537,98 @@ fn results(report: &Value) -> Vec<String> {
 }
 
 #[test]
+fn f4_reaches_each_match_beyond_the_first_preview() {
+    let install = Install::with_settings("one-entry-per-line = false");
+    fs::write(
+        install.path("hits.txt"),
+        format!("xx{}x", "a".repeat(19998)),
+    )
+    .unwrap();
+    let run = install.run(
+        &["hits.txt"],
+        r#"
+        [[step]]
+        find_all = "x"
+        [[step]]
+        keys = "f4"
+        [[step]]
+        report = "first.json"
+        [[step]]
+        keys = "f4"
+        [[step]]
+        report = "second.json"
+        [[step]]
+        keys = "f4"
+        [[step]]
+        report = "last.json"
+        [[step]]
+        command = "file.exit"
+        "#,
+    );
+    for (report, caret) in [("first.json", 1), ("second.json", 2), ("last.json", 20001)] {
+        let opened = run.get(report);
+        assert_eq!(opened["tabs"][0]["caret"], caret, "{report}");
+        assert_eq!(results(&opened).len(), 5);
+    }
+}
+
+#[test]
+fn wide_result_is_scrollable_and_opens_at_its_source_offset() {
+    let install = Install::new();
+    fs::write(install.path("log.txt"), format!("{}hit", "x".repeat(2000))).unwrap();
+    let run = install.run(
+        &["log.txt"],
+        r#"
+        [[step]]
+        find_all = "hit"
+        [[step]]
+        keys = "f4"
+        [[step]]
+        report = "opened.json"
+        [[step]]
+        command = "file.exit"
+    "#,
+    );
+    let opened = run.get("opened.json");
+    assert_eq!(opened["tabs"][0]["caret"], 2003);
+    assert!(opened["result_width"].as_f64().unwrap() > 0.);
+}
+
+#[test]
+fn current_document_search_returns_to_the_window_before_completion() {
+    let install = Install::new();
+    fs::write(install.path("log.txt"), "xx hit\r\nhit hit").unwrap();
+    let run = install.run(
+        &["log.txt"],
+        r#"
+        [[step]]
+        find_all = "hit"
+        report = "submitted.json"
+        [[step]]
+        keys = "f4"
+        [[step]]
+        report = "opened.json"
+        [[step]]
+        command = "file.exit"
+        "#,
+    );
+    let submitted = run.get("submitted.json");
+    assert_eq!(submitted["status"], "Find All: …");
+    assert!(
+        !results(&submitted)
+            .iter()
+            .any(|row| row.contains("Line 1:"))
+    );
+    let opened = run.get("opened.json");
+    assert_eq!(opened["status"], "Find All: 3 hits");
+    assert_eq!(
+        &results(&opened)[2..],
+        ["    Line 1: xx hit", "    Line 2: hit hit"]
+    );
+    assert_eq!(opened["tabs"][0]["caret"], 6);
+}
+
+#[test]
 fn find_and_replace_in_files() {
     let install = Install::new();
     let src = install.path("src");

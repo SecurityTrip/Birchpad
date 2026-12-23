@@ -884,15 +884,18 @@ dependencies = [
 
 [[package]]
 name = "birchpad-core"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "base64 0.23.1",
+ "birchpad-core",
  "birchpad-i18n",
  "fancy-regex",
  "icu_normalizer",
  "md-5",
  "memchr",
  "proptest",
+ "rayon",
+ "regex-syntax",
  "ropey",
  "sha1",
  "sha2 0.11.3",
@@ -1166,7 +1169,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-search-results"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "birchpad-buffer",
  "birchpad-config",
@@ -1176,6 +1179,7 @@ dependencies = [
  "birchpad-ui",
  "birchpad-widgets",
  "gpui-kit",
+ "unicode-width",
 ]
 
 [[package]]

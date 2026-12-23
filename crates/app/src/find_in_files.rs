@@ -100,6 +100,7 @@ impl SkipCounts {
 async fn list(
     this: &WeakEntity<Workspace>,
     request: &Request,
+    search: Option<&SearchRun>,
     cancel: &Arc<AtomicBool>,
     what: &'static str,
     cx: &mut AsyncApp,
@@ -121,7 +122,9 @@ async fn list(
             };
             this.update(cx, |this, cx| {
                 this.finish_files(cx);
-                this.report(Some(format!("{}: {message}", t!(what))), true, cx);
+                if search.is_none_or(|run| this.search_results.read(cx).is_current(run)) {
+                    this.report(Some(format!("{}: {message}", t!(what))), true, cx);
+                }
             })
             .ok();
             None
@@ -294,6 +297,7 @@ impl Workspace {
     /// Find All in the files of the folder: their matching lines go to the search results.
     pub fn find_in_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         const WHAT: &str = "find-in-files.find-in-files";
+        self.stop_document_search(cx);
         if self.files_running(cx) {
             return;
         }
@@ -310,6 +314,7 @@ impl Workspace {
     /// panel, read from their workspace files.
     pub fn find_in_projects(&mut self, cx: &mut Context<Self>) {
         const WHAT: &str = "find.find-in-projects";
+        self.stop_document_search(cx);
         if self.files_running(cx) {
             return;
         }
@@ -374,6 +379,7 @@ impl Workspace {
             .collect();
         let ansi = AppState::global(cx).ansi;
         let cancel = self.start_files(cx);
+        let listing = SearchRun::new(&query.pattern, Vec::new(), 0);
         self.report(
             Some(format!("{}: {}", t!(what), t!("find-file-status.listing"))),
             false,
@@ -382,7 +388,9 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let files = match source {
                 FileSource::Listing(request) => {
-                    let Some(files) = list(&this, &request, &cancel, what, cx).await else {
+                    let Some(files) =
+                        list(&this, &request, Some(&listing), &cancel, what, cx).await
+                    else {
                         return;
                     };
                     files
@@ -424,13 +432,20 @@ impl Workspace {
                     t!(what),
                     t!("find-file-status.searched", done = searched, total = total)
                 );
-                this.update(cx, |this, cx| this.report(Some(progress), false, cx))
-                    .ok();
+                this.update(cx, |this, cx| {
+                    if this.search_results.read(cx).is_current(&listing) {
+                        this.report(Some(progress), false, cx);
+                    }
+                })
+                .ok();
             }
             let stopped = cancel.load(Ordering::Relaxed);
             this.update(cx, |this, cx| {
                 this.finish_files(cx);
-                if this.report_failure(&searcher, cx) {
+                if searcher.failure().is_some() {
+                    if this.search_results.read(cx).is_current(&listing) {
+                        this.report_failure(&searcher, cx);
+                    }
                     return;
                 }
                 let files: Vec<FileResults> = found
@@ -443,7 +458,7 @@ impl Workspace {
                         FileResults::new(location, path.display().to_string(), lines, hits)
                     })
                     .collect();
-                let run = SearchRun::new(&query.pattern, files, searched);
+                let run = listing.with_results(files, searched);
                 let hits: usize = run.files.iter().map(|file| file.hits).sum();
                 let message = format!(
                     "{}: {}{}{}",
@@ -461,9 +476,12 @@ impl Workspace {
                         String::new()
                     }
                 );
-                this.search_results
+                let current = this
+                    .search_results
                     .update(cx, |results, cx| results.add(run, cx));
-                this.report(Some(message), hits == 0, cx);
+                if current {
+                    this.report(Some(message), hits == 0, cx);
+                }
                 cx.notify();
             })
             .ok();
@@ -520,7 +538,7 @@ impl Workspace {
             let Ok(cancel) = this.update(cx, |this, cx| this.start_files(cx)) else {
                 return;
             };
-            let Some(files) = list(&this, &request, &cancel, WHAT, cx).await else {
+            let Some(files) = list(&this, &request, None, &cancel, WHAT, cx).await else {
                 return;
             };
             let total = files.len();

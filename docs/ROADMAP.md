@@ -139,7 +139,9 @@ What Phase 1 left for later is marked *(from Phase 1)* in the phases below.
       ([ADR 0024](adr/0024-find-in-files.md))
 - [x] Search results panel: Find All in Current Document and in All Opened Documents, searches
       stacked and foldable, F4 / Shift+F4 through the results, F7 to show or hide it; Delete
-      removes the selected result, and a right-click menu copies, folds and clears
+      removes the selected result, and a right-click menu copies, folds and clears.
+      In the current document, open a match while the search continues or press Stop to
+      keep just the results shown so far
       ([ADR 0022](adr/0022-search-modes-and-the-find-panel.md))
 - [x] Incremental search (Ctrl+Alt+I): the match grows as the text is typed, Enter and
       Shift+Enter step through it, Highlight all marks and counts every match

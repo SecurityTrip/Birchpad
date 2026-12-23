@@ -14,7 +14,9 @@
 //!   when only a part (a selection) is searched.
 
 use std::ops::Range;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use fancy_regex::{Regex, RegexBuilder, RegexInput};
 use memchr::memmem;
@@ -70,6 +72,7 @@ pub enum Direction {
 /// A compiled query.
 #[derive(Debug, Clone)]
 pub struct Searcher {
+    query: Arc<Query>,
     whole_word: bool,
     mode: SearchMode,
     matcher: Matcher,
@@ -133,11 +136,16 @@ impl Searcher {
             }
         };
         Ok(Self {
+            query: Arc::new(query.clone()),
             whole_word: query.whole_word && query.mode != SearchMode::Regex,
             mode: query.mode,
             matcher,
             failure: Arc::default(),
         })
+    }
+
+    pub fn query(&self) -> &Query {
+        &self.query
     }
 
     pub fn is_regex(&self) -> bool {
@@ -244,6 +252,17 @@ impl Searcher {
         let mut scan = Scan::new(range);
         scan.run(self, text, || false);
         scan.into_matches()
+    }
+
+    /// Prepare on the worker. The input owns any flattened text so the regex iterator
+    /// can borrow one full haystack across all deliveries, even for a selection.
+    pub fn input<'a>(&'a self, text: &'a Rope, range: Range<usize>) -> SearchInput<'a> {
+        SearchInput {
+            searcher: self,
+            text,
+            range,
+            flat: self.is_regex().then(|| haystack(text)),
+        }
     }
 
     /// Whether `range` of `text` is a match (to decide what "Replace" replaces).
@@ -379,6 +398,60 @@ fn search_input(haystack: &str, range: Range<usize>) -> RegexInput<'_, str> {
     RegexInput::new(haystack)
         .range(start.min(end)..end)
         .from_pos(start)
+}
+
+/// An immutable search prepared for incremental consumption.
+pub struct SearchInput<'a> {
+    searcher: &'a Searcher,
+    text: &'a Rope,
+    range: Range<usize>,
+    flat: Option<std::borrow::Cow<'a, str>>,
+}
+
+impl SearchInput<'_> {
+    /// Absolute, non-overlapping byte ranges. The first batch holds just the first
+    /// match. Subsequent batches may continue its line. Check Searcher::failure at EOF.
+    pub fn batches<'a>(
+        &'a self,
+        cancel: &'a AtomicBool,
+    ) -> impl Iterator<Item = Vec<Range<usize>>> + Send + 'a {
+        let stopped = move || cancel.load(Ordering::Relaxed);
+        let mut matches: Box<dyn Iterator<Item = Range<usize>> + Send + 'a> =
+            match (&self.searcher.matcher, &self.flat) {
+                (Matcher::Regex(regex), Some(flat)) => Box::new(
+                    self.searcher
+                        .regex_matches(regex, flat, self.range.clone())
+                        .fuse(),
+                ),
+                _ => {
+                    let mut scan = Scan::new(self.range.clone());
+                    Box::new(
+                        std::iter::from_fn(move || {
+                            if stopped() || scan.is_done() {
+                                return None;
+                            }
+                            scan.step(self.searcher, self.text);
+                            Some(std::mem::take(&mut scan.matches))
+                        })
+                        .flatten(),
+                    )
+                }
+            };
+        let mut limit = 1;
+        std::iter::from_fn(move || {
+            let mut batch = Vec::new();
+            let start = Instant::now();
+            while !stopped() {
+                let Some(found) = matches.next() else { break };
+                batch.push(found);
+                if batch.len() == limit || start.elapsed() >= Duration::from_millis(20) {
+                    break;
+                }
+            }
+            limit = 512;
+            (!batch.is_empty() && !stopped()).then_some(batch)
+        })
+    }
 }
 
 /// Bytes a [`Scan`] searches between two checks of its caller's budget.
@@ -838,14 +911,18 @@ fn expand_with(captures: &fancy_regex::Captures<'_, str>, template: &str) -> Str
 }
 
 /// The most of a line a result shows; longer lines are cut there.
-pub const MAX_LINE_SHOWN: usize = 1024;
+pub const MAX_LINE_SHOWN: usize = 16 * 1024;
 /// A line with matches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LineHit {
     /// 0-based.
     pub line: usize,
-    /// The line, without its line break, cut at [`MAX_LINE_SHOWN`] bytes.
-    pub text: String,
+    /// Byte offset of the preview in the source line.
+    pub preview_start: usize,
+    /// Source end of a visible highlight clipped by the preview.
+    pub clipped_end: Option<usize>,
+    /// The line excerpt, without its line break, cut at [`MAX_LINE_SHOWN`] bytes.
+    pub text: Arc<str>,
     /// The matches within `text`.
     pub highlights: Vec<Range<usize>>,
     /// The first match, in bytes from the start of the line (it may run past its end).
@@ -856,29 +933,102 @@ pub struct LineHit {
 
 /// The lines of `text` with `matches` (sorted), each with its matches.
 pub fn line_hits(text: &Rope, matches: &[Range<usize>]) -> Vec<LineHit> {
-    let mut hits: Vec<LineHit> = Vec::new();
-    for found in matches {
-        let line = line_of(text, found.start);
-        let bounds = line_range(text, line);
-        if hits.last().is_none_or(|last| last.line != line) {
-            let mut end = bounds.end.min(bounds.start + MAX_LINE_SHOWN);
-            end = text.floor_char_boundary(end);
-            hits.push(LineHit {
+    LineHits::collect(text, matches, false)
+}
+
+/// One row per source range, including empty matches and those outside
+/// the first preview. Highlights alone cannot recover these destinations.
+pub fn match_hits(text: &Rope, matches: &[Range<usize>]) -> Vec<LineHit> {
+    LineHits::collect(text, matches, true)
+}
+
+/// Accumulate matches as they are found, without keeping a second copy of
+/// all the source ranges in a worker's block.
+#[derive(Default)]
+struct LineHits {
+    rows: Vec<LineHit>,
+    bounds: Range<usize>,
+    separate: bool,
+}
+
+impl LineHits {
+    fn collect(text: &Rope, matches: &[Range<usize>], separate: bool) -> Vec<LineHit> {
+        let mut hits = Self {
+            separate,
+            ..Self::default()
+        };
+        for found in matches {
+            hits.push(text, found);
+        }
+        hits.rows
+    }
+
+    fn push(&mut self, text: &Rope, found: &Range<usize>) {
+        let Self {
+            rows,
+            bounds,
+            separate,
+        } = self;
+        // Sorted starts strictly inside the previous line need no Rope lookup.
+        let line = if found.start >= bounds.end {
+            let line = line_of(text, found.start);
+            *bounds = line_range(text, line);
+            line
+        } else {
+            rows.last().expect("previous line").line
+        };
+        if *separate || rows.last().is_none_or(|last| last.line != line) {
+            let (preview_start, preview) = if let Some(last) = rows.last()
+                && last.line == line
+                && found.end.min(bounds.end) <= bounds.start + last.preview_start + last.text.len()
+            {
+                (last.preview_start, last.text.clone())
+            } else {
+                let begin = if found.end.min(bounds.end) > bounds.start + MAX_LINE_SHOWN
+                    || found.start >= bounds.start + MAX_LINE_SHOWN
+                {
+                    let context =
+                        (MAX_LINE_SHOWN / 4).min(MAX_LINE_SHOWN.saturating_sub(found.len()));
+                    text.ceil_char_boundary(
+                        found
+                            .start
+                            .saturating_sub(context)
+                            .clamp(bounds.start, bounds.end),
+                    )
+                } else {
+                    bounds.start
+                };
+                let mut end = bounds.end.min(begin + MAX_LINE_SHOWN);
+                end = text.floor_char_boundary(end);
+                (
+                    begin - bounds.start,
+                    text.slice(begin..end).to_string().into(),
+                )
+            };
+            rows.push(LineHit {
                 line,
-                text: text.slice(bounds.start..end).to_string(),
+                preview_start,
+                clipped_end: None,
+                text: preview,
                 highlights: Vec::new(),
                 target: found.start - bounds.start..found.end - bounds.start,
                 matches: 0,
             });
         }
-        let hit = hits.last_mut().expect("just pushed");
+        let hit = rows.last_mut().expect("just pushed");
         hit.matches += 1;
         let shown = hit.text.len();
-        let start = found.start - bounds.start;
-        let end = (found.end.min(bounds.end) - bounds.start).min(shown);
+        let origin = bounds.start + hit.preview_start;
+        let start = found.start - origin;
+        let end = (found.end.min(bounds.end) - origin).min(shown);
         if start < end {
+            if found.end > origin + end {
+                hit.clipped_end = Some(found.end - bounds.start);
+            }
             hit.highlights.push(start..end);
         }
     }
-    hits
 }
+
+mod blocks;
+pub use blocks::DocumentBlocks;

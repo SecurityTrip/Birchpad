@@ -855,6 +855,13 @@ pub fn search_query(data: &[u8]) -> bool {
             && haystack.is_char_boundary(range.end)
     };
     let found = searcher.find_all(&rope);
+    if rope.len() <= 8192
+        && searcher.failure().is_none()
+        && let Some(blocks) = searcher.test_blocks(&rope, Default::default(), 257, 2, None)
+    {
+        let rows: Vec<_> = blocks.flat_map(Result::unwrap).collect();
+        assert_eq!(rows, birchpad_core::search::line_hits(&rope, &found));
+    }
     for pair in found.windows(2) {
         assert!(pair[0].start <= pair[1].start, "in order: {found:?}");
     }

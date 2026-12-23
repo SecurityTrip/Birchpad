@@ -7,6 +7,8 @@
 //! Shift+F3 repeat the last search even when the panel is closed. Searching goes through
 //! `birchpad_core::search`.
 
+mod document;
+pub(crate) use document::DocumentSearch;
 mod go_to;
 mod mark;
 mod replace;
@@ -283,7 +285,7 @@ impl Workspace {
             FindBarEvent::Find(direction) => self.find(*direction, window, cx),
             FindBarEvent::Count => self.count(cx),
             FindBarEvent::FindAll { all_documents } => {
-                self.find_all(*all_documents, cx);
+                self.find_all(*all_documents, window, cx);
                 self.close_unless_staying(window, cx);
             }
             FindBarEvent::Replace => self.replace(window, cx),

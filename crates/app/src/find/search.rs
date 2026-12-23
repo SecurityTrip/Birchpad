@@ -224,27 +224,28 @@ impl Workspace {
 
     /// Find All in Current Document (in the selection with In selection) or in All Opened
     /// Documents: lists the lines with matches in the search results panel.
-    pub(super) fn find_all(&mut self, all_documents: bool, cx: &mut Context<Self>) {
+    pub(super) fn find_all(
+        &mut self,
+        all_documents: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.stop_document_search(cx);
         let Some((searcher, query)) = self.searcher(cx) else {
             return;
         };
-        let views = if all_documents {
-            self.document_views(cx)
-        } else {
-            self.active_view(cx).into_iter().collect()
-        };
+        if !all_documents {
+            self.search_document(searcher, &query.pattern, window, cx);
+            return;
+        }
+        let views = self.document_views(cx);
         let searched = views.len();
         let mut files = Vec::new();
         for view in views {
-            let range = if all_documents {
-                0..view.read(cx).text(cx).len()
-            } else {
-                self.scope(&view, cx).range
-            };
             let view = view.read(cx);
             let buffer = view.buffer.read(cx);
             let text = view.text(cx);
-            let matches = searcher.find_all_in(text, range);
+            let matches = searcher.find_all_in(text, 0..text.len());
             if matches.is_empty() {
                 continue;
             }
@@ -296,6 +297,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match event {
+            SearchResultsEvent::Stopped(token) => self.search_stopped(token, cx),
             SearchResultsEvent::Close => {
                 self.search_results.update(cx, |results, cx| {
                     results.visible = false;
