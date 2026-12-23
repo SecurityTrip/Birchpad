@@ -70,6 +70,87 @@ fn selected(results: &Entity<SearchResults>, cx: &mut VisualTestContext) -> Opti
 }
 
 #[gpui_kit::test]
+fn remove_a_folded_search_without_changing_the_newer_results(cx: &mut TestAppContext) {
+    let (results, cx) = panel_with_results(cx);
+    results.update(cx, |p, cx| {
+        p.wrap = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    click_row(0, Modifiers::none(), MouseButton::Left, cx);
+    assert_eq!(rows(&results, cx).len(), 1);
+    results.update(cx, |p, cx| {
+        p.add(
+            SearchRun::new("new", vec![file("new.txt", vec![hit(0, "new", 1)])], 1),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let both = rows(&results, cx);
+    assert_eq!(both.len(), 4);
+    let heading = cx.debug_bounds("search-result-3").unwrap();
+    cx.simulate_click(
+        heading.origin + gpui_kit::point(gpui_kit::px(30.), gpui_kit::px(10.)),
+        Modifiers::none(),
+    );
+    cx.run_until_parked();
+    assert_eq!(rows(&results, cx), &both[..3]);
+}
+
+#[gpui_kit::test]
+fn a_click_before_repaint_cannot_fold_a_removed_heading(cx: &mut TestAppContext) {
+    use gpui_kit::{InputEvent as _, MouseDownEvent, MouseUpEvent};
+    let (results, cx) = panel_with_results(cx);
+    let position = cx.debug_bounds("search-result-0").unwrap().center();
+    cx.update(|window, cx| {
+        results.update(cx, |p, cx| p.remove(0, cx));
+        // Deliver a second click while the previous frame's handlers are still installed.
+        window.dispatch_event(
+            MouseDownEvent {
+                position,
+                button: MouseButton::Left,
+                click_count: 1,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(
+            MouseUpEvent {
+                position,
+                button: MouseButton::Left,
+                click_count: 1,
+                ..Default::default()
+            }
+            .to_platform_input(),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    assert!(rows(&results, cx).is_empty());
+}
+
+#[gpui_kit::test]
+fn a_new_search_cannot_inherit_a_pending_remove_click(cx: &mut TestAppContext) {
+    let (results, cx) = panel_with_results(cx);
+    let heading = cx.debug_bounds("search-result-0").unwrap();
+    let remove = heading.origin + gpui_kit::point(gpui_kit::px(30.), gpui_kit::px(10.));
+    cx.simulate_mouse_down(remove, MouseButton::Left, Modifiers::none());
+    results.update(cx, |p, cx| {
+        p.add(
+            SearchRun::new("foo", vec![file("new.txt", vec![hit(0, "foo", 1)])], 1),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let both = rows(&results, cx);
+    assert_eq!(both.len(), 9);
+    cx.simulate_mouse_up(remove, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(rows(&results, cx), both);
+}
+
+#[gpui_kit::test]
 fn delete_removes_the_selected_line_and_what_it_leaves_empty(cx: &mut TestAppContext) {
     let (results, cx) = panel_with_results(cx);
     // Nothing selected: Delete removes nothing.

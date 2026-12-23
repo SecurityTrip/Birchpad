@@ -4,7 +4,7 @@ use anyhow::{Result, bail};
 use birchpad_commands::Invocation;
 use birchpad_core::motion::{next_boundary, prev_boundary};
 use birchpad_core::search::{Direction, Query, SearchMode, Searcher, line_hits, token_at};
-use gpui_kit::{App, Context, Entity, Window};
+use gpui_kit::{App, Context, Entity, Focusable as _, Window};
 
 use crate::editor::EditorView;
 use crate::search_results::{
@@ -297,6 +297,18 @@ impl Workspace {
     ) {
         match event {
             SearchResultsEvent::Close => {
+                if self
+                    .search_results
+                    .read(cx)
+                    .focus_handle
+                    .contains_focused(window, cx)
+                {
+                    if let Some(hex) = self.active_hex_editor(cx) {
+                        window.focus(&hex.focus_handle(cx), cx);
+                    } else if let Some(view) = self.active_view(cx) {
+                        window.focus(&view.focus_handle(cx), cx);
+                    }
+                }
                 self.search_results.update(cx, |results, cx| {
                     results.visible = false;
                     cx.notify();

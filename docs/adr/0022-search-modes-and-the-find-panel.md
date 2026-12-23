@@ -65,8 +65,11 @@ tabs: Find, Replace, Find in Files and Mark. Phase 3 brings Birchpad to that.
 - **Going to a result:** double-click or Enter, and F4 / Shift+F4 from anywhere, which walk the
   lines and wrap around. The result's tab comes forward and its first match on the line is
   selected. Results keep the line number and the offsets in the line, as Notepad++ does, so an
-  edit above a match moves it away from its result. F7 shows or hides the panel.
-- **Removing results**, which Notepad++ cannot do: Delete, or Remove in the right-click menu,
+  edit above a match moves it away from its result. F7 shows or hides the panel. When the
+  results have focus, Escape hides the panel and returns focus to the active editor.
+  Reopening the panel shows the same history.
+- **Removing results:** the × beside a search heading removes just that search, even when
+  folded. Delete, or Remove in the right-click menu,
   takes the selected line, document or search out of the list. A document without lines left
   goes with it, and a search without documents left; the heading counts only what is still
   listed ("of N searched" stays). Remove and Delete act on one selected row only.

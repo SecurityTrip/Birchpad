@@ -537,6 +537,86 @@ fn results(report: &Value) -> Vec<String> {
 }
 
 #[test]
+fn remove_one_search_and_escape_from_results() {
+    let install = Install::new();
+    fs::write(install.path("hits.txt"), "alpha\nbeta").unwrap();
+    // Each search occupies three 20 px rows. Click Remove on the older
+    // heading, then focus the surviving match before pressing Escape.
+    let run = install.run(
+        &["hits.txt"],
+        r#"
+        [[step]]
+        find_all = "alpha"
+        [[step]]
+        find_all = "beta"
+        [[step]]
+        command = "search.close"
+        [[step]]
+        report = "both.json"
+        [[step]]
+        click_result = [30, 70]
+        [[step]]
+        report = "removed.json"
+        [[step]]
+        click_result = [80, 50]
+        [[step]]
+        keys = "escape"
+        [[step]]
+        report = "hidden.json"
+        [[step]]
+        click_result = [30, 10]
+        [[step]]
+        report = "hidden-click.json"
+        [[step]]
+        keys = "f7"
+        [[step]]
+        click_result = [-1, 10]
+        [[step]]
+        report = "reopened.json"
+        [[step]]
+        keys = "f4"
+        [[step]]
+        report = "opened.json"
+        [[step]]
+        command = "hex.editor"
+        [[step]]
+        click_result = [80, 50]
+        [[step]]
+        keys = "escape"
+        [[step]]
+        keys = "left"
+        [[step]]
+        report = "hex.json"
+        [[step]]
+        command = "file.exit"
+        "#,
+    );
+    let both = results(&run.get("both.json"));
+    assert_eq!(both.len(), 6);
+    assert_eq!(both[2], "    Line 2: beta");
+    assert_eq!(both[5], "    Line 1: alpha");
+    let removed = run.get("removed.json");
+    assert_eq!(removed["results_visible"], true);
+    let hidden = run.get("hidden.json");
+    assert_eq!(hidden["results_visible"], false);
+    for report in [removed, hidden] {
+        assert_eq!(results(&report), &both[..3]);
+    }
+    for (name, visible) in [("hidden-click.json", false), ("reopened.json", true)] {
+        let (report, errors) = run.with_errors(name);
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].contains("click outside the results list"));
+        assert_eq!(report["results_visible"], visible);
+        assert_eq!(results(&report), &both[..3]);
+        assert_eq!(report["tabs"][0]["text"], "alpha\nbeta");
+    }
+    assert_eq!(run.get("opened.json")["tabs"][0]["caret"], 10);
+    let hex = run.get("hex.json");
+    assert_eq!(hex["results_visible"], false);
+    assert_eq!(hex["tabs"][0]["caret"], 9, "Left moves the hex caret");
+}
+
+#[test]
 fn find_and_replace_in_files() {
     let install = Install::new();
     let src = install.path("src");
