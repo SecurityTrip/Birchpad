@@ -537,6 +537,42 @@ fn results(report: &Value) -> Vec<String> {
 }
 
 #[test]
+fn f4_reaches_each_match_beyond_the_first_preview() {
+    let install = Install::with_settings("one-entry-per-line = false");
+    fs::write(
+        install.path("hits.txt"),
+        format!("xx{}x", "a".repeat(19998)),
+    )
+    .unwrap();
+    let run = install.run(
+        &["hits.txt"],
+        r#"
+        [[step]]
+        find_all = "x"
+        [[step]]
+        keys = "f4"
+        [[step]]
+        report = "first.json"
+        [[step]]
+        keys = "f4"
+        [[step]]
+        report = "second.json"
+        [[step]]
+        keys = "f4"
+        [[step]]
+        report = "last.json"
+        [[step]]
+        command = "file.exit"
+        "#,
+    );
+    for (report, caret) in [("first.json", 1), ("second.json", 2), ("last.json", 20001)] {
+        let opened = run.get(report);
+        assert_eq!(opened["tabs"][0]["caret"], caret, "{report}");
+        assert_eq!(results(&opened).len(), 5);
+    }
+}
+
+#[test]
 fn wide_result_is_scrollable_and_opens_at_its_source_offset() {
     let install = Install::new();
     fs::write(install.path("log.txt"), format!("{}hit", "x".repeat(2000))).unwrap();

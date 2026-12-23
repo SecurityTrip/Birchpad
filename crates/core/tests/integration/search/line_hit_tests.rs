@@ -101,6 +101,21 @@ fn a_match_straddling_the_preview_limit_is_highlighted() {
 }
 
 #[test]
+fn separate_rows_keep_empty_and_multiline_targets_and_share_visible_text() {
+    let text = Rope::from_str("한x\r\ny");
+    let hits = match_hits(&text, &[0..0, 0..3, 3..7, 7..7]);
+    assert_eq!(hits.len(), 4);
+    assert!(hits[0].highlights.is_empty());
+    assert_eq!(hits[0].target, 0..0);
+    assert!(std::sync::Arc::ptr_eq(&hits[0].text, &hits[1].text));
+    assert_eq!(hits[1].highlights, [0..3]);
+    assert_eq!(hits[2].target, 3..7);
+    assert_eq!(hits[2].highlights, [3..4]);
+    assert_eq!(hits[3].target, 1..1);
+    assert!(hits[3].highlights.is_empty());
+}
+
+#[test]
 fn long_match_on_the_lf_of_crlf_keeps_its_full_target() {
     let text = Rope::from_str(&format!("{}\r\n{}", "a".repeat(16384), "b".repeat(16383)));
     let searcher = Searcher::new(&Query {

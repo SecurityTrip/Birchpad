@@ -449,6 +449,45 @@ fn navigate_the_first_hit_before_later_hits_arrive(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn per_match_navigation_is_independent_of_batch_boundaries(cx: &mut TestAppContext) {
+    use birchpad::search_results::{FileResults, ResultLocation};
+    use birchpad_core::Rope;
+    use birchpad_core::search::match_hits;
+
+    let (workspace, cx) = open_workspace(cx);
+    cx.update(|_, cx| {
+        cx.global_mut::<birchpad::app_state::AppState>()
+            .settings
+            .searching
+            .one_entry_per_line = false;
+    });
+    let panel = workspace.read_with(cx, |ws, _| ws.search_results.clone());
+    let text = Rope::from_str(&format!("xx{}x", "a".repeat(19998)));
+    let hits = [0..1, 1..2, 20000..20001];
+    for ends in [&[1, 3][..], &[1, 2, 3], &[3]] {
+        panel.update(cx, |p, cx| {
+            p.purge = true;
+            let file =
+                FileResults::new(ResultLocation::File("log".into()), "log".into(), vec![], 0);
+            let token = p.begin("x", file, cx);
+            let mut start = 0;
+            for &end in ends {
+                p.append(&token, match_hits(&text, &hits[start..end]), cx);
+                start = end;
+            }
+            assert_eq!(p.finish(&token, None, cx), Some(3));
+            for (i, expected) in hits.iter().enumerate() {
+                let row = p.line_hit(i + 2).expect("one row per match");
+                assert_eq!(&row.target, expected, "partition {ends:?}");
+                assert_eq!(row.matches, 1);
+                assert_eq!(&row.text[row.highlights[0].clone()], "x");
+            }
+            assert!(p.line_hit(5).is_none());
+        });
+    }
+}
+
+#[gpui_kit::test]
 fn deleting_a_single_match_keeps_later_matches_on_its_line(cx: &mut TestAppContext) {
     use birchpad::search_results::{FileResults, ResultLocation};
     use birchpad_core::Rope;

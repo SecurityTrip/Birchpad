@@ -152,16 +152,16 @@ impl SearchRun {
 pub fn entry_per_match(lines: Vec<LineHit>) -> Vec<LineHit> {
     let mut split = Vec::with_capacity(lines.len());
     for line in lines {
-        if line.highlights.len() <= 1 {
-            split.push(line);
-            continue;
-        }
-        split_highlights(&mut split, line);
+        append_per_match(&mut split, line);
     }
     split
 }
 
-fn split_highlights(rows: &mut Vec<LineHit>, line: LineHit) {
+fn append_per_match(rows: &mut Vec<LineHit>, line: LineHit) {
+    if line.highlights.len() <= 1 {
+        rows.push(line);
+        return;
+    }
     for range in line.highlights {
         rows.push(LineHit {
             line: line.line,
@@ -179,48 +179,42 @@ fn split_highlights(rows: &mut Vec<LineHit>, line: LineHit) {
     }
 }
 
-/// Reconsider only the boundary line. Even in per-match mode, a line with zero
-/// or one visible highlight stays a single row (empty matches and clipped text).
+/// Only grouped results can continue the last row across batches.
+/// Per-match destinations are independent even when their line is the same.
 fn append_lines(rows: &mut Vec<LineHit>, batch: Vec<LineHit>, one_per_line: bool) {
+    if !one_per_line {
+        for line in batch {
+            append_per_match(rows, line);
+        }
+        return;
+    }
     let mut incoming = batch.into_iter().peekable();
-    if let Some((last, previous)) = rows.split_last_mut()
+    if let Some(last) = rows.last_mut()
         && let Some(more) = incoming.next_if(|line| line.line == last.line)
     {
-        if previous.last().is_some_and(|row| row.line == last.line) {
-            split_highlights(rows, more);
-        } else {
-            last.matches += more.matches;
-            let shift = more.preview_start.saturating_sub(last.preview_start);
-            if let Some(range) = more
-                .highlights
-                .iter()
-                .find(|r| r.start + shift < last.text.len() && r.end + shift >= last.text.len())
-            {
-                let end = range.end + more.preview_start;
-                let end = if range.end == more.text.len() {
-                    more.clipped_end.unwrap_or(end)
-                } else {
-                    end
-                };
-                last.clipped_end = (end > last.preview_start + last.text.len()).then_some(end);
-            }
-            last.highlights
-                .extend(more.highlights.into_iter().filter_map(|range| {
-                    let start = range.start + shift;
-                    let end = (range.end + shift).min(last.text.len());
-                    (start < end).then_some(start..end)
-                }));
-            if !one_per_line && last.highlights.len() > 1 {
-                let line = rows.pop().expect("continuation");
-                split_highlights(rows, line);
-            }
+        last.matches += more.matches;
+        let shift = more.preview_start.saturating_sub(last.preview_start);
+        if let Some(range) = more
+            .highlights
+            .iter()
+            .find(|r| r.start + shift < last.text.len() && r.end + shift >= last.text.len())
+        {
+            let end = range.end + more.preview_start;
+            let end = if range.end == more.text.len() {
+                more.clipped_end.unwrap_or(end)
+            } else {
+                end
+            };
+            last.clipped_end = (end > last.preview_start + last.text.len()).then_some(end);
         }
+        last.highlights
+            .extend(more.highlights.into_iter().filter_map(|range| {
+                let start = range.start + shift;
+                let end = (range.end + shift).min(last.text.len());
+                (start < end).then_some(start..end)
+            }));
     }
-    if one_per_line {
-        rows.extend(incoming);
-    } else {
-        rows.extend(entry_per_match(incoming.collect()));
-    }
+    rows.extend(incoming);
 }
 
 /// A row of the list.

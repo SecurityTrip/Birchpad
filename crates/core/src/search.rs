@@ -933,11 +933,13 @@ pub struct LineHit {
 
 /// The lines of `text` with `matches` (sorted), each with its matches.
 pub fn line_hits(text: &Rope, matches: &[Range<usize>]) -> Vec<LineHit> {
-    let mut hits = LineHits::default();
-    for found in matches {
-        hits.push(text, found);
-    }
-    hits.rows
+    LineHits::collect(text, matches, false)
+}
+
+/// One row per source range, including empty matches and those outside
+/// the first preview. Highlights alone cannot recover these destinations.
+pub fn match_hits(text: &Rope, matches: &[Range<usize>]) -> Vec<LineHit> {
+    LineHits::collect(text, matches, true)
 }
 
 /// Accumulate matches as they are found, without keeping a second copy of
@@ -946,16 +948,42 @@ pub fn line_hits(text: &Rope, matches: &[Range<usize>]) -> Vec<LineHit> {
 struct LineHits {
     rows: Vec<LineHit>,
     bounds: Range<usize>,
+    separate: bool,
 }
 
 impl LineHits {
+    fn collect(text: &Rope, matches: &[Range<usize>], separate: bool) -> Vec<LineHit> {
+        let mut hits = Self {
+            separate,
+            ..Self::default()
+        };
+        for found in matches {
+            hits.push(text, found);
+        }
+        hits.rows
+    }
+
     fn push(&mut self, text: &Rope, found: &Range<usize>) {
-        let Self { rows, bounds } = self;
+        let Self {
+            rows,
+            bounds,
+            separate,
+        } = self;
         // Sorted starts strictly inside the previous line need no Rope lookup.
-        if found.start >= bounds.end {
+        let line = if found.start >= bounds.end {
             let line = line_of(text, found.start);
             *bounds = line_range(text, line);
-            if rows.last().is_none_or(|last| last.line != line) {
+            line
+        } else {
+            rows.last().expect("previous line").line
+        };
+        if *separate || rows.last().is_none_or(|last| last.line != line) {
+            let (preview_start, preview) = if let Some(last) = rows.last()
+                && last.line == line
+                && found.end.min(bounds.end) <= bounds.start + last.preview_start + last.text.len()
+            {
+                (last.preview_start, last.text.clone())
+            } else {
                 let begin = if found.end.min(bounds.end) > bounds.start + MAX_LINE_SHOWN
                     || found.start >= bounds.start + MAX_LINE_SHOWN
                 {
@@ -972,16 +1000,20 @@ impl LineHits {
                 };
                 let mut end = bounds.end.min(begin + MAX_LINE_SHOWN);
                 end = text.floor_char_boundary(end);
-                rows.push(LineHit {
-                    line,
-                    preview_start: begin - bounds.start,
-                    clipped_end: None,
-                    text: text.slice(begin..end).to_string().into(),
-                    highlights: Vec::new(),
-                    target: found.start - bounds.start..found.end - bounds.start,
-                    matches: 0,
-                });
-            }
+                (
+                    begin - bounds.start,
+                    text.slice(begin..end).to_string().into(),
+                )
+            };
+            rows.push(LineHit {
+                line,
+                preview_start,
+                clipped_end: None,
+                text: preview,
+                highlights: Vec::new(),
+                target: found.start - bounds.start..found.end - bounds.start,
+                matches: 0,
+            });
         }
         let hit = rows.last_mut().expect("just pushed");
         hit.matches += 1;

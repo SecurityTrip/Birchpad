@@ -98,6 +98,9 @@ tabs: Find, Replace, Find in Files and Mark. Phase 3 brings Birchpad to that.
   that limit, the excerpt begins about 4 KiB before it. Copy and Find in These Search
   Results use the preview. Matches outside it count but have no visible highlight.
   Navigation keeps the source byte offset even when the preview starts mid-line.
+  In per-match mode, Find All in Current Document creates a row from each source
+  range before clipping highlights. Even empty matches and matches beyond the
+  first preview remain separate F4 destinations across batch boundaries.
 - **Going to a result:** double-click or Enter, and F4 / Shift+F4 from anywhere, which walk the
   lines and wrap around. The result's tab comes forward and its first match on the line is
   selected. Results keep the line number and the offsets in the line, as Notepad++ does, so an
