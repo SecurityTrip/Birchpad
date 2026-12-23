@@ -442,6 +442,138 @@ fn the_right_click_menu_removes_copies_folds_and_clears(cx: &mut TestAppContext)
     assert!(rows(&results, cx).is_empty(), "cleared");
 }
 
+fn copy_key(cx: &mut VisualTestContext) {
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-c"
+    } else {
+        "ctrl-c"
+    });
+}
+
+fn select_all_key(cx: &mut VisualTestContext) {
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-a"
+    } else {
+        "ctrl-a"
+    });
+}
+
+fn clipboard(cx: &mut VisualTestContext) -> Option<String> {
+    cx.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+}
+
+fn click_row(index: usize, modifiers: Modifiers, button: MouseButton, cx: &mut VisualTestContext) {
+    let selector: &'static str = format!("search-result-{index}").leak();
+    let center = cx.debug_bounds(selector).expect("drawn").center();
+    cx.simulate_mouse_down(center, button, modifiers);
+    cx.simulate_mouse_up(center, button, modifiers);
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn copying_history_tracks_the_selection_and_anchor_as_results_arrive(cx: &mut TestAppContext) {
+    let (results, cx) = panel_with_results(cx);
+    let token = results.update(cx, |panel, cx| {
+        panel.purge = false;
+        panel.begin("live", file("live.txt", vec![]), cx)
+    });
+    cx.run_until_parked();
+    click_row(3, Modifiers::none(), MouseButton::Left, cx);
+    cx.simulate_keystrokes("shift-down");
+    results.update(cx, |p, cx| p.append(&token, vec![hit(0, "live", 1)], cx));
+    cx.run_until_parked();
+    copy_key(cx);
+    assert_eq!(clipboard(cx).as_deref(), Some("foo foo\nfoo"));
+    cx.simulate_keystrokes("shift-up");
+    copy_key(cx);
+    assert_eq!(clipboard(cx).as_deref(), Some("foo foo"));
+}
+
+#[gpui_kit::test]
+fn copy_all_includes_folded_files_and_searches_without_headings(cx: &mut TestAppContext) {
+    let (results, cx) = panel_with_results(cx);
+    // Fold the oldest search, then add a second search above it.
+    click_row(0, Modifiers::none(), MouseButton::Left, cx);
+    results.update(cx, |results, cx| {
+        results.add(
+            SearchRun::new("x", vec![file("c.txt", vec![hit(4, "x", 1)])], 1),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    assert_eq!(rows(&results, cx).len(), 4);
+    select_all_key(cx);
+    copy_key(cx);
+    assert_eq!(rows(&results, cx).len(), 9);
+    assert_eq!(clipboard(cx).as_deref(), Some("x\nfoo foo\nfoo\nx foo"));
+    // Copy must not drop or change results, and Delete must not delete an arbitrary row.
+    cx.simulate_keystrokes("delete");
+    assert_eq!(rows(&results, cx).len(), 9);
+    results.update(cx, |results, cx| results.clear(cx));
+    select_all_key(cx);
+    copy_key(cx);
+    assert_eq!(clipboard(cx).as_deref(), Some("x\nfoo foo\nfoo\nx foo"));
+}
+
+#[gpui_kit::test]
+fn mouse_multiselect_copies_in_panel_order_and_right_click_keeps_selection(
+    cx: &mut TestAppContext,
+) {
+    let (results, cx) = panel_with_results(cx);
+    let secondary = cx.update(|_, cx| Modifiers::secondary_key(cx));
+    click_row(5, Modifiers::none(), MouseButton::Left, cx);
+    click_row(2, secondary, MouseButton::Left, cx);
+    copy_key(cx);
+    assert_eq!(clipboard(cx).as_deref(), Some("foo foo\nx foo"));
+    click_row(5, Modifiers::none(), MouseButton::Right, cx);
+    // Remove is disabled for a multiple selection; Copy Selected Lines is the first action.
+    cx.simulate_keystrokes("down enter");
+    assert_eq!(clipboard(cx).as_deref(), Some("foo foo\nx foo"));
+    click_row(2, secondary, MouseButton::Left, cx);
+    copy_key(cx);
+    assert_eq!(clipboard(cx).as_deref(), Some("x foo"));
+    click_row(2, Modifiers::none(), MouseButton::Left, cx);
+    click_row(
+        5,
+        Modifiers {
+            shift: true,
+            ..Modifiers::none()
+        },
+        MouseButton::Left,
+        cx,
+    );
+    copy_key(cx);
+    assert_eq!(clipboard(cx).as_deref(), Some("foo foo\nfoo\nx foo"));
+    // A plain click resets the multiselection.
+    click_row(3, Modifiers::none(), MouseButton::Left, cx);
+    copy_key(cx);
+    assert_eq!(clipboard(cx).as_deref(), Some("foo"));
+    assert_eq!(selected(&results, cx), Some(3));
+}
+
+#[gpui_kit::test]
+fn keyboard_ranges_and_new_results_do_not_copy_stale_indices(cx: &mut TestAppContext) {
+    let (results, cx) = panel_with_results(cx);
+    cx.simulate_keystrokes("down down down shift-down shift-down shift-down");
+    copy_key(cx);
+    assert_eq!(clipboard(cx).as_deref(), Some("foo foo\nfoo\nx foo"));
+    cx.simulate_keystrokes("shift-up shift-up");
+    copy_key(cx);
+    assert_eq!(clipboard(cx).as_deref(), Some("foo foo\nfoo"));
+    results.update(cx, |results, cx| {
+        results.add(
+            SearchRun::new("z", vec![file("z.txt", vec![hit(0, "z", 1)])], 1),
+            cx,
+        );
+    });
+    // When no result is selected, leave the clipboard alone.
+    copy_key(cx);
+    assert_eq!(clipboard(cx).as_deref(), Some("foo foo\nfoo"));
+    cx.simulate_keystrokes("down down down");
+    copy_key(cx);
+    assert_eq!(clipboard(cx).as_deref(), Some("z"));
+}
+
 #[gpui_kit::test]
 fn a_search_heading_has_nothing_to_copy(cx: &mut TestAppContext) {
     let results = cx.new(SearchResults::new);

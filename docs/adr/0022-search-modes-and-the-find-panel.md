@@ -99,8 +99,15 @@ tabs: Find, Replace, Find in Files and Mark. Phase 3 brings Birchpad to that.
 - **Removing results**, which Notepad++ cannot do: Delete, or Remove in the right-click menu,
   takes the selected line, document or search out of the list. A document without lines left
   goes with it, and a search without documents left; the heading counts only what is still
-  listed ("of N searched" stays). The menu also has Copy Selected Line, Copy Selected Pathname,
+  listed ("of N searched" stays). Remove and Delete act on one selected row only.
+  The menu also has Copy Selected Lines, Copy Selected Pathname,
   Fold All, Unfold All and Clear All, as Notepad++'s has.
+- **Copying results:** Ctrl/Cmd-click toggles line selection, Shift-click or Shift+Up/Down
+  selects a range of matching lines, and Ctrl/Cmd+A unfolds and selects all matching lines
+  across the result history. Ctrl/Cmd+C and Copy Selected Lines copy previews in panel order,
+  without headers, paths or line-number prefixes. The per-line/per-match preference still
+  controls the rows copied; preview length is unchanged. Folding, removal and a new search
+  reset selection rather than retaining stale row indices.
 
 ### Incremental search
 

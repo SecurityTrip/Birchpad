@@ -1291,6 +1291,11 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
 - [x] Release 0.9.5: finalize the changelog and crate versions.
 - [ ] Check the 0.9.5 draft artifacts against the [release checklist](release-checklist.md) before publishing.
 
+### Release 0.9.6
+
+- [x] Multi-select and copy search result lines (Ctrl/Cmd-click, Shift-click, Ctrl/Cmd+A/C),
+      including folded results when selecting all ([#112](https://github.com/SecurityTrip/Birchpad/issues/112)).
+
 ### Release 1.0.0
 
 - [ ] 7.13 Verified on real systems: input methods (Windows TSF, macOS, IBus/Fcitx), screen

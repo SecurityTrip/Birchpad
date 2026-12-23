@@ -6,6 +6,12 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
+### Added
+
+- Select multiple search result lines with Ctrl/Cmd-click, Shift-click or Shift+Up/Down;
+  Ctrl/Cmd+A selects all results (including folded groups), and Ctrl/Cmd+C copies
+  their displayed line text in result order without headings or line-number prefixes.
+
 ## [0.9.5] - 2026-12-20
 
 ### Added

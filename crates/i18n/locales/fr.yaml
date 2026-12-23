@@ -1620,7 +1620,7 @@ search-extras:
 search-results:
   clear: "Effacer"
   clear-all: "Tout effacer"
-  copy-selected-line: "Copier la ligne sélectionnée"
+  copy-selected-lines: "Copier les lignes sélectionnées"
   copy-selected-pathname: "Copier le chemin sélectionné"
   find-in-these-search-results: "Rechercher dans ces résultats..."
   fold-all: "Tout replier"
