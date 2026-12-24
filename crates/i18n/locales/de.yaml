@@ -2124,11 +2124,10 @@ update:
 
 large-file:
   title: "Große Datei (schreibgeschützt)"
-  snapshot: "Eine private Kopie wird erstellt. Das kann Zeit und temporären Speicherplatz beanspruchen."
-  open-failed: "Die Kopie kann nicht geöffnet werden: {error}"
+  open-failed: "Protokoll nicht lesbar: {error}"
   query: "Exakter Text (Groß-/Kleinschreibung beachten)"
   offset: "Byteposition"
-  searching: "Kopie wird durchsucht…"
+  searching: "Suche…"
   match: "Treffer bei Byte {offset}"
   no-match: "Kein Treffer ab dieser Position bis zum Dateiende."
   invalid-offset: "Geben Sie eine Byteposition innerhalb der Datei ein."
@@ -2136,10 +2135,12 @@ large-file:
   previous: "Vorherige Seite"
   next: "Nächste Seite"
   find-next: "Weitersuchen"
-  snapshot-private: "Auf diesem Dateisystem konnte keine private temporäre Kopie erstellt werden."
-  source-changed: "Die Quelldatei wurde beim Kopieren geändert. Öffnen Sie sie erneut, wenn der Schreibvorgang beendet ist."
+  source-changed: "Die Datei wurde geändert. Aktualisieren Sie die Ansicht."
   invalid-query: "Geben Sie 1 bis {max} Bytes Suchtext ein."
   regular-only: "Die Großdateiansicht öffnet nur reguläre Dateien."
+  loading: "Erste Seite wird gelesen…"
+  refresh: "Aktualisieren"
+  utf16: "UTF-16 wird nicht unterstützt. Öffnen Sie ein UTF-8-Protokoll."
 sftp:
   address: "Entfernte Datei oder Ordner öffnen (sftp://host/path)"
   open: "Verbinden"

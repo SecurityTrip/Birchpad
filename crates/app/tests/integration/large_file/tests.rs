@@ -134,6 +134,144 @@ fn save_all_cannot_overwrite_an_open_log_from_another_tab(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+fn pending_reads_cannot_replace_the_refreshed_page(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("live.log");
+    std::fs::write(&path, "original").unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    let published = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let events = published.clone();
+    let (_subscription, (mut ready, release)) = workspace.update_in(cx, |workspace, window, cx| {
+        workspace
+            .dispatch(
+                &Invocation::with_args("file.open-large", json!({"path":path})),
+                window,
+                cx,
+            )
+            .unwrap();
+        let buffer = workspace.active_view(cx).unwrap().read(cx).buffer.clone();
+        let subscription = cx.subscribe(&buffer, move |_, buffer, event, cx| {
+            if matches!(event, birchpad::buffer::BufferEvent::Reloaded { .. }) {
+                events
+                    .borrow_mut()
+                    .push(buffer.read(cx).doc().text().to_string());
+            }
+        });
+        let viewer = OPENED.with(|opened| opened.borrow().as_ref().unwrap().upgrade().unwrap());
+        (
+            subscription,
+            viewer.update(cx, |viewer, _| viewer.hold_next_delivery()),
+        )
+    });
+    cx.run_until_parked();
+    assert_eq!(ready.try_recv().unwrap(), Some(true));
+    workspace.update_in(cx, |workspace, window, cx| {
+        // Hold foreground delivery until both the file and request are superseded.
+        std::fs::write(&path, "replacement").unwrap();
+        for _ in 0..10 {
+            workspace
+                .dispatch(&Invocation::new("file.reload"), window, cx)
+                .unwrap();
+        }
+    });
+    release.send(()).unwrap();
+    cx.run_until_parked();
+    assert_eq!(*published.borrow(), ["replacement"]);
+    assert_eq!(active_text(&workspace, cx), "replacement");
+}
+
+#[gpui_kit::test]
+fn a_queued_jump_does_not_hide_a_detected_source_error(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("live.log");
+    let away = dir.path().join("away.log");
+    std::fs::write(&path, "original").unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace
+            .dispatch(
+                &Invocation::with_args("file.open-large", json!({"path":path})),
+                window,
+                cx,
+            )
+            .unwrap();
+    });
+    cx.run_until_parked();
+    let viewer = OPENED.with(|opened| opened.borrow().as_ref().unwrap().upgrade().unwrap());
+    let (mut ready, release) = viewer.update_in(cx, |viewer, window, cx| {
+        viewer.jump_field().update(cx, |input, cx| {
+            input.set_value("0", window, cx);
+            input.focus(window, cx);
+        });
+        viewer.hold_next_delivery()
+    });
+    std::fs::rename(&path, &away).unwrap();
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(ready.try_recv().unwrap(), Some(false));
+    std::fs::rename(away, &path).unwrap();
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    release.send(()).unwrap();
+    cx.run_until_parked();
+    assert_eq!(active_text(&workspace, cx), "");
+    viewer.read_with(cx, |viewer, _| assert!(viewer.notice().is_some()));
+}
+
+#[gpui_kit::test]
+fn changed_log_disables_navigation_until_a_successful_refresh(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("live.log");
+    std::fs::write(&path, "old").unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace
+            .dispatch(
+                &Invocation::with_args("file.open-large", json!({"path":path})),
+                window,
+                cx,
+            )
+            .unwrap();
+    });
+    cx.run_until_parked();
+    let viewer = OPENED.with(|opened| opened.borrow().as_ref().unwrap().upgrade().unwrap());
+    assert_eq!(active_text(&workspace, cx), "old");
+    std::fs::write(&path, "old plus more").unwrap();
+    viewer.update_in(cx, |viewer, window, cx| {
+        viewer.jump_field().update(cx, |input, cx| {
+            input.set_value("0", window, cx);
+            input.focus(window, cx);
+        });
+    });
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(active_text(&workspace, cx), "");
+    let warning = viewer.read_with(cx, |viewer, _| viewer.notice().unwrap().to_owned());
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    viewer.read_with(cx, |viewer, _| {
+        assert_eq!(viewer.notice(), Some(warning.as_str()))
+    });
+    std::fs::remove_file(&path).unwrap();
+    for expected in ["", "fresh"] {
+        if !expected.is_empty() {
+            std::fs::write(&path, expected).unwrap();
+        }
+        workspace.update_in(cx, |workspace, window, cx| {
+            workspace
+                .dispatch(&Invocation::new("file.reload"), window, cx)
+                .unwrap();
+        });
+        cx.run_until_parked();
+        assert_eq!(tab_names(&workspace, cx), ["new 1", "live.log"]);
+        assert_eq!(active_text(&workspace, cx), expected);
+        viewer.read_with(cx, |viewer, _| {
+            assert_eq!(viewer.notice().is_some(), expected.is_empty())
+        });
+    }
+}
+
+#[gpui_kit::test]
 fn failed_open_can_be_closed_without_losing_edits(cx: &mut TestAppContext) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("missing.log");
@@ -212,7 +350,7 @@ fn log_is_copyable_but_never_writable(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn closing_before_snapshot_delivery_does_not_reopen_the_tab(cx: &mut TestAppContext) {
+fn closing_before_first_page_delivery_does_not_reopen_the_tab(cx: &mut TestAppContext) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("pending.log");
     std::fs::write(&path, "pending").unwrap();

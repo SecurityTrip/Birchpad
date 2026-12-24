@@ -1,5 +1,7 @@
 # ADR 0073: Large files as private, mapped snapshots
 
+The snapshot and mapping decisions below are superseded by [ADR 0086](0086-on-demand-log-reads.md).
+
 ## Decision
 
 Open and file drop route regular files over 2 GiB to the active pane as read-only

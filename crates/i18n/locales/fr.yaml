@@ -2126,11 +2126,10 @@ update:
 
 large-file:
   title: "Gros fichier (lecture seule)"
-  snapshot: "Création d’une copie privée. Cela peut prendre du temps et de la place sur le disque."
-  open-failed: "Impossible d’ouvrir la copie : {error}"
+  open-failed: "Impossible de lire le journal : {error}"
   query: "Texte exact (respecter la casse)"
   offset: "Position en octets"
-  searching: "Recherche dans la copie…"
+  searching: "Recherche…"
   match: "Résultat à l’octet {offset}"
   no-match: "Aucun résultat de cette position à la fin du fichier."
   invalid-offset: "Saisissez une position en octets dans le fichier."
@@ -2138,10 +2137,12 @@ large-file:
   previous: "Page précédente"
   next: "Page suivante"
   find-next: "Rechercher le suivant"
-  snapshot-private: "Impossible de créer une copie temporaire privée sur ce système de fichiers."
-  source-changed: "Le fichier source a changé pendant la copie. Rouvrez-le après la fin des écritures."
+  source-changed: "Le fichier a changé. Actualisez pour lire la nouvelle version."
   invalid-query: "Saisissez de 1 à {max} octets de texte à rechercher."
   regular-only: "Seuls les fichiers ordinaires peuvent être ouverts dans cette visionneuse."
+  loading: "Lecture de la première page…"
+  refresh: "Actualiser"
+  utf16: "UTF-16 non pris en charge. Ouvrez un journal UTF-8."
 sftp:
   address: "Ouvrir un fichier ou un dossier distant (sftp://host/path)"
   open: "Se connecter"

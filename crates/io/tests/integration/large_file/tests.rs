@@ -6,6 +6,30 @@ use std::{
 
 use birchpad_io::large_file::{LargeFile, MAX_QUERY_BYTES, PAGE_BYTES};
 
+#[cfg(windows)]
+#[test]
+#[allow(
+    unsafe_code,
+    reason = "lock a suffix of the test fixture until the handle closes"
+)]
+fn preview_does_not_read_a_locked_suffix() {
+    use std::os::windows::io::AsRawHandle as _;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("locked");
+    fs::write(&path, vec![b'a'; 16384]).unwrap();
+    let gate = fs::File::open(&path).unwrap();
+    // SAFETY: gate owns a live handle throughout the synchronous call.
+    let locked = unsafe {
+        windows_sys::Win32::Storage::FileSystem::LockFile(gate.as_raw_handle(), 8192, 0, 8192, 0)
+    };
+    assert_ne!(locked, 0);
+    let file = LargeFile::open(&path, &AtomicBool::new(false)).unwrap();
+    assert_eq!(file.page(0).unwrap().text, "a".repeat(PAGE_BYTES as usize));
+    assert!(file.page(8192).is_err());
+    drop(gate);
+    assert!(file.page(8192).is_ok());
+}
+
 #[test]
 fn preview_keeps_utf8_scalars_together_in_a_very_long_line() {
     let dir = tempfile::tempdir().unwrap();
@@ -27,9 +51,7 @@ fn preview_keeps_utf8_scalars_together_in_a_very_long_line() {
 }
 
 #[test]
-fn preview_and_search_remap_unaligned_read_only_windows() {
-    // A view starting one byte before a Windows 64 KiB mapping boundary
-    // exercises the library's offset adjustment on each remap.
+fn preview_and_search_read_unaligned_ranges() {
     let boundary = 64 * 1024;
     let marker = "page-64k";
     let dir = tempfile::tempdir().unwrap();
@@ -76,26 +98,77 @@ fn literal_search_spans_windows_and_can_continue_at_a_byte_offset() {
 }
 
 #[test]
-fn source_truncation_overwrite_and_replacement_do_not_change_mapped_bytes() {
+fn detected_changes_invalidate_reads_and_searches() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("live");
-    fs::write(&path, "original contents").unwrap();
     let cancel = AtomicBool::new(false);
+    for change in ["append", "truncate", "rewrite", "replace", "missing"] {
+        fs::write(&path, "first").unwrap();
+        let file = LargeFile::open(&path, &cancel).unwrap();
+        let modified = path.metadata().unwrap().modified().unwrap();
+        match change {
+            "append" => {
+                use std::io::Write as _;
+                OpenOptions::new()
+                    .append(true)
+                    .open(&path)
+                    .unwrap()
+                    .write_all(b" more")
+                    .unwrap();
+            }
+            "truncate" => fs::write(&path, "").unwrap(),
+            "rewrite" => {
+                fs::write(&path, "other").unwrap();
+                OpenOptions::new()
+                    .write(true)
+                    .open(&path)
+                    .unwrap()
+                    .set_modified(modified - std::time::Duration::from_secs(60))
+                    .unwrap();
+            }
+            "replace" => {
+                let replacement = dir.path().join("new");
+                fs::write(&replacement, "other").unwrap();
+                OpenOptions::new()
+                    .write(true)
+                    .open(&replacement)
+                    .unwrap()
+                    .set_modified(modified)
+                    .unwrap();
+                fs::rename(replacement, &path).unwrap();
+            }
+            _ => fs::remove_file(&path).unwrap(),
+        }
+        assert!(file.page(0).is_err(), "{change}");
+        assert!(file.find("first", 0, &cancel).is_err(), "{change}");
+    }
+}
+
+#[test]
+fn bom_and_malformed_sequences_keep_source_offsets() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bytes");
+    let cancel = AtomicBool::new(false);
+    for bom in [[0xff, 0xfe], [0xfe, 0xff]] {
+        fs::write(&path, bom).unwrap();
+        assert_eq!(
+            LargeFile::open(&path, &cancel).err().unwrap().kind(),
+            ErrorKind::InvalidData
+        );
+    }
+    fs::write(&path, b"\xef\xbb\xbfA\r\n\xffB").unwrap();
     let file = LargeFile::open(&path, &cancel).unwrap();
-
-    OpenOptions::new()
-        .write(true)
-        .truncate(true)
-        .open(&path)
-        .unwrap();
-    assert_eq!(file.page(0).unwrap().text, "original contents");
-    fs::write(&path, "overwritten").unwrap();
-    fs::remove_file(&path).unwrap();
-    fs::write(&path, "replacement").unwrap();
-
-    assert_eq!(file.page(0).unwrap().text, "original contents");
-    assert_eq!(file.find("contents", 0, &cancel).unwrap(), Some(9));
-    assert_eq!(file.find("replacement", 0, &cancel).unwrap(), None);
+    let page = file.page(1).unwrap();
+    assert_eq!(page.bytes, 3..8);
+    assert_eq!(page.text, "A\r\n�B");
+    assert_eq!(file.find("B", 0, &cancel).unwrap(), Some(7));
+    assert_eq!(file.page(8).unwrap().bytes, 8..8);
+    let mut bad = vec![b'a'; PAGE_BYTES as usize - 1];
+    bad.extend_from_slice(b"\xe2\x82Z");
+    fs::write(&path, bad).unwrap();
+    let file = LargeFile::open(&path, &cancel).unwrap();
+    assert_eq!(file.page(0).unwrap().bytes.end, PAGE_BYTES - 1);
+    assert_eq!(file.page(PAGE_BYTES).unwrap().text, "�Z");
 }
 
 #[test]
@@ -134,9 +207,6 @@ fn refusing_directories_and_cancelled_io_and_handling_empty_and_invalid_utf8() {
     assert_eq!(file.find("omega", 0, &cancel).unwrap(), Some(7));
 }
 
-// Other platforms may allocate dense temporary snapshots; Unix CI uses local sparse-capable
-// filesystems. This fixture exceeds the regular editor-open limit without allocating gigabytes.
-#[cfg(unix)]
 #[test]
 fn sparse_multigigabyte_file_can_preview_and_search_offsets_past_two_gibibytes() {
     use std::{

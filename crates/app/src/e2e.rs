@@ -61,6 +61,8 @@ struct Step {
     command: Option<String>,
     args: Option<serde_json::Value>,
     wait: Option<u64>,
+    wait_for_file: Option<PathBuf>,
+    log_offset: Option<u64>,
     files: Option<FilesStep>,
     find_all: Option<String>,
     report: Option<PathBuf>,
@@ -93,6 +95,7 @@ struct Report {
     results: Vec<String>,
     result_width: f32,
     status: Option<String>,
+    log_notice: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -132,6 +135,21 @@ async fn run(
     let mut errors = Vec::new();
     for (index, step) in script.step.into_iter().enumerate() {
         settle(window, workspace, cx).await;
+        if let Some(marker) = &step.wait_for_file {
+            let marker = dir.join(marker);
+            for _ in 0..400 {
+                if marker.is_file() {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(50))
+                    .await;
+            }
+            if !marker.is_file() {
+                errors.push("fixture barrier timed out".to_owned());
+            }
+            continue;
+        }
         if let Some(wait) = step.wait {
             cx.background_executor()
                 .timer(Duration::from_millis(wait))
@@ -210,6 +228,16 @@ fn perform(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<()> {
+    if let Some(offset) = step.log_offset {
+        let state = workspace.read(cx);
+        let view = state.active_view(cx).context("no active view")?;
+        let log = state
+            .logs
+            .get(&view.read(cx).buffer.entity_id())
+            .context("not a log")?
+            .clone();
+        log.update(cx, |log, cx| log.go_to(offset, cx));
+    }
     if let Some([width, height]) = step.window_size {
         window.resize(size(px(width as f32), px(height as f32)));
     }
@@ -320,6 +348,14 @@ fn report(workspace: &Entity<Workspace>, errors: Vec<String>, window: &Window, c
         window_size: [size.width.into(), size.height.into()],
         maximized: window.is_maximized(),
         tabs,
+        log_notice: active.as_ref().and_then(|view| {
+            workspace
+                .logs
+                .get(&view.read(cx).buffer.entity_id())?
+                .read(cx)
+                .notice()
+                .map(str::to_owned)
+        }),
         active: active.and_then(|active| views.iter().position(|view| *view == active)),
         errors,
         result_width: workspace.search_results.read(cx).horizontal_range(),

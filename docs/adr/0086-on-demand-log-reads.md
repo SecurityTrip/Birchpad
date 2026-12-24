@@ -1,0 +1,29 @@
+# ADR 0086: Read log tabs on demand
+
+## Decision
+
+Keep the protected workspace tab from ADR 0073. Supersede its snapshot and mapping
+strategy. Waiting for EOF delays the first page and can require gigabytes of temporary
+space. As with the CSV viewer (ADR 0085), refuse navigation across detected revisions.
+
+Hold an open regular file identity (device and inode on Unix, volume and file index on
+Windows), length and modification time. Reopen the path for independent reads. Compare
+the open handle and current path against the retained revision before publishing a range.
+Never map mutable files. Only the displayed fragment enters the selection editor.
+Read 4 KiB plus scalar boundary context per page and up to 1 MiB plus query overlap
+per search block. A viewport request preempts a scan. Keep one active request and only
+the latest pending request per tab. Closing or replacing work invalidates its deliveries.
+A blocked OS read can delay cancellation until the read returns.
+
+Offsets count source bytes including an initial UTF-8 BOM, which is hidden. Reject
+UTF-16 BOMs. Decode invalid sequences as U+FFFD for display only. Exact matches use
+original bytes. No legacy encoding detection, temporary copy or automatic following.
+
+## Consequences
+
+These checks cannot provide an atomic snapshot. Writes after the last check, coarse or
+preserved timestamps, delayed metadata updates and file identifier collisions can hide
+changes. Recheck on the next request. On a detected change or read failure, clear the
+page and search destination and disable navigation. Refresh explicitly reopens the same
+path at the beginning in the same tab. Retry after the writer stops or access returns.
+The CSV viewer and editable document loading are unchanged.

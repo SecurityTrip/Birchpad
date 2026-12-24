@@ -82,6 +82,18 @@ pub fn open_file(data: &[u8]) -> bool {
     let Some((&choice, bytes)) = data.split_first() else {
         return true;
     };
+    // Log pages must never split a scalar or create extra replacement characters.
+    let log = match birchpad_io::sniff_bom(bytes) {
+        Some(Encoding::Utf8) => &bytes[3..],
+        _ => bytes,
+    };
+    let at = usize::from(choice) % (log.len() + 1);
+    let split = birchpad_io::large_file::utf8_boundary(log, at);
+    assert!(split <= at && at - split <= 3);
+    let mut joined = String::from_utf8_lossy(&log[..split]).into_owned();
+    joined.push_str(&String::from_utf8_lossy(&log[split..]));
+    assert_eq!(joined, String::from_utf8_lossy(log));
+
     let encodings = encodings();
     let encoding = usize::from(choice)
         .checked_sub(1)

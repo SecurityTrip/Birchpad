@@ -493,6 +493,70 @@ fn a_read_only_file_and_a_failed_step_change_nothing() {
 }
 
 #[test]
+fn changed_log_can_be_refreshed_after_a_failed_retry() {
+    let install = Install::new();
+    let path = install.path("sample.log");
+    fs::write(&path, "\u{feff}original").unwrap();
+    let mut run = install.spawn(
+        &[],
+        r#"
+        [[step]]
+        command = "file.open-large"
+        args = { path = "sample.log" }
+        [[step]]
+        report = "opened.json"
+        [[step]]
+        wait_for_file = "changed"
+        [[step]]
+        log_offset = 1
+        [[step]]
+        report = "stale.json"
+        [[step]]
+        wait_for_file = "deleted"
+        [[step]]
+        command = "file.reload"
+        [[step]]
+        report = "failed.json"
+        [[step]]
+        wait_for_file = "restored"
+        [[step]]
+        command = "file.reload"
+        [[step]]
+        report = "fresh.json"
+        [[step]]
+        command = "file.exit"
+    "#,
+    );
+    run.wait_for("opened.json");
+    fs::write(&path, "changed contents").unwrap();
+    fs::write(install.path("changed"), "").unwrap();
+    run.wait_for("stale.json");
+    fs::remove_file(&path).unwrap();
+    fs::write(install.path("deleted"), "").unwrap();
+    run.wait_for("failed.json");
+    fs::write(&path, b"fresh\xFF").unwrap();
+    fs::write(install.path("restored"), "").unwrap();
+    let reports = run.wait();
+    for (name, expected) in [
+        ("opened", "original"),
+        ("stale", ""),
+        ("failed", ""),
+        ("fresh", "fresh�"),
+    ] {
+        let report = reports.get(&format!("{name}.json"));
+        let initial = reports.get("opened.json");
+        assert_eq!(report["active"], initial["active"]);
+        assert_eq!(
+            report["tabs"].as_array().unwrap().len(),
+            initial["tabs"].as_array().unwrap().len()
+        );
+        let index = report["active"].as_u64().unwrap() as usize;
+        assert_eq!(report["tabs"][index]["text"], expected);
+        assert_eq!(report["log_notice"].is_string(), expected.is_empty());
+    }
+}
+
+#[test]
 fn protected_log_opens_beside_unsaved_work() {
     let install = Install::new();
     fs::write(install.path("neighbor.txt"), "original").unwrap();

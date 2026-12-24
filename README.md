@@ -98,8 +98,11 @@ pre-releases; set `updates.channel = "nightly"` to get them as updates.
 - Open or drop a file larger than 2 GiB to read it in a read-only tab. For a smaller file,
   choose **File > Open Large File Read-Only…**. An already open file keeps its edits.
   Select and copy text on the current page, jump to a byte offset or search for exact
-  UTF-8 text. Preparing the private snapshot takes time and temporary disk space.
-  Save All skips this tab. Close and reopen it to see changes on disk.
+  UTF-8 text. Save All skips this tab. Pages load on demand without a temporary copy.
+  An initial UTF-8 BOM is hidden. Invalid sequences appear as � and UTF-16 is refused.
+  Offsets include the BOM. A detected change stops navigation. Choose **Refresh**
+  to read the file again from the start, including after it grows. Changes may go
+  unnoticed if file metadata stays the same.
 - **File > Open via SFTP…** opens an existing file or folder from
   `sftp://[user@]host/absolute/path`. Install OpenSSH and configure keys and a trusted host
   first. Save writes to the remote file; Save As makes a local copy. Remote text files are

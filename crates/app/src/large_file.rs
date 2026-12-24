@@ -117,6 +117,39 @@ impl Workspace {
     }
 }
 
+enum Request {
+    Refresh(PathBuf),
+    Page(Arc<LargeFile>, u64),
+    Find(Arc<LargeFile>, String, u64),
+}
+
+enum Delivery {
+    Open(Arc<LargeFile>, Page),
+    Page(u64, Page),
+    Match(String, u64, Page),
+    Missing,
+}
+
+impl Request {
+    fn read(self, stop: &AtomicBool) -> std::io::Result<Delivery> {
+        if stop.load(Ordering::Relaxed) {
+            return Err(std::io::ErrorKind::Interrupted.into());
+        }
+        Ok(match self {
+            Self::Refresh(path) => {
+                let file = LargeFile::open(&path, stop)?;
+                let page = file.page(0)?;
+                Delivery::Open(Arc::new(file), page)
+            }
+            Self::Page(file, offset) => Delivery::Page(offset, file.page(offset)?),
+            Self::Find(file, query, from) => match file.find(&query, from, stop)? {
+                Some(offset) => Delivery::Match(query, offset, file.page(offset)?),
+                None => Delivery::Missing,
+            },
+        })
+    }
+}
+
 /// Kept by the workspace until the last view of this source closes.
 pub struct LargeFileViewer {
     buffer: Entity<Buffer>,
@@ -124,6 +157,13 @@ pub struct LargeFileViewer {
     page: Option<Page>,
     /// Logical offset before snapping to a UTF-8 scalar.
     offset: u64,
+    path: PathBuf,
+    pending: Option<Request>,
+    #[cfg(feature = "test-support")]
+    delivery_gate: Option<(
+        futures::channel::oneshot::Sender<bool>,
+        futures::channel::oneshot::Receiver<()>,
+    )>,
     busy: bool,
     notice: Option<String>,
     query: Entity<InputState>,
@@ -160,45 +200,38 @@ impl LargeFileViewer {
                 }
             }),
         ];
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let stop = cancelled.clone();
-        let task = cx.background_executor().spawn(async move {
-            let file = LargeFile::open(&path, &stop)?;
-            let page = file.page(0)?;
-            std::io::Result::Ok((Arc::new(file), page))
-        });
-        cx.spawn(async move |this, cx| {
-            let opened = task.await;
-            this.update(cx, |viewer, cx| {
-                viewer.busy = false;
-                match opened {
-                    Ok((file, page)) => {
-                        viewer.file = Some(file);
-                        viewer.show_page(page, cx);
-                        viewer.notice = None;
-                    }
-                    Err(error) => {
-                        viewer.notice = Some(t!("large-file.open-failed", error = error));
-                    }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-        Self {
+        let mut viewer = Self {
+            path,
+            pending: None,
+            #[cfg(feature = "test-support")]
+            delivery_gate: None,
             buffer,
             file: None,
             page: None,
             offset: 0,
-            busy: true,
-            notice: Some(t!("large-file.snapshot")),
+            busy: false,
+            notice: None,
             query,
             jump,
             last_match: None,
-            cancelled,
+            cancelled: Arc::default(),
             _inputs: inputs,
-        }
+        };
+        viewer.refresh(cx);
+        viewer
+    }
+
+    #[cfg(feature = "test-support")]
+    pub fn hold_next_delivery(
+        &mut self,
+    ) -> (
+        futures::channel::oneshot::Receiver<bool>,
+        futures::channel::oneshot::Sender<()>,
+    ) {
+        let (ready, result) = futures::channel::oneshot::channel();
+        let (release, wait) = futures::channel::oneshot::channel();
+        self.delivery_gate = Some((ready, wait));
+        (result, release)
     }
 
     #[cfg(feature = "e2e")]
@@ -221,7 +254,7 @@ impl LargeFileViewer {
         self.jump.clone()
     }
 
-    #[cfg(feature = "test-support")]
+    #[cfg(any(feature = "test-support", feature = "e2e"))]
     pub fn notice(&self) -> Option<&str> {
         self.notice.as_deref()
     }
@@ -242,38 +275,20 @@ impl LargeFileViewer {
             .as_ref()
             .filter(|(previous, _)| previous == &query)
             .map_or(self.offset, |(_, found)| found + 1);
-        let stop = self.cancelled.clone();
-        let task = cx.background_executor().spawn(async move {
-            let offset = file.find(&query, from, &stop)?;
-            offset
-                .map(|offset| Ok::<_, std::io::Error>((query, offset, file.page(offset)?)))
-                .transpose()
-        });
-        self.busy = true;
+        let max = birchpad_io::large_file::MAX_QUERY_BYTES;
+        if query.is_empty() || query.len() > max {
+            self.notice = Some(t!("large-file.invalid-query", max = max));
+            cx.notify();
+            return;
+        }
         self.notice = Some(t!("large-file.searching"));
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
-            this.update(cx, |viewer, cx| {
-                viewer.busy = false;
-                viewer.notice = Some(match result {
-                    Ok(Some((query, offset, page))) => {
-                        viewer.offset = offset;
-                        viewer.show_page(page, cx);
-                        viewer.last_match = Some((query, offset));
-                        t!("large-file.match", offset = offset)
-                    }
-                    Ok(None) => t!("large-file.no-match"),
-                    Err(error) => error.to_string(),
-                });
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+        self.request(Request::Find(file, query, from), cx);
     }
 
     fn jump(&mut self, cx: &mut Context<Self>) {
+        if self.file.is_none() {
+            return;
+        }
         let found = self
             .jump
             .read(cx)
@@ -290,37 +305,99 @@ impl LargeFileViewer {
         }
     }
 
-    fn go_to(&mut self, offset: u64, cx: &mut Context<Self>) {
-        let Some(file) = self.file.clone().filter(|_| !self.busy) else {
+    pub(crate) fn go_to(&mut self, offset: u64, cx: &mut Context<Self>) {
+        let Some(file) = self.file.clone() else {
             return;
         };
-        let stop = self.cancelled.clone();
-        let task = cx.background_executor().spawn(async move {
-            if stop.load(Ordering::Relaxed) {
-                return Err(std::io::ErrorKind::Interrupted.into());
-            }
-            file.page(offset)
-        });
-        self.busy = true;
         self.notice = None;
         self.last_match = None;
+        self.request(Request::Page(file, offset), cx);
+    }
+
+    fn invalidate(&mut self, cx: &mut Context<Self>) {
+        self.file = None;
+        self.last_match = None;
+        self.offset = 0;
+        if self.page.take().is_some() {
+            self.buffer
+                .update(cx, |buffer, cx| buffer.show_log_page("", cx));
+        }
+    }
+
+    pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.invalidate(cx);
+        self.notice = Some(t!("large-file.loading"));
+        self.request(Request::Refresh(self.path.clone()), cx);
+    }
+
+    /// One worker and one replaceable slot. Superseded deliveries release the
+    /// slot without publishing even if cancellation arrived after the read.
+    fn request(&mut self, request: Request, cx: &mut Context<Self>) {
         cx.notify();
+        if self.busy {
+            self.cancelled.store(true, Ordering::Relaxed);
+            self.pending = Some(request);
+            return;
+        }
+        self.busy = true;
+        self.cancelled = Arc::default();
+        let stop = self.cancelled.clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { request.read(&stop) });
         cx.spawn(async move |this, cx| {
-            let page = task.await;
+            let result = task.await;
+            #[cfg(feature = "test-support")]
+            if let Ok(Some((ready, wait))) =
+                this.update(cx, |viewer, _| viewer.delivery_gate.take())
+            {
+                let _ = ready.send(result.is_ok());
+                let _ = wait.await;
+            }
             this.update(cx, |viewer, cx| {
                 viewer.busy = false;
-                match page {
-                    Ok(page) => {
-                        viewer.show_page(page, cx);
-                        viewer.offset = offset;
-                    }
-                    Err(error) => viewer.notice = Some(error.to_string()),
+                // Only an explicit refresh may recover from a detected source error.
+                if let Some(next) = viewer.pending.take()
+                    && (matches!(next, Request::Refresh(_))
+                        || result
+                            .as_ref()
+                            .err()
+                            .is_none_or(|error| error.kind() == std::io::ErrorKind::Interrupted))
+                {
+                    viewer.request(next, cx);
+                    return;
                 }
-                cx.notify();
+                viewer.deliver(result, cx);
             })
             .ok();
         })
         .detach();
+    }
+
+    fn deliver(&mut self, result: std::io::Result<Delivery>, cx: &mut Context<Self>) {
+        self.notice = None;
+        match result {
+            Ok(Delivery::Open(file, page)) => {
+                self.file = Some(file);
+                self.show_page(page, cx);
+            }
+            Ok(Delivery::Page(offset, page)) => {
+                self.offset = offset;
+                self.show_page(page, cx);
+            }
+            Ok(Delivery::Match(query, offset, page)) => {
+                self.offset = offset;
+                self.last_match = Some((query, offset));
+                self.show_page(page, cx);
+                self.notice = Some(t!("large-file.match", offset = offset));
+            }
+            Ok(Delivery::Missing) => self.notice = Some(t!("large-file.no-match")),
+            Err(error) => {
+                self.invalidate(cx);
+                self.notice = Some(t!("large-file.open-failed", error = error));
+            }
+        }
+        cx.notify();
     }
 }
 
@@ -328,14 +405,19 @@ impl Render for LargeFileViewer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let len = self.file.as_ref().map_or(0, |file| file.len());
         let next = self.offset.saturating_add(PAGE_BYTES);
-        let unavailable = self.file.is_none() || self.busy;
-        let mut layout = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .p_2()
-            .min_w_0()
-            .child(t!("large-file.title"));
+        let unavailable = self.file.is_none();
+        let mut layout = div().flex().flex_col().gap_1().p_2().min_w_0().child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(t!("large-file.title"))
+                .child(
+                    Button::new("log-refresh")
+                        .label(t!("large-file.refresh"))
+                        .on_click(cx.listener(|viewer, _, _, cx| viewer.refresh(cx))),
+                ),
+        );
         if let Some(page) = self.page.as_ref() {
             layout = layout
                 .child(t!(
@@ -380,7 +462,7 @@ impl Render for LargeFileViewer {
                         .child(
                             Button::new("large-file-find")
                                 .label(t!("large-file.find-next"))
-                                .disabled(unavailable)
+                                .disabled(unavailable || self.busy)
                                 .on_click(cx.listener(|viewer, _, _, cx| viewer.find(cx))),
                         ),
                 );

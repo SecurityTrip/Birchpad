@@ -2138,11 +2138,10 @@ update:
 
 large-file:
   title: "Archivo grande (solo lectura)"
-  snapshot: "Preparando una copia privada. Puede llevar tiempo y ocupar espacio temporal en disco."
-  open-failed: "No se pudo abrir la copia: {error}"
+  open-failed: "No se puede leer el registro: {error}"
   query: "Texto exacto (distingue mayúsculas)"
   offset: "Posición en bytes"
-  searching: "Buscando en la copia…"
+  searching: "Buscando…"
   match: "Coincidencia en el byte {offset}"
   no-match: "No hay coincidencias desde esta posición hasta el fin del archivo."
   invalid-offset: "Introduce una posición en bytes dentro del archivo."
@@ -2150,10 +2149,12 @@ large-file:
   previous: "Página anterior"
   next: "Página siguiente"
   find-next: "Buscar siguiente"
-  snapshot-private: "No se pudo crear una copia temporal privada en este sistema de archivos."
-  source-changed: "El archivo original cambió al copiarse. Vuelve a abrirlo cuando termine la escritura."
+  source-changed: "El archivo cambió. Actualice para leer la nueva versión."
   invalid-query: "Introduce de 1 a {max} bytes para la búsqueda."
   regular-only: "Este visor solo permite abrir archivos ordinarios."
+  loading: "Leyendo la primera página…"
+  refresh: "Actualizar"
+  utf16: "UTF-16 no es compatible. Abra un registro UTF-8."
 sftp:
   address: "Abrir un archivo o una carpeta remotos (sftp://host/path)"
   open: "Conectar"
