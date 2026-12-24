@@ -507,7 +507,9 @@ impl Workspace {
                 }
             }
             BufferEvent::StateChanged | BufferEvent::Reloaded { .. } => {
-                if matches!(event, BufferEvent::Reloaded { .. }) {
+                if matches!(event, BufferEvent::Reloaded { .. })
+                    && !self.same_log_search(buffer, cx)
+                {
                     self.invalidate_search(buffer, cx);
                 }
                 if let BufferEvent::Reloaded { previous: Some(_) } = event {

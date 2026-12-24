@@ -102,6 +102,10 @@ pre-releases; set `updates.channel = "nightly"` to get them as updates.
   **Shift+F3** to select the next or previous match, even during indexing.
   **Wrap around** continues at the opposite end. A displayed replacement
   character matches only if the file contains its actual UTF-8 bytes.
+  Choose **Find All** to see matches as the scan runs. Double-click a row
+  or use F4 and Shift+F4 to select its match in the log. **Stop** keeps partial
+  counts but disables jumps from that group. Long excerpts are clipped. After
+  16 MiB of preview text per search, rows show just the search term.
   Save All skips this tab. Text loads on demand without a temporary copy.
   While lines are indexed, **Ctrl+G** jumps within the indexed prefix. Cancel stops
   indexing and Refresh starts it again. Once complete, use the wheel, scrollbars,

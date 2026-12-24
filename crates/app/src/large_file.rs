@@ -96,6 +96,17 @@ impl Workspace {
         });
         #[cfg(feature = "test-support")]
         OPENED.with(|opened| *opened.borrow_mut() = Some(viewer.downgrade()));
+        cx.subscribe_in(
+            &viewer,
+            window,
+            |workspace, log, _: &FindAll, window, cx| {
+                if workspace.active_log(cx).as_ref() == Some(&log) {
+                    let pattern = log.read(cx).query.read(cx).value().to_string();
+                    workspace.find_all_log(pattern, window, cx);
+                }
+            },
+        )
+        .detach();
         self.logs.insert(buffer.entity_id(), viewer);
     }
 
@@ -133,7 +144,11 @@ impl Workspace {
     }
 }
 
+struct FindAll;
+impl gpui_kit::EventEmitter<FindAll> for LargeFileViewer {}
+
 enum Request {
+    Reveal(Arc<LargeFile>, std::ops::Range<u64>, std::sync::Weak<()>),
     Refresh(PathBuf),
     Page(Arc<LargeFile>, u64),
     Find(Arc<LargeFile>, String, u64, Direction, bool),
@@ -142,7 +157,7 @@ enum Request {
 enum Delivery {
     Open(Arc<LargeFile>, Page),
     Page(Page),
-    Match(usize, Page),
+    Match(usize, Page, Option<std::sync::Weak<()>>),
     Missing,
 }
 
@@ -157,10 +172,15 @@ impl Request {
                 let page = file.viewport(0)?;
                 Delivery::Open(Arc::new(file), page)
             }
+            Self::Reveal(file, span, group) => Delivery::Match(
+                (span.end - span.start) as usize,
+                file.match_viewport(span)?,
+                Some(group),
+            ),
             Self::Page(file, offset) => Delivery::Page(file.viewport(offset)?),
             Self::Find(file, query, from, direction, wrap) => {
                 match file.literal(&query, from, direction, wrap, stop)? {
-                    Some(span) => Delivery::Match(query.len(), file.match_viewport(span)?),
+                    Some(span) => Delivery::Match(query.len(), file.match_viewport(span)?, None),
                     None => Delivery::Missing,
                 }
             }
@@ -171,7 +191,8 @@ impl Request {
 /// Kept by the workspace until the last view of this source closes.
 pub struct LargeFileViewer {
     buffer: Entity<Buffer>,
-    file: Option<Arc<LargeFile>>,
+    pub(crate) file: Option<Arc<LargeFile>>,
+    pub(crate) revision: Arc<()>,
     page: Option<Page>,
     pub(crate) view: gpui_kit::WeakEntity<EditorView>,
     pub(crate) bar: Entity<FindBar>,
@@ -256,6 +277,7 @@ impl LargeFileViewer {
             delivery_gate: None,
             buffer,
             file: None,
+            revision: Arc::new(()),
             page: None,
             view,
             bar,
@@ -351,6 +373,7 @@ impl LargeFileViewer {
         self.index = indexing::Indexing::default();
         self.cancelled.store(true, Ordering::Relaxed);
         self.pending = None;
+        self.revision = Arc::new(());
         self.file = None;
         self.searching = None;
 
@@ -361,7 +384,7 @@ impl LargeFileViewer {
         }
     }
 
-    pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
+    pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.invalidate(cx);
         self.notice = Some(t!("large-file.loading"));
         self.request(Request::Refresh(self.path.clone()), cx);
@@ -438,7 +461,10 @@ impl LargeFileViewer {
                 self.show_page(page, cx);
             }
             Ok(Delivery::Page(page)) => self.show_page(page, cx),
-            Ok(Delivery::Match(len, page)) => {
+            Ok(Delivery::Match(len, page, group)) => {
+                if group.is_some_and(|g| g.upgrade().is_none()) {
+                    return;
+                }
                 let Some((_, view)) = search else { return };
                 if view.upgrade().is_none() {
                     return;
@@ -544,6 +570,12 @@ impl Render for LargeFileViewer {
                                 .on_click(cx.listener(|viewer, _, _, cx| {
                                     viewer.find(Direction::Forward, cx)
                                 })),
+                        )
+                        .child(
+                            Button::new("log-find-all")
+                                .label(t!("find.find-all"))
+                                .tooltip(t!("find.find-all-in-current-document"))
+                                .on_click(cx.listener(|_, _, _, cx| cx.emit(FindAll))),
                         ),
                 );
         }

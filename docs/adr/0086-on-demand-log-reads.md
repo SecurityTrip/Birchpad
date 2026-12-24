@@ -47,6 +47,22 @@ The worker reads the matching fragment without waiting for the index. A changed
 query retires its request. Recheck the revision before publishing a hit or miss
 and select only in the originating view, without activating it.
 
+## Find All in a log
+
+Use the current-document worker queue, four queued batches, frame budget and
+generation checks. Bypass the editable snapshot cache. A sequential cursor carries
+the previous match end and line state across 1 MiB reads with bounded lookahead.
+This preserves non-overlap even for a pattern such as `aba` in `ababa`. No worker
+can outrun an earlier block. Deliver up to 512 rows at a time.
+
+In a log result, the target and preview start are absolute source bytes. Line
+numbers remain zero-based internally. The target can extend beyond the displayed
+excerpt. Each search stores up to 16 MiB of contextual text, then shares the
+literal across subsequent rows. Row metadata and visible highlights still scale
+with the number of matching rows. A result jump requires both its group and its
+log revision to remain live. Stop and removal retire the group. Refresh and
+invalidation retire the revision. Reading another fragment leaves both intact.
+
 ## Consequences
 
 These checks cannot provide an atomic snapshot. Writes after the last check, coarse or

@@ -2148,6 +2148,8 @@ large-file:
   not-indexed: "Ligne non indexée. Actualisez pour relancer l’indexation."
   invalid-line: "Saisissez un numéro de ligne valide."
   unsupported: "Seul le texte exact sensible à la casse est pris en charge."
+  matching-lines: "Lignes correspondantes : {count}"
+  no-filter: "Recherchez dans le journal. Les extraits peuvent être tronqués."
 sftp:
   address: "Ouvrir un fichier ou un dossier distant (sftp://host/path)"
   open: "Se connecter"

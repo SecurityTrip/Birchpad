@@ -207,6 +207,10 @@ async fn settle(window: AnyWindowHandle, workspace: &Entity<Workspace>, cx: &mut
 
 fn find_all(workspace: &Entity<Workspace>, pattern: &str, window: &mut Window, cx: &mut App) {
     workspace.update(cx, |workspace, cx| {
+        if workspace.log_active(cx) {
+            workspace.find_all_log(pattern.to_owned(), window, cx);
+            return;
+        }
         let bar = workspace.find_bar.clone();
         bar.update(cx, |bar, cx| {
             bar.show(

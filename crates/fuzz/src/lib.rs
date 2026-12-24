@@ -97,6 +97,27 @@ pub fn open_file(data: &[u8]) -> bool {
     assert!(index.line_start(line + 1).is_none_or(|next| next > byte));
     let split = birchpad_io::large_file::utf8_boundary(log, at);
     assert!(split <= at && at - split <= 3);
+    let needle = if choice % 2 == 0 { "�" } else { "a" };
+    let mut scan = birchpad_io::large_file::LogResults::from_bytes(bytes, needle, true).unwrap();
+    let mut hits = 0;
+    while let Some(batch) = scan
+        .next_batch(&std::sync::atomic::AtomicBool::new(false))
+        .unwrap()
+    {
+        for row in batch {
+            assert_eq!(&bytes[row.target], needle.as_bytes());
+            for span in row.highlights {
+                assert_eq!(&row.text[span], needle);
+            }
+            hits += row.matches;
+        }
+    }
+    assert_eq!(
+        hits,
+        log.windows(needle.len())
+            .filter(|s| *s == needle.as_bytes())
+            .count()
+    );
     let page = birchpad_io::large_file::Page::decode(0, log);
     assert_eq!(
         page.source_offset(String::from_utf8_lossy(&log[..split]).len()),

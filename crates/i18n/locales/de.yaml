@@ -2146,6 +2146,8 @@ large-file:
   not-indexed: "Zeile noch nicht indiziert. Zum Neustart aktualisieren."
   invalid-line: "Geben Sie eine gültige Zeilennummer ein."
   unsupported: "Nur exakter Text mit Groß- und Kleinschreibung wird unterstützt."
+  matching-lines: "Trefferzeilen: {count}"
+  no-filter: "Durchsuchen Sie die Protokolldatei. Die Vorschau kann gekürzt sein."
 sftp:
   address: "Entfernte Datei oder Ordner öffnen (sftp://host/path)"
   open: "Verbinden"

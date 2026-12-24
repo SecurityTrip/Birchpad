@@ -660,6 +660,46 @@ fn log_find_copies_the_wrapped_selection_in_both_directions() {
 }
 
 #[test]
+fn log_find_all_navigates_beyond_two_gibibytes() {
+    use std::io::{Seek, SeekFrom, Write};
+    let install = Install::new();
+    let mut file = fs::File::create(install.path("results.log")).unwrap();
+    file.write_all(b"foo foo\r\n").unwrap();
+    file.seek(SeekFrom::Start((2 << 30) + 17)).unwrap();
+    file.write_all(b"foo end").unwrap();
+    drop(file);
+    let run = install.run(
+        &["results.log"],
+        r#"
+        [[step]]
+        find_all = "foo"
+        [[step]]
+        command = "search.next-result"
+        [[step]]
+        command = "search.next-result"
+        [[step]]
+        command = "edit.copy"
+        expect_clipboard = "foo"
+        report = "far.json"
+        [[step]]
+        command = "search.previous-result"
+        [[step]]
+        report = "back.json"
+        [[step]]
+        command = "file.exit"
+    "#,
+    );
+    let far = run.get("far.json");
+    let index = far["active"].as_u64().unwrap() as usize;
+    assert_eq!(far["tabs"][index]["name"], "results.log");
+    assert_eq!(far["log_line"], 2);
+    assert_eq!(far["tabs"][index]["text"], "foo end");
+    assert!(far["results"][0].as_str().unwrap().contains("3 hits"));
+    assert_eq!(far["results"].as_array().unwrap().len(), 4);
+    assert_eq!(run.get("back.json")["log_line"], 1);
+}
+
+#[test]
 fn protected_log_opens_beside_unsaved_work() {
     let install = Install::new();
     fs::write(install.path("neighbor.txt"), "original").unwrap();

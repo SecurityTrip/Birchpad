@@ -2148,6 +2148,8 @@ large-file:
   not-indexed: "This line has not been indexed yet. Refresh to restart a stopped index."
   invalid-line: "Enter a line number within the file."
   unsupported: "Log tabs support exact case-sensitive text only."
+  matching-lines: "Matching lines: {count}"
+  no-filter: "Search the log directly. Result previews may be clipped."
 sftp:
   address: "Open remote file or folder (sftp://host/path)"
   open: "Connect"

@@ -49,6 +49,12 @@ const ROW_HEIGHT: f32 = 20.;
 pub enum ResultLocation {
     /// An open document.
     Buffer(WeakEntity<Buffer>),
+    /// Absolute byte targets are valid only during the originating log revision.
+    Log {
+        buffer: WeakEntity<Buffer>,
+        revision: std::sync::Weak<()>,
+        group: std::sync::Weak<()>,
+    },
     /// A file on disk (Find in Files).
     File(PathBuf),
 }
@@ -60,12 +66,28 @@ pub struct FileResults {
     pub name: String,
     pub lines: Vec<LineHit>,
     pub hits: usize,
+    matching_lines: usize,
+    // A late jump loses its destination when a group is stopped or deleted.
+    navigation: Option<Arc<()>>,
     collapsed: bool,
 }
 
 impl FileResults {
+    pub fn log(buffer: WeakEntity<Buffer>, revision: std::sync::Weak<()>, name: String) -> Self {
+        let guard = Arc::new(());
+        let location = ResultLocation::Log {
+            buffer,
+            revision,
+            group: Arc::downgrade(&guard),
+        };
+        let mut file = Self::new(location, name, Vec::new(), 0);
+        file.navigation = Some(guard);
+        file
+    }
     pub fn new(location: ResultLocation, name: String, lines: Vec<LineHit>, hits: usize) -> Self {
         Self {
+            matching_lines: 0,
+            navigation: None,
             location,
             name,
             lines,
@@ -140,6 +162,16 @@ impl SearchRun {
                 pattern = self.pattern,
                 found = found
             ),
+        };
+        let title = if let [file] = self.files.as_slice()
+            && matches!(file.location, ResultLocation::Log { .. })
+        {
+            format!(
+                "{title} · {}",
+                t!("large-file.matching-lines", count = file.matching_lines)
+            )
+        } else {
+            title
         };
         match &self.status {
             Some(status) => format!("{title} — {status}"),
@@ -451,6 +483,9 @@ impl SearchResults {
         if let Some(stream) = self.stream.take() {
             stream.cancel.store(true, Ordering::Relaxed);
             self.wrapped_rows().resolve_pending();
+            for file in &mut self.runs[0].files {
+                file.navigation = None;
+            }
             self.runs[0].status = Some(t!("find-in-files.stopped"));
             cx.emit(SearchResultsEvent::Stopped(stream.cancel));
             cx.notify();
@@ -503,6 +538,15 @@ impl SearchResults {
         let file = &mut run.files[0];
         let old = file.lines.len();
         file.hits += lines.iter().map(|line| line.matches).sum::<usize>();
+        if matches!(file.location, ResultLocation::Log { .. }) {
+            let mut last = file.lines.last().map(|row| row.line);
+            for row in &lines {
+                if last != Some(row.line) {
+                    file.matching_lines += 1;
+                    last = Some(row.line);
+                }
+            }
+        }
         append_lines(&mut file.lines, lines, stream.one_per_line);
         if !run.collapsed && !file.collapsed {
             let at = if first { 1 } else { 2 + old };
@@ -672,6 +716,13 @@ impl SearchResults {
                 let file = &mut self.runs[r].files[f];
                 let line = file.lines.remove(l);
                 file.hits = file.hits.saturating_sub(line.matches);
+                if matches!(file.location, ResultLocation::Log { .. })
+                    && file.lines.get(l).is_none_or(|row| row.line != line.line)
+                    && l.checked_sub(1)
+                        .is_none_or(|i| file.lines[i].line != line.line)
+                {
+                    file.matching_lines -= 1;
+                }
                 if file.lines.is_empty() {
                     self.runs[r].files.remove(f);
                 }
@@ -731,6 +782,14 @@ impl SearchResults {
         }
     }
 
+    pub fn has_log(&self, run: usize) -> bool {
+        self.runs.get(run).is_some_and(|run| {
+            run.files
+                .iter()
+                .any(|file| matches!(file.location, ResultLocation::Log { .. }))
+        })
+    }
+
     /// Find in These Search Results: the lines of search `run` that `searcher` finds
     /// something in, with what it found, as a new search above the others named `pattern`.
     /// Returns how many matches it found; nothing is added when there are none.
@@ -746,6 +805,10 @@ impl SearchResults {
         };
         let mut files = Vec::new();
         for file in &source.files {
+            // A lossy log preview cannot provide offsets for a different query.
+            if matches!(file.location, ResultLocation::Log { .. }) {
+                continue;
+            }
             let mut lines = Vec::new();
             let mut hits = 0;
             for hit in &file.lines {

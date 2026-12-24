@@ -250,7 +250,7 @@ impl Workspace {
             return;
         };
         if !all_documents {
-            self.search_document(searcher, &query.pattern, window, cx);
+            self.search_document(searcher, window, cx);
             return;
         }
         let views = self.document_views(cx);
@@ -338,6 +338,37 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let view = match location {
+            ResultLocation::Log {
+                buffer,
+                revision,
+                group,
+            } => {
+                if group.upgrade().is_none() {
+                    return;
+                }
+                let Some((buffer, revision)) = buffer.upgrade().zip(revision.upgrade()) else {
+                    self.report(Some(t!("large-file.source-changed")), true, cx);
+                    return;
+                };
+                let Some(log) = self.logs.get(&buffer.entity_id()).cloned() else {
+                    return;
+                };
+                if !std::sync::Arc::ptr_eq(&log.read(cx).revision, &revision) {
+                    return;
+                }
+                let Some(view) = self
+                    .active_view(cx)
+                    .filter(|v| v.read(cx).buffer == buffer)
+                    .or_else(|| self.view_of_buffer(&buffer, cx))
+                else {
+                    return;
+                };
+                self.activate_view(&view, window, cx);
+                log.update(cx, |log, cx| {
+                    log.reveal_result(&view, target, group.clone(), cx)
+                });
+                return;
+            }
             ResultLocation::Buffer(buffer) => {
                 let Some(buffer) = buffer.upgrade() else {
                     self.report(Some(t!("find.the-document-was-closed")), true, cx);

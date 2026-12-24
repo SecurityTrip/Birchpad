@@ -394,6 +394,324 @@ fn switching_language_does_not_leave_find_all_pending(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn replacing_a_log_search_with_a_full_queue_discards_the_delayed_first_block(
+    cx: &mut TestAppContext,
+) {
+    use birchpad_commands::Invocation;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("queue.log");
+    std::fs::write(&path, format!("{}last", "red red\r\n".repeat(20000))).unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    workspace
+        .update_in(cx, |w, window, cx| {
+            w.dispatch(
+                &Invocation::with_args("file.open-large", serde_json::json!({"path":path})),
+                window,
+                cx,
+            )
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let panel = workspace.read_with(cx, |w, _| w.search_results.clone());
+    let first = workspace.update(cx, |w, _| w.hold_first_delivery());
+    for pattern in ["red", "last"] {
+        search_for(
+            &workspace,
+            pattern,
+            FindOptions {
+                match_case: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        act(
+            &workspace,
+            FindBarEvent::FindAll {
+                all_documents: false,
+            },
+            cx,
+        );
+        cx.run_until_parked();
+        panel.read_with(cx, |p, _| {
+            assert!(p.running());
+            assert!(p.line_hit(2).is_none());
+        });
+    }
+    first.send(()).unwrap();
+    cx.run_until_parked();
+    panel.read_with(cx, |p, _| {
+        assert!(!p.running());
+        assert_eq!(p.line_hit(2).unwrap().line, 20000);
+        assert!(p.line_hit(3).is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn changed_log_fails_a_running_scan_and_retires_history_after_refresh(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("changing.log");
+    std::fs::write(
+        &path,
+        format!("first red\n{}\nlate red", "x".repeat(2 << 20)),
+    )
+    .unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    workspace
+        .update_in(cx, |w, window, cx| {
+            w.dispatch(
+                &birchpad_commands::Invocation::with_args(
+                    "file.open-large",
+                    serde_json::json!({"path":path}),
+                ),
+                window,
+                cx,
+            )
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let panel = workspace.read_with(cx, |w, _| w.search_results.clone());
+    let resume = workspace.update(cx, |ws, _| ws.pause_after_first_result());
+    search_for(
+        &workspace,
+        "red",
+        FindOptions {
+            match_case: true,
+            ..Default::default()
+        },
+        cx,
+    );
+    act(
+        &workspace,
+        FindBarEvent::FindAll {
+            all_documents: false,
+        },
+        cx,
+    );
+    cx.run_until_parked();
+    std::fs::write(&path, "replaced red").unwrap();
+    resume.send(()).unwrap();
+    cx.run_until_parked();
+    panel.read_with(cx, |p, _| {
+        assert!(!p.running());
+        assert!(p.rows_text()[0].contains(&birchpad_i18n::t!("large-file.source-changed")));
+        assert!(p.line_hit(3).is_none());
+    });
+    assert_eq!(active_text(&workspace, cx), "");
+    let viewer =
+        birchpad::large_file::OPENED.with(|o| o.borrow().as_ref().unwrap().upgrade().unwrap());
+    viewer.update(cx, |v, cx| v.refresh(cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("f4");
+    cx.run_until_parked();
+    assert_eq!(active_text(&workspace, cx), "replaced red");
+    assert_eq!(selection(&workspace, cx), (0, 0));
+}
+
+#[gpui_kit::test]
+fn late_log_results_do_not_navigate_or_replace_a_new_group(cx: &mut TestAppContext) {
+    use birchpad_commands::Invocation;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("stream.log");
+    std::fs::write(
+        &path,
+        format!("first red blue\n{}\nlate red", "x".repeat(2 << 20)),
+    )
+    .unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    cx.simulate_input("neighbor");
+    let editor = workspace.read_with(cx, |w, cx| w.active_view(cx).unwrap());
+    workspace
+        .update_in(cx, |w, window, cx| {
+            w.dispatch(
+                &Invocation::with_args("file.open-large", serde_json::json!({"path":path})),
+                window,
+                cx,
+            )
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let panel = workspace.read_with(cx, |w, _| w.search_results.clone());
+    let view = workspace.read_with(cx, |w, cx| w.active_view(cx).unwrap());
+    let submit = |pattern: &str, cx: &mut VisualTestContext| {
+        search_for(
+            &workspace,
+            pattern,
+            FindOptions {
+                match_case: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        act(
+            &workspace,
+            FindBarEvent::FindAll {
+                all_documents: false,
+            },
+            cx,
+        );
+        cx.run_until_parked();
+    };
+    submit("absent", cx);
+    assert!(panel.read_with(cx, |p, _| p.rows_text()[0].contains("0 hits")));
+    for action in ["replace", "hide", "delete", "stop", "close"] {
+        let resume = workspace.update(cx, |ws, _| ws.pause_after_first_result());
+        submit("red", cx);
+        assert!(panel.read_with(cx, |p, _| p.running()));
+        match action {
+            "replace" => submit("blue", cx),
+            "hide" => {
+                panel.update(cx, |p, cx| {
+                    p.visible = false;
+                    cx.notify();
+                });
+                workspace.update_in(cx, |w, window, cx| w.activate_view(&editor, window, cx));
+                cx.simulate_input("!");
+            }
+            "delete" => panel.update(cx, |p, cx| p.remove(0, cx)),
+            "stop" => panel.update(cx, |p, cx| p.stop(cx)),
+            _ => workspace.update_in(cx, |w, window, cx| w.close_view(&view, window, cx)),
+        }
+        cx.run_until_parked();
+        let before = panel.read_with(cx, |p, _| p.rows_text());
+        resume.send(()).unwrap();
+        cx.run_until_parked();
+        let after = panel.read_with(cx, |p, _| p.rows_text());
+        assert!(!panel.read_with(cx, |p, _| p.running()));
+        match action {
+            "replace" => assert!(after[0].contains("blue") && after[0].contains("1 hit")),
+            "hide" => {
+                assert!(!panel.read_with(cx, |p, _| p.visible));
+                assert!(active_text(&workspace, cx).contains('!'));
+                assert!(after[0].contains("2 hits"));
+                workspace.update_in(cx, |w, window, cx| w.activate_view(&view, window, cx));
+            }
+            "stop" => {
+                assert_eq!(after, before);
+                cx.simulate_keystrokes("f4");
+                cx.run_until_parked();
+                assert!(active_text(&workspace, cx).starts_with("first"));
+            }
+            _ => assert_eq!(after, before),
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_log_row_keeps_both_highlights_after_a_lossy_block_boundary(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("split.log");
+    let boundary = 1 << 20;
+    let mut data = vec![b'x'; boundary + 100];
+    data[boundary - 140] = 0xff;
+    data[boundary - 16] = b'a';
+    data[boundary - 3..boundary].copy_from_slice("한".as_bytes());
+    data[boundary] = b'a';
+    std::fs::write(&path, data).unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    workspace
+        .update_in(cx, |w, window, cx| {
+            w.dispatch(
+                &birchpad_commands::Invocation::with_args(
+                    "file.open-large",
+                    serde_json::json!({"path":path}),
+                ),
+                window,
+                cx,
+            )
+        })
+        .unwrap();
+    cx.run_until_parked();
+    search_for(
+        &workspace,
+        "a",
+        FindOptions {
+            match_case: true,
+            ..Default::default()
+        },
+        cx,
+    );
+    act(
+        &workspace,
+        FindBarEvent::FindAll {
+            all_documents: false,
+        },
+        cx,
+    );
+    cx.run_until_parked();
+    workspace.read_with(cx, |w, cx| {
+        let row = w.search_results.read(cx).line_hit(2).unwrap();
+        assert_eq!(row.matches, 2);
+        assert_eq!(row.highlights, [130..131, 146..147]);
+        assert_eq!(row.target, boundary - 16..boundary - 15);
+    });
+}
+
+#[gpui_kit::test]
+fn log_results_are_actionable_before_the_scan_finishes(cx: &mut TestAppContext) {
+    use birchpad_commands::Invocation;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("find.log");
+    let prefix = "early foo foo\r\n";
+    let later = format!("{prefix}{}\nlate foo", "x".repeat(2 << 20));
+    std::fs::write(&path, &later).unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    cx.simulate_input("unsaved foo");
+    workspace
+        .update_in(cx, |w, window, cx| {
+            w.dispatch(
+                &Invocation::with_args("file.open-large", serde_json::json!({"path":path})),
+                window,
+                cx,
+            )
+        })
+        .unwrap();
+    cx.run_until_parked();
+    search_for(
+        &workspace,
+        "foo",
+        FindOptions {
+            match_case: true,
+            ..Default::default()
+        },
+        cx,
+    );
+    let resume = workspace.update(cx, |w, _| w.pause_after_first_result());
+    act(
+        &workspace,
+        FindBarEvent::FindAll {
+            all_documents: false,
+        },
+        cx,
+    );
+    cx.run_until_parked();
+    let panel = workspace.read_with(cx, |w, _| w.search_results.clone());
+    panel.read_with(cx, |p, _| {
+        assert!(p.running());
+        assert_eq!(p.line_hit(2).unwrap().highlights, [6..9, 10..13]);
+    });
+    cx.simulate_keystrokes("f4");
+    cx.run_until_parked();
+    assert_eq!(selection(&workspace, cx), (0, 3));
+    assert!(active_text(&workspace, cx).starts_with("foo foo"));
+    let anchor = cx.debug_bounds("search-result-2").unwrap();
+    resume.send(()).unwrap();
+    cx.run_until_parked();
+    assert_eq!(cx.debug_bounds("search-result-2"), Some(anchor));
+    panel.read_with(cx, |p, _| {
+        assert!(!p.running());
+        assert_eq!(p.selected, Some(2));
+        assert_eq!(p.line_hit(3).unwrap().target, later.len() - 3..later.len());
+        assert!(p.rows_text()[0].contains("3 hits"));
+    });
+    cx.simulate_keystrokes("f4");
+    cx.run_until_parked();
+    assert_eq!(active_text(&workspace, cx), "foo");
+    cx.simulate_keystrokes("shift-f4");
+    cx.run_until_parked();
+    assert!(active_text(&workspace, cx).starts_with("foo foo"));
+}
+
+#[gpui_kit::test]
 fn navigate_the_first_hit_before_later_hits_arrive(cx: &mut TestAppContext) {
     let (workspace, cx) = open_workspace(cx);
     cx.simulate_input("x foo foo\nfoo\noutside foo");

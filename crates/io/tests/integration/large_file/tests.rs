@@ -105,6 +105,108 @@ fn a_maximum_length_hit_spanning_a_trimmed_row_is_revealed_in_full() {
 }
 
 #[test]
+fn grouped_highlights_stay_in_the_first_lossy_preview_across_blocks() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("split.log");
+    let boundary = 1 << 20;
+    let mut data = vec![b'x'; boundary + 100];
+    data[boundary - 140] = 0xff;
+    data[boundary - 16] = b'a';
+    data[boundary - 3..boundary].copy_from_slice("한".as_bytes());
+    data[boundary] = b'a';
+    fs::write(&path, data).unwrap();
+    let stop = AtomicBool::new(false);
+    let file = LargeFile::open(&path, &stop).unwrap();
+    let mut scan = file.results("a", true).unwrap();
+    let first = scan.next_batch(&stop).unwrap().unwrap().remove(0);
+    let next = scan.next_batch(&stop).unwrap().unwrap().remove(0);
+    let start = next.preview_start - first.preview_start + next.highlights[0].start;
+    assert_eq!(first.text.get(start..start + 1), Some("a"));
+    assert_eq!(next.target, boundary..boundary + 1);
+}
+
+#[test]
+fn dense_log_results_share_the_literal_after_the_preview_budget() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dense.log");
+    fs::write(&path, format!("hit{}\n", "x".repeat(509)).repeat(34000)).unwrap();
+    let stop = AtomicBool::new(false);
+    let file = LargeFile::open(&path, &stop).unwrap();
+    let mut scan = file.results("hit", true).unwrap();
+    let (mut count, mut bytes, mut shared) = (0, 0, None);
+    while let Some(rows) = scan.next_batch(&stop).unwrap() {
+        for row in rows {
+            assert_eq!(row.line, count);
+            assert_eq!(row.target, count * 513..count * 513 + 3);
+            if row.text.len() == 3 {
+                assert!(std::sync::Arc::ptr_eq(
+                    shared.get_or_insert_with(|| row.text.clone()),
+                    &row.text
+                ));
+            } else {
+                bytes += row.text.len();
+            }
+            count += 1;
+        }
+    }
+    assert!(shared.is_some());
+    assert!(bytes <= 16 << 20);
+    assert_eq!(count, 34000);
+}
+
+#[test]
+fn streamed_log_hits_match_a_reference_across_reads_and_dense_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ordered");
+    let stop = AtomicBool::new(false);
+    for (input, query) in [
+        (
+            format!("{}한💡 한💡\r\n한💡", "x".repeat((1 << 20) - 1)),
+            "한💡",
+        ),
+        (
+            format!("{}\r\nfoo foo\rfoo\n", "x".repeat((1 << 20) - 1)),
+            "foo",
+        ),
+        ("abababa\r\naba".repeat(1500), "aba"),
+        ("x".repeat(2 << 20), "absent"),
+        ("foo\r\nbar foo\r\nbar".into(), "o\r\nb"),
+        ("foo foo\n".repeat(2000), "foo"),
+        ("foo\r\nbar".to_owned(), "\n"),
+    ] {
+        fs::write(&path, &input).unwrap();
+        let file = LargeFile::open(&path, &stop).unwrap();
+        let expected: Vec<_> = input
+            .match_indices(query)
+            .map(|(i, _)| i..i + query.len())
+            .collect();
+        let mut stream = file.results(query, false).unwrap();
+        let mut actual = Vec::new();
+        while let Some(batch) = stream.next_batch(&stop).unwrap() {
+            assert!(batch.len() <= 512);
+            for row in batch {
+                let offset = row.target.start;
+                let prefix = &input[..offset];
+                let lines = prefix.matches('\n').count() + prefix.matches('\r').count()
+                    - prefix.matches("\r\n").count()
+                    - usize::from(prefix.ends_with('\r') && input[offset..].starts_with('\n'));
+                assert_eq!(row.line, lines);
+                assert!(row.text.is_char_boundary(row.highlights[0].end));
+                actual.push(row.target);
+            }
+        }
+        assert_eq!(actual, expected);
+        let mut grouped = file.results(query, true).unwrap();
+        let mut count = 0;
+        while let Some(batch) = grouped.next_batch(&stop).unwrap() {
+            count += batch.iter().map(|line| line.matches).sum::<usize>();
+        }
+        assert_eq!(count, expected.len());
+        assert!(grouped.next_batch(&AtomicBool::new(true)).is_err());
+    }
+}
+
+#[test]
 fn a_scrolling_fragment_does_not_expose_a_partial_last_row() {
     use birchpad_io::large_file::VIEWPORT_BYTES;
     let dir = tempfile::tempdir().unwrap();

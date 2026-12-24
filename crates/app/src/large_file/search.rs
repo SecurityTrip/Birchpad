@@ -33,6 +33,38 @@ impl Workspace {
 }
 
 impl LargeFileViewer {
+    pub(crate) fn reveal_result(
+        &mut self,
+        view: &Entity<crate::editor::EditorView>,
+        target: std::ops::Range<usize>,
+        group: std::sync::Weak<()>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(file) = self.file.clone() else {
+            return;
+        };
+        self.searching = Some((self.query.read(cx).value().to_string(), view.downgrade()));
+        self.request(
+            Request::Reveal(file, target.start as u64..target.end as u64, group),
+            cx,
+        );
+    }
+
+    pub(crate) fn source_failure(&mut self, message: String, cx: &mut Context<Self>) {
+        self.invalidate(cx);
+        self.search_error(t!("large-file.open-failed", error = message), cx);
+    }
+
+    pub(crate) fn prepare_results(&mut self, cx: &mut Context<Self>) {
+        self.cancel_find(cx);
+        self.notice = None;
+        cx.notify();
+    }
+
+    pub(crate) fn search_error(&mut self, message: String, cx: &mut Context<Self>) {
+        self.notice = Some(message);
+        cx.notify();
+    }
     pub(crate) fn focus_search(&self, window: &mut Window, cx: &mut App) {
         self.query.update(cx, |input, cx| input.focus(window, cx));
     }

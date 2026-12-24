@@ -2160,6 +2160,8 @@ large-file:
   not-indexed: "Línea aún sin indexar. Actualice para reiniciar la indexación."
   invalid-line: "Introduzca un número de línea válido."
   unsupported: "Solo se admite texto exacto con distinción de mayúsculas."
+  matching-lines: "Líneas coincidentes: {count}"
+  no-filter: "Busque en el registro. Las vistas previas pueden estar recortadas."
 sftp:
   address: "Abrir un archivo o una carpeta remotos (sftp://host/path)"
   open: "Conectar"

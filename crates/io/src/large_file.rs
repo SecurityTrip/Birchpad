@@ -1,6 +1,8 @@
 //! On-demand UTF-8 views of regular files. See ADR 0086 for the consistency boundary.
 
 mod index;
+mod results;
+pub use results::LogResults;
 mod search;
 pub use index::{LineIndex, LogWindow, LongRow};
 pub use search::scan_literal;
