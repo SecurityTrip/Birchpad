@@ -829,7 +829,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-buffer"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "birchpad-config",
  "birchpad-core",
@@ -919,7 +919,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-editor"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "anyhow",
  "birchpad-buffer",
@@ -1015,7 +1015,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-io"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "birchpad-core",
  "birchpad-i18n",
@@ -1025,6 +1025,7 @@ dependencies = [
  "memchr",
  "memmap2",
  "proptest",
+ "same-file",
  "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",

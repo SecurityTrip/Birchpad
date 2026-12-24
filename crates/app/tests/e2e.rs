@@ -493,6 +493,61 @@ fn a_read_only_file_and_a_failed_step_change_nothing() {
 }
 
 #[test]
+fn protected_log_opens_beside_unsaved_work() {
+    let install = Install::new();
+    fs::write(install.path("neighbor.txt"), "original").unwrap();
+    fs::write(install.path("sample.log"), "sample needle").unwrap();
+    let run = install.run(
+        &["neighbor.txt"],
+        r#"
+        [[step]]
+        command = "edit.select-all"
+        [[step]]
+        text = "edited"
+        [[step]]
+        command = "file.open-large"
+        args = { path = "sample.log" }
+        [[step]]
+        report = "opened.json"
+        [[step]]
+        command = "edit.select-all"
+        [[step]]
+        command = "edit.copy"
+        expect_clipboard = "sample needle"
+        [[step]]
+        command = "edit.cut"
+        [[step]]
+        command = "edit.paste"
+        [[step]]
+        text = "z"
+        [[step]]
+        command = "file.save"
+        [[step]]
+        report = "protected.json"
+        [[step]]
+        command = "file.save-all"
+        [[step]]
+        command = "file.exit"
+        "#,
+    );
+    let opened = run.get("opened.json");
+    assert_eq!(opened["tabs"].as_array().unwrap().len(), 2);
+    assert_eq!(opened["active"], 1);
+    let protected = run.get("protected.json");
+    assert_eq!(protected["tabs"][1]["text"], "sample needle");
+    assert_eq!(protected["tabs"][1]["modified"], false);
+    assert_eq!(opened["tabs"][0]["text"], "edited");
+    assert_eq!(opened["tabs"][0]["modified"], true);
+    assert_eq!(opened["tabs"][1]["name"], "sample.log");
+    assert!(opened["tabs"][1]["read_only"].is_string());
+    assert_eq!(
+        fs::read(install.path("sample.log")).unwrap(),
+        b"sample needle"
+    );
+    assert_eq!(fs::read(install.path("neighbor.txt")).unwrap(), b"edited");
+}
+
+#[test]
 fn a_utf16_file_with_crlf_saves_in_its_own_encoding() {
     let install = Install::new();
     let utf16 = |text: &str| {

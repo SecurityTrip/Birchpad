@@ -70,6 +70,7 @@ pub struct Workspace {
     /// `-quickPrint`: the printings of the files, for a launch that quits after them.
     pub quick_prints: Vec<gpui_kit::Task<()>>,
     pub(crate) remote: HashMap<EntityId, crate::remote::RemoteOrigin>,
+    pub(crate) logs: HashMap<EntityId, Entity<crate::large_file::LargeFileViewer>>,
     buffer_subscriptions: HashMap<EntityId, Subscription>,
     /// Focus and scroll events of each view, and its changes for the navigation history.
     view_subscriptions: HashMap<EntityId, [Subscription; 4]>,
@@ -134,6 +135,7 @@ impl Workspace {
             admin_restart_pending: false,
             quick_prints: Vec::new(),
             remote: HashMap::new(),
+            logs: HashMap::new(),
             buffer_subscriptions: HashMap::new(),
             view_subscriptions: HashMap::new(),
             session_state: SessionState::default(),
@@ -316,6 +318,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        if self.log_blocks(&invocation.command, cx) {
+            return Ok(());
+        }
         let registry = cx.global::<CommandRegistry>();
         if registry.contains(&invocation.command) && !registry.is_enabled(&invocation.command, cx) {
             anyhow::bail!(

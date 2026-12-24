@@ -62,6 +62,8 @@ pub enum ReadOnly {
     File,
     /// Opened read-only on purpose (`-ro` on the command line).
     Requested,
+    /// A bounded page of a private large-file snapshot.
+    Log,
 }
 
 /// The buffer's language and syntax tree, and the background parse that keeps the tree current.
@@ -174,6 +176,7 @@ pub struct Buffer {
     decode_changes: ByteChanges,
     file_read_only: bool,
     requested_read_only: bool,
+    log_source: Option<PathBuf>,
     /// The encoding the file was read in on request (Encoding > Encode in), if any.
     chosen_encoding: Option<Encoding>,
     loading: Option<Loading>,
@@ -209,6 +212,7 @@ impl Buffer {
             problem: None,
             decode_changes: ByteChanges::default(),
             file_read_only: false,
+            log_source: None,
             requested_read_only: false,
             chosen_encoding: None,
             loading: None,
@@ -243,6 +247,7 @@ impl Buffer {
             doc,
             path,
             untitled: untitled.or(Some(1)),
+            log_source: None,
             requested_read_only: read_only,
             ..Self::untitled(1)
         };
@@ -262,6 +267,35 @@ impl Buffer {
             doc,
             ..Self::untitled(number)
         }
+    }
+
+    /// A log has a source identity but no writable document path.
+    pub fn log(path: PathBuf) -> Self {
+        Self {
+            title: Some(
+                path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            log_source: Some(path),
+            untitled: None,
+            ..Self::untitled(1)
+        }
+    }
+
+    pub fn log_source(&self) -> Option<&std::path::Path> {
+        self.log_source.as_deref()
+    }
+
+    /// Publish only the displayed page, with no edit history or file backing.
+    pub fn show_log_page(&mut self, text: &str, cx: &mut Context<Self>) {
+        assert!(self.log_source.is_some());
+        self.doc = Document::from_text(Rope::from(text));
+        self.marks = DocumentMarks::default();
+        self.changes = ChangeTracking::new(self.doc.text().clone());
+        cx.emit(BufferEvent::Reloaded { previous: None });
+        cx.notify();
     }
 
     pub fn doc(&self) -> &Document {
@@ -331,6 +365,9 @@ impl Buffer {
         origin: Option<EntityId>,
         cx: &mut Context<Self>,
     ) {
+        if self.log_source.is_some() {
+            return;
+        }
         let was_modified = self.doc.is_modified();
         let format_before = self.doc.format();
         let old_text = self.doc.text().clone();

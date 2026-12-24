@@ -36,6 +36,7 @@ pub use entries::{
 };
 pub use file::{
     FileInfo, LoadOptions, LoadedFile, MAX_FILE_SIZE, ReadError, Recovery, SaveError, decode_file,
-    discard_recovery, load, pending_recoveries, read_file, read_file_within, save,
+    discard_recovery, exceeds_editable_limit, load, pending_recoveries, read_file,
+    read_file_within, same_source, save,
 };
 pub use folder::{FilterError, Filters, FolderOptions, files_in, path_completions};

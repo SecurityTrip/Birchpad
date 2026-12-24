@@ -4,8 +4,8 @@ use birchpad_config::SplitOrientation;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{IconName, Sizable as _, h_resizable, resizable_panel, v_resizable};
 use gpui_kit::{
-    AnyElement, App, Context, ExternalPaths, ModifiersChangedEvent, Window, div, prelude::*, px,
-    relative,
+    AnyElement, App, Context, DragMoveEvent, ExternalPaths, InputEvent as _, ModifiersChangedEvent,
+    Window, div, prelude::*, px, relative,
 };
 
 use crate::app_state::AppState;
@@ -45,6 +45,20 @@ impl Render for Workspace {
                     }
                 }
             }))
+            // GPUI 0.3 chooses the input modality before translating a file drag
+            // to a mouse move. After a keystroke the drop hitbox therefore never
+            // becomes hovered. Forward the first real drag movement as pointer
+            // input after dispatch, leaving drop routing to the normal hitboxes.
+            .on_drag_move(|drag: &DragMoveEvent<ExternalPaths>, window, cx| {
+                if window.last_input_was_keyboard() {
+                    let movement = drag.event.clone();
+                    window.defer(cx, move |window, cx| {
+                        if cx.has_active_drag() && window.last_input_was_keyboard() {
+                            window.dispatch_event(movement.to_platform_input(), cx);
+                        }
+                    });
+                }
+            })
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 // A folder goes to Folder as Workspace, as in Notepad++.
                 let opens_files = AppState::global(cx).settings.files.drop_folder_opens_files;

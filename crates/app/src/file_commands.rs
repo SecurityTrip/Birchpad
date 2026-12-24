@@ -353,6 +353,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         let buffer = view.read(cx).buffer.clone();
+        if buffer.read(cx).log_source().is_some() {
+            bail!("{}", t!("large-file.title"));
+        }
         if buffer.read(cx).path() == Some(target) {
             self.save(view.clone(), crate::file_ops::SaveMode::Save, window, cx)
                 .detach();

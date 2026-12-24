@@ -250,6 +250,46 @@ fn open_documents_are_searched_and_changed_as_they_are_in_their_tabs(cx: &mut Te
 }
 
 #[gpui_kit::test]
+fn replace_in_files_skips_the_entire_open_log(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Logs");
+    fs::create_dir(&folder).unwrap();
+    let path = folder.join("protected.txt");
+    let alternate = dir.path().join("LOGS");
+    let root = if alternate.exists() {
+        &alternate
+    } else {
+        &folder
+    };
+    let source = format!("{}one", "x".repeat(8192));
+    fs::write(&path, &source).unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace
+            .dispatch(
+                &birchpad_commands::Invocation::with_args(
+                    "file.open-large",
+                    serde_json::json!({"path":path}),
+                ),
+                window,
+                cx,
+            )
+            .unwrap();
+    });
+    cx.run_until_parked();
+    search_files(&workspace, "one", root, "*.txt", cx);
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace
+            .find_bar
+            .update(cx, |bar, cx| bar.replace_input_for_tests("1", window, cx));
+    });
+    act(&workspace, FindBarEvent::ReplaceInFiles, cx);
+    cx.simulate_prompt_answer("Replace");
+    cx.run_until_parked();
+    assert!(fs::read_to_string(path).unwrap() == source);
+}
+
+#[gpui_kit::test]
 fn replace_in_files_asks_first_and_changes_files_on_disk(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let a = dir.path().join("a.txt");

@@ -2,10 +2,12 @@
 
 ## Decision
 
-**File > Open Large File Read-Only…** offers viewing, exact case-sensitive UTF-8 search,
-and navigation by byte offset without making a mutable editor document. Choose this command
-for files larger than the normal editor accepts. There is no entire-file decoding,
-rope, line index, syntax analysis, history, file watcher, or session restore. Reopen
+Open and file drop route regular files over 2 GiB to the active pane as read-only
+tabs. **File > Open Large File Read-Only…** forces this mode even for smaller files.
+An existing tab takes precedence, including its unsaved edits. The tab uses the
+editor for selection and copying on one bounded page. Its source is separate from
+the writable path. There is no whole-file rope, line index, syntax analysis,
+edit history, file watcher or session restore. Save All skips these tabs. Reopen
 the file for a fresh snapshot. Invalid UTF-8 uses replacement characters in the display;
 search matches original bytes and positions are byte offsets, not columns or line numbers.
 
@@ -20,7 +22,7 @@ operation is not an atomic filesystem snapshot.
 After copying, map only the selected preview or search window, never the whole file.
 A preview maps approximately 4 KiB plus UTF-8 boundary bytes; a search maps at most
 1 MiB plus query overlap, one window at a time. Searching is linear in the remaining
-file size and doesn't accumulate results. Closing the dialog requests cancellation
+file size and doesn't accumulate results. Closing the last view requests cancellation
 between reads or search windows and releases the snapshot when any outstanding operation exits.
 
 ## Mapping safety

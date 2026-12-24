@@ -56,6 +56,7 @@ struct Script {
 #[serde(default, deny_unknown_fields)]
 struct Step {
     keys: Option<String>,
+    expect_clipboard: Option<String>,
     text: Option<String>,
     command: Option<String>,
     args: Option<serde_json::Value>,
@@ -166,7 +167,8 @@ async fn settle(window: AnyWindowHandle, workspace: &Entity<Workspace>, cx: &mut
     for _ in 0..200 {
         let busy = cx.update_window(window, |_, _, cx| {
             let workspace = workspace.read(cx);
-            workspace.files_running(cx)
+            workspace.logs.values().any(|log| log.read(cx).busy())
+                || workspace.files_running(cx)
                 || workspace.search_results.read(cx).running()
                 || workspace.all_views(cx).iter().any(|view| {
                     let buffer = view.read(cx).buffer.read(cx);
@@ -246,6 +248,15 @@ fn perform(
         workspace.update(cx, |workspace, cx| {
             workspace.dispatch(&invocation, window, cx)
         })?;
+    }
+    if let Some(expected) = &step.expect_clipboard
+        && cx
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .as_ref()
+            != Some(expected)
+    {
+        bail!("clipboard did not contain the expected selection");
     }
     if let Some(pattern) = &step.find_all {
         find_all(workspace, pattern, window, cx);

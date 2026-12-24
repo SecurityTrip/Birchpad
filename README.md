@@ -95,9 +95,11 @@ pre-releases; set `updates.channel = "nightly"` to get them as updates.
 
 ## Large and remote files (0.9.0)
 
-- **File > Open Large File Read-Only…** shows a multi-gigabyte file in pages and searches
-  it for exact UTF-8 text. It makes a temporary snapshot so external writes cannot affect
-  the mapping; opening can take time and temporary disk space. Reopen to see recent changes.
+- Open or drop a file larger than 2 GiB to read it in a read-only tab. For a smaller file,
+  choose **File > Open Large File Read-Only…**. An already open file keeps its edits.
+  Select and copy text on the current page, jump to a byte offset or search for exact
+  UTF-8 text. Preparing the private snapshot takes time and temporary disk space.
+  Save All skips this tab. Close and reopen it to see changes on disk.
 - **File > Open via SFTP…** opens an existing file or folder from
   `sftp://[user@]host/absolute/path`. Install OpenSSH and configure keys and a trusted host
   first. Save writes to the remote file; Save As makes a local copy. Remote text files are

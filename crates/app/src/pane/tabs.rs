@@ -141,7 +141,11 @@ impl Pane {
         let read_only = matches!(
             buffer.read_only(),
             Some(
-                ReadOnly::File | ReadOnly::Decoding(_) | ReadOnly::Requested | ReadOnly::Monitoring
+                ReadOnly::Log
+                    | ReadOnly::File
+                    | ReadOnly::Decoding(_)
+                    | ReadOnly::Requested
+                    | ReadOnly::Monitoring
             )
         );
         let label: SharedString = options.label(&tab_name(buffer, cx)).into();

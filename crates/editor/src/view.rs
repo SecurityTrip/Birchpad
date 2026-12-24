@@ -554,7 +554,7 @@ impl Render for EditorView {
             Some(ReadOnly::File) => Some(crate::banner::read_only_file()),
             Some(ReadOnly::Requested) => Some(crate::banner::read_only_requested()),
             Some(ReadOnly::Monitoring) => Some(crate::banner::monitoring()),
-            Some(ReadOnly::Loading) | None => None,
+            Some(ReadOnly::Log | ReadOnly::Loading) | None => None,
         };
         let loading = buffer.loading_progress();
 

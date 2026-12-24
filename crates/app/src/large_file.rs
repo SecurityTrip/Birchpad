@@ -12,15 +12,15 @@ use birchpad_io::large_file::{LargeFile, PAGE_BYTES, Page};
 use gpui_kit::component::{
     Disableable as _,
     button::Button,
-    dialog::DialogFooter,
     input::{Input, InputEvent, InputState},
 };
-use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window, div, prelude::*, px};
+use gpui_kit::{AppContext as _, Context, Entity, Subscription, Window, div, prelude::*};
 use serde::Deserialize;
 
 use crate::{
+    buffer::Buffer,
     commands::{CommandRegistry, Register as _},
-    theme::{paint, ui},
+    workspace::Workspace,
 };
 
 #[derive(Deserialize)]
@@ -33,15 +33,18 @@ pub fn register_commands(registry: &mut CommandRegistry) {
         "file.open-large",
         |workspace, args: OpenArgs, window, cx| {
             if let Some(path) = args.path {
-                open(path, window, cx);
+                workspace.open_log(path, window, cx);
             } else {
                 let directory = workspace.default_directory(cx);
-                cx.spawn_in(window, async move |_, cx| {
+                cx.spawn_in(window, async move |this, cx| {
                     let Some(paths) = crate::path_dialog::ask_open(directory, cx).await else {
                         return;
                     };
                     if let Some(path) = paths.into_iter().next() {
-                        cx.update(|window, cx| open(path, window, cx)).ok();
+                        this.update_in(cx, |workspace, window, cx| {
+                            workspace.open_log(path, window, cx)
+                        })
+                        .ok();
                     }
                 })
                 .detach();
@@ -57,29 +60,66 @@ thread_local! {
         = const { std::cell::RefCell::new(None) };
 }
 
-fn open(path: PathBuf, window: &mut Window, cx: &mut App) {
-    let title = path.display().to_string();
-    let viewer = cx.new(|cx| LargeFileViewer::new(path, window, cx));
-    let cancelled = viewer.read(cx).cancelled.clone();
-    #[cfg(feature = "test-support")]
-    OPENED.with(|opened| *opened.borrow_mut() = Some(viewer.downgrade()));
-    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
-        let cancelled = cancelled.clone();
-        dialog
-            .title(t!("large-file.title"))
-            .w(px(760.))
-            .child(div().min_w_0().truncate().child(title.clone()))
-            .child(viewer.clone())
-            .on_ok(|_, _, _| false)
-            .on_close(move |_, _, _| {
-                cancelled.store(true, Ordering::Relaxed);
+impl Workspace {
+    pub(crate) fn open_log(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let path = std::path::absolute(&path).unwrap_or(path);
+        if let Some(view) = self.view_for_path(&path, cx).or_else(|| {
+            self.all_views(cx).into_iter().find(|view| {
+                view.read(cx)
+                    .buffer
+                    .read(cx)
+                    .path()
+                    .is_some_and(|open| birchpad_io::same_source(open, &path))
             })
-            .footer(DialogFooter::new().child(crate::workspace::dialog_close("common.close")))
-    });
+        }) {
+            self.activate_view(&view, window, cx);
+            return;
+        }
+        let buffer = cx.new(|_| Buffer::log(path.clone()));
+        let viewer = cx.new(|cx| LargeFileViewer::new(path, buffer.clone(), window, cx));
+        #[cfg(feature = "test-support")]
+        OPENED.with(|opened| *opened.borrow_mut() = Some(viewer.downgrade()));
+        self.logs.insert(buffer.entity_id(), viewer);
+        self.add_buffer(buffer, window, cx);
+    }
+
+    pub(crate) fn log_active(&self, cx: &gpui_kit::App) -> bool {
+        self.active_view(cx)
+            .is_some_and(|view| view.read(cx).buffer.read(cx).log_source().is_some())
+    }
+
+    pub(crate) fn log_blocks(&self, id: &str, cx: &gpui_kit::App) -> bool {
+        self.log_active(cx) && Self::log_write(id)
+    }
+
+    pub(crate) fn log_write(id: &str) -> bool {
+        matches!(
+            id,
+            "file.save"
+                | "file.save-as"
+                | "file.save-copy-as"
+                | "file.rename"
+                | "edit.toggle-read-only"
+                | "edit.toggle-read-only-attribute"
+                | "edit.clear-read-only-flag"
+                | "edit.cut"
+                | "edit.paste"
+                | "edit.undo"
+                | "edit.redo"
+                | "edit.cut-binary"
+                | "edit.paste-binary"
+                | "edit.paste-html"
+                | "edit.paste-rtf"
+                | "search.replace-text"
+                | "search.replace"
+                | "view.monitoring"
+        )
+    }
 }
 
-/// Lives as long as the dialog does. Async work holds weak references and cancellation state.
+/// Kept by the workspace until the last view of this source closes.
 pub struct LargeFileViewer {
+    buffer: Entity<Buffer>,
     file: Option<Arc<LargeFile>>,
     page: Option<Page>,
     /// Logical offset before snapping to a UTF-8 scalar.
@@ -100,7 +140,12 @@ impl Drop for LargeFileViewer {
 }
 
 impl LargeFileViewer {
-    fn new(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        path: PathBuf,
+        buffer: Entity<Buffer>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let query = cx.new(|cx| InputState::new(window, cx).placeholder(t!("large-file.query")));
         let jump = cx.new(|cx| InputState::new(window, cx).placeholder(t!("large-file.offset")));
         let inputs = vec![
@@ -129,7 +174,7 @@ impl LargeFileViewer {
                 match opened {
                     Ok((file, page)) => {
                         viewer.file = Some(file);
-                        viewer.page = Some(page);
+                        viewer.show_page(page, cx);
                         viewer.notice = None;
                     }
                     Err(error) => {
@@ -142,6 +187,7 @@ impl LargeFileViewer {
         })
         .detach();
         Self {
+            buffer,
             file: None,
             page: None,
             offset: 0,
@@ -153,6 +199,11 @@ impl LargeFileViewer {
             cancelled,
             _inputs: inputs,
         }
+    }
+
+    #[cfg(feature = "e2e")]
+    pub(crate) fn busy(&self) -> bool {
+        self.busy
     }
 
     #[cfg(feature = "test-support")]
@@ -173,6 +224,12 @@ impl LargeFileViewer {
     #[cfg(feature = "test-support")]
     pub fn notice(&self) -> Option<&str> {
         self.notice.as_deref()
+    }
+
+    fn show_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.buffer
+            .update(cx, |buffer, cx| buffer.show_log_page(&page.text, cx));
+        self.page = Some(page);
     }
 
     fn find(&mut self, cx: &mut Context<Self>) {
@@ -202,7 +259,7 @@ impl LargeFileViewer {
                 viewer.notice = Some(match result {
                     Ok(Some((query, offset, page))) => {
                         viewer.offset = offset;
-                        viewer.page = Some(page);
+                        viewer.show_page(page, cx);
                         viewer.last_match = Some((query, offset));
                         t!("large-file.match", offset = offset)
                     }
@@ -254,7 +311,7 @@ impl LargeFileViewer {
                 viewer.busy = false;
                 match page {
                     Ok(page) => {
-                        viewer.page = Some(page);
+                        viewer.show_page(page, cx);
                         viewer.offset = offset;
                     }
                     Err(error) => viewer.notice = Some(error.to_string()),
@@ -272,7 +329,13 @@ impl Render for LargeFileViewer {
         let len = self.file.as_ref().map_or(0, |file| file.len());
         let next = self.offset.saturating_add(PAGE_BYTES);
         let unavailable = self.file.is_none() || self.busy;
-        let mut layout = div().flex().flex_col().gap_2().min_w_0();
+        let mut layout = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_2()
+            .min_w_0()
+            .child(t!("large-file.title"));
         if let Some(page) = self.page.as_ref() {
             layout = layout
                 .child(t!(
@@ -281,36 +344,6 @@ impl Render for LargeFileViewer {
                     end = page.bytes.end,
                     size = len
                 ))
-                .child(
-                    div()
-                        .id(("large-file-preview", self.offset))
-                        .h(px(320.))
-                        .overflow_scroll()
-                        .p_2()
-                        .border_1()
-                        .border_color(paint(ui().border))
-                        .when(crate::workbench::enabled(cx), |page| {
-                            page.rounded(px(7.)).bg(paint(ui().surface))
-                        })
-                        .font_family(crate::MONOSPACE)
-                        .text_sm()
-                        .children(page.text.split('\n').map(|line| {
-                            let line: String = line
-                                .trim_end_matches('\r')
-                                .chars()
-                                .map(|chr| match chr {
-                                    '\t' => ' ',
-                                    other if other.is_control() => '�',
-                                    other => other,
-                                })
-                                .collect();
-                            div().whitespace_nowrap().child(if line.is_empty() {
-                                " ".into()
-                            } else {
-                                line
-                            })
-                        })),
-                )
                 .child(
                     div()
                         .flex()
