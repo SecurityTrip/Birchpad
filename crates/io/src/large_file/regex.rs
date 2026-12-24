@@ -30,7 +30,7 @@ pub fn supports_log_options(q: &Query) -> bool {
 
 pub struct LogScan<'a>(Scan<'a>);
 enum Scan<'a> {
-    Literal(LogResults<'a>),
+    Literal(Box<LogResults<'a>>),
     Regex(Lines<'a>),
 }
 
@@ -145,10 +145,10 @@ impl<'a> LogScan<'a> {
             return Err(ScanError::Query(t!("large-file.unsupported")));
         }
         if q.mode == SearchMode::Normal {
-            return Ok(LogScan(Scan::Literal(match source {
+            return Ok(LogScan(Scan::Literal(Box::new(match source {
                 Source::File(file) => file.results(&q.pattern, grouped)?,
                 Source::Bytes(bytes) => LogResults::from_bytes(bytes, &q.pattern, grouped)?,
-            })));
+            }))));
         }
         let searcher = Searcher::new(q).map_err(|e| ScanError::Query(e.to_string()))?;
         let regex = searcher

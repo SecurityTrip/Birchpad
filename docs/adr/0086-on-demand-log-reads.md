@@ -76,7 +76,6 @@ leave the source available. Previous and wrap scan forward from the start,
 so reaching distant matches can take a full pass. Cancellation is cooperative
 between matches and reads, including while the document queue is full.
 
-
 ## Consequences
 
 These checks cannot provide an atomic snapshot. Writes after the last check, coarse or
@@ -85,3 +84,33 @@ changes. Recheck on the next request. On a detected change or read failure, clea
 page and search destination and disable navigation. Refresh explicitly reopens the same
 path at the beginning in the same tab. Retry after the writer stops or access returns.
 The CSV viewer and editable document loading are unchanged.
+
+## Validation on Windows x64
+
+To check the trade-off against the old preview, generate 3,145,728 ASCII rows
+of 1,022 lowercase `x` bytes plus CRLF. Replace the first three bytes of every
+1,024th row (one-based) with `HIT`. Expect 3,072 hits on distinct lines, the
+last at byte 3,221,224,448, and zero for `MISS`. The trailing CRLF adds an
+empty editor line. Check both directions from an early result, stop another
+scan and close the tab beside unsaved work. Compare a stable real log against
+an independent streaming count, keeping its data and images private.
+
+On Windows 11 build 26300, Core Ultra 7 255H, 24 GiB RAM, SSD and Rust 1.100.0,
+we compared the explicit snapshot preview at `735bf63` with normal Open in
+the integrated log-tab build. Normal Open previously rejected both files.
+Each series used a fresh portable release process per observation, with one
+first run and five repeats.
+The OS cache was warm and log result caching was off. The table gives repeat
+medians. Display times are upper bounds from confirming Open to seeing source
+text or from sending input to seeing the gutter or tab change during indexing.
+
+| Input | Preview display | Tab display | Wheel | Switch away | Additional private memory, preview / tab |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 3 GiB control | 2,941 ms | 251 ms | 27 ms | 25 ms | 12 / 25 MiB |
+| 3,502,440,823-byte log | 3,443 ms | 262 ms | 24 ms | 24 ms | 13 / 40 MiB |
+
+The tab traded higher peak private memory during browsing for earlier display
+and no observed temporary copy. Peaks are sampled above each process's idle
+workspace. The old preview used temporary space equal to the input size.
+These observations apply to this machine and these line distributions. Dense
+line indexes and accumulated search results can use more memory.

@@ -100,7 +100,7 @@ impl Workspace {
             &viewer,
             window,
             |workspace, log, _: &FindAll, window, cx| {
-                if workspace.active_log(cx).as_ref() == Some(&log) {
+                if workspace.active_log(cx).as_ref() == Some(log) {
                     let pattern = log.read(cx).log_query(cx);
                     workspace.find_all_log(pattern, window, cx);
                 }
