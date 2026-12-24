@@ -815,6 +815,7 @@ fn show_available(
     ];
     // Keep the update action as the initial keyboard target. GPUI Kit 1.1
     // sends Enter to a focused control before the dialog itself.
+    let has_action = downloading(&version, cx).is_none();
     let primary_focus = cx.focus_handle();
     let action_focus = primary_focus.clone();
     birchpad_ui::open_dialog(window, cx, move |dialog, _, cx| {
@@ -867,7 +868,9 @@ fn show_available(
                 Updates::download(cx).is_none()
             })
     });
-    primary_focus.focus(window, cx);
+    if has_action {
+        primary_focus.focus(window, cx);
+    }
 }
 
 fn show_ready(
