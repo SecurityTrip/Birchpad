@@ -101,7 +101,7 @@ impl Workspace {
             window,
             |workspace, log, _: &FindAll, window, cx| {
                 if workspace.active_log(cx).as_ref() == Some(&log) {
-                    let pattern = log.read(cx).query.read(cx).value().to_string();
+                    let pattern = log.read(cx).log_query(cx);
                     workspace.find_all_log(pattern, window, cx);
                 }
             },
@@ -151,10 +151,17 @@ enum Request {
     Reveal(Arc<LargeFile>, std::ops::Range<u64>, std::sync::Weak<()>),
     Refresh(PathBuf),
     Page(Arc<LargeFile>, u64),
-    Find(Arc<LargeFile>, String, u64, Direction, bool),
+    Find(
+        Arc<LargeFile>,
+        birchpad_core::search::Query,
+        u64,
+        Direction,
+        bool,
+    ),
 }
 
 enum Delivery {
+    Rejected(String),
     Open(Arc<LargeFile>, Page),
     Page(Page),
     Match(usize, Page, Option<std::sync::Weak<()>>),
@@ -179,9 +186,15 @@ impl Request {
             ),
             Self::Page(file, offset) => Delivery::Page(file.viewport(offset)?),
             Self::Find(file, query, from, direction, wrap) => {
-                match file.literal(&query, from, direction, wrap, stop)? {
-                    Some(span) => Delivery::Match(query.len(), file.match_viewport(span)?, None),
-                    None => Delivery::Missing,
+                match file.find_query(&query, from, direction, wrap, stop) {
+                    Ok(Some(span)) => Delivery::Match(
+                        (span.end - span.start) as usize,
+                        file.match_viewport(span)?,
+                        None,
+                    ),
+                    Ok(None) => Delivery::Missing,
+                    Err(birchpad_io::large_file::ScanError::Source(error)) => return Err(error),
+                    Err(error) => Delivery::Rejected(error.to_string()),
                 }
             }
         })
@@ -204,7 +217,9 @@ pub struct LargeFileViewer {
         futures::channel::oneshot::Receiver<()>,
     )>,
     busy: bool,
+    results_own_notice: bool,
     notice: Option<String>,
+    regex: bool,
     query: Entity<InputState>,
     jump: Entity<InputState>,
     line: Entity<InputState>,
@@ -282,7 +297,9 @@ impl LargeFileViewer {
             view,
             bar,
             busy: false,
+            results_own_notice: false,
             notice: None,
+            regex: false,
             query,
             jump,
             line,
@@ -393,6 +410,7 @@ impl LargeFileViewer {
     /// One worker and one replaceable slot. Superseded deliveries release the
     /// slot without publishing even if cancellation arrived after the read.
     fn request(&mut self, request: Request, cx: &mut Context<Self>) {
+        self.results_own_notice = false;
         cx.notify();
         if self.busy {
             self.cancelled.store(true, Ordering::Relaxed);
@@ -476,6 +494,7 @@ impl LargeFileViewer {
                 });
                 self.notice = Some(t!("large-file.match", offset = offset));
             }
+            Ok(Delivery::Rejected(message)) => self.notice = Some(message),
             Ok(Delivery::Missing) => self.notice = Some(t!("large-file.no-match")),
             Err(error) => {
                 self.invalidate(cx);
@@ -522,6 +541,19 @@ impl Render for LargeFileViewer {
                     div()
                         .flex()
                         .gap_2()
+                        .items_center()
+                        .child(
+                            Checkbox::new("log-regex")
+                                .label(t!("find.regular-expression"))
+                                .checked(self.regex)
+                                .on_click(cx.listener(|v, checked: &bool, _, cx| {
+                                    v.cancel_find(cx);
+                                    v.results_own_notice = false;
+                                    v.regex = *checked;
+                                    v.notice = None;
+                                    cx.notify();
+                                })),
+                        )
                         .child(div().flex_1().min_w_0().child(Input::new(&self.line)))
                         .child(
                             Button::new("log-line")

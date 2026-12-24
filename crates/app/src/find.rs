@@ -298,12 +298,10 @@ impl Workspace {
             } if self.log_active(cx) => {
                 let bar = self.find_bar.read(cx);
                 let query = bar.query(cx);
-                if query.mode == SearchMode::Normal
-                    && query.match_case
-                    && !query.whole_word
+                if birchpad_io::large_file::supports_log_options(&query)
                     && !bar.options.in_selection
                 {
-                    self.find_all_log(query.pattern, window, cx);
+                    self.find_all_log(query, window, cx);
                     self.close_unless_staying(window, cx);
                 } else {
                     self.stop_document_search(cx);

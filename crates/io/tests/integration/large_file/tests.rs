@@ -487,3 +487,289 @@ fn sparse_multigigabyte_file_can_preview_and_search_offsets_past_two_gibibytes()
         Some(offset + 5)
     );
 }
+
+fn regex_query(pattern: &str) -> birchpad_core::search::Query {
+    birchpad_core::search::Query {
+        pattern: pattern.into(),
+        mode: birchpad_core::search::SearchMode::Regex,
+        match_case: true,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn log_regex_agrees_with_whole_document_across_splits() {
+    use birchpad_core::{
+        Rope,
+        search::{Direction, Searcher, line_hits},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lines");
+    let stop = AtomicBool::new(false);
+    for pad in 65521..65538 {
+        let text = format!("{}\r\n한💡42 한💡1\rfoo1\n한💡99", "x".repeat(pad));
+        fs::write(&path, format!("\u{feff}{text}")).unwrap();
+        let file = LargeFile::open(&path, &stop).unwrap();
+        let q = regex_query(r"(한💡|foo)\d+\b");
+        let rope = Rope::from_str(&text);
+        let spans = Searcher::new(&q).unwrap().find_all(&rope);
+        for grouped in [false, true] {
+            let mut scan = file.scan(&q, grouped).unwrap();
+            let mut rows = vec![];
+            while let Some(batch) = scan.next_batch(&stop).unwrap() {
+                rows.extend(batch);
+            }
+            if grouped {
+                let reference = line_hits(&rope, &spans);
+                assert_eq!(rows.len(), reference.len());
+                for (a, b) in rows.iter().zip(reference) {
+                    let offset = 3 + birchpad_core::motion::line_range(&rope, b.line).start;
+                    assert_eq!(
+                        (a.line, a.matches, a.target.clone()),
+                        (
+                            b.line,
+                            b.matches,
+                            b.target.start + offset..b.target.end + offset
+                        )
+                    );
+                    assert_eq!(a.highlights, b.highlights);
+                }
+            } else {
+                assert_eq!(
+                    rows.iter()
+                        .map(|r| r.target.start - 3..r.target.end - 3)
+                        .collect::<Vec<_>>(),
+                    spans
+                );
+            }
+        }
+        assert_eq!(
+            file.find_query(&q, 0, Direction::Backward, true, &stop)
+                .unwrap()
+                .unwrap()
+                .end,
+            file.len()
+        );
+    }
+}
+
+#[test]
+fn log_regex_rejects_unsafe_syntax_before_reading_and_reports_partial_failures() {
+    use birchpad_io::large_file::ScanError;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bad");
+    for tail in [vec![0xff], vec![b'x'; 131073]] {
+        let stop = AtomicBool::new(false);
+        fs::write(&path, [b"foo\n".repeat(20000), tail].concat()).unwrap();
+        let file = LargeFile::open(&path, &stop).unwrap();
+        for p in [
+            r"(?i)foo",
+            r"foo(?=o)",
+            r"(?<=o)o",
+            r"(o)\1",
+            r"^foo",
+            r"foo$",
+            r"foo\s",
+            r"[^a]",
+            r"(?s).",
+            r"a*",
+            r"\Afoo",
+            r"foo|\r",
+        ] {
+            assert!(
+                matches!(file.scan(&regex_query(p),true),Err(ScanError::Query(m)) if m==birchpad_i18n::t!("large-file.regex-unsupported")),
+                "{p}"
+            );
+        }
+        let mut q = regex_query("fo.");
+        q.dot_matches_newline = true;
+        assert!(file.scan(&q, true).is_err());
+        q.dot_matches_newline = false;
+        let mut scan = file.scan(&q, true).unwrap();
+        assert!(scan.next_batch(&AtomicBool::new(true)).is_err());
+        let mut hits = 0;
+        loop {
+            match scan.next_batch(&stop) {
+                Ok(Some(batch)) => hits += batch.len(),
+                Err(ScanError::Query(_)) => break,
+                _ => panic!("expected a scan error"),
+            }
+        }
+        assert!(hits > 0);
+        assert_eq!(file.find("foo", 0, &stop).unwrap(), Some(0));
+    }
+}
+
+#[test]
+fn log_regex_rnti_workload_counts_and_navigates_every_row() {
+    use std::io::Write as _;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("events");
+    let block = format!("{:x<1022}\r\n", "RNTI=0xABcd DRX ").repeat(1024);
+    let mut out = fs::File::create(&path).unwrap();
+    for _ in 0..100 {
+        out.write_all(block.as_bytes()).unwrap();
+    }
+    drop(out);
+    let stop = AtomicBool::new(false);
+    let file = LargeFile::open(&path, &stop).unwrap();
+    let q = regex_query(r"RNTI=0x[0-9A-Fa-f]{4}.*\bDRX\b");
+    let mut scan = file.scan(&q, true).unwrap();
+    let mut n = 0;
+    while let Some(batch) = scan.next_batch(&stop).unwrap() {
+        for row in batch {
+            assert_eq!(
+                (row.line, row.matches, row.target),
+                (n, 1, n * 1024..n * 1024 + 15)
+            );
+            n += 1;
+        }
+    }
+    assert_eq!(n, 102400);
+}
+
+#[test]
+fn log_regex_find_preserves_cursor_context_and_overlaps() {
+    use birchpad_core::{
+        Rope,
+        search::{Direction, Searcher},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cursor");
+    let text = "aaa\r\n漢aaa\nbbb";
+    fs::write(&path, text).unwrap();
+    let rope = Rope::from_str(text);
+    let stop = AtomicBool::new(false);
+    let file = LargeFile::open(&path, &stop).unwrap();
+    for pattern in ["aa", "a+", r"\baa", r"aa\b", "b+"] {
+        let q = regex_query(pattern);
+        let engine = Searcher::new(&q).unwrap();
+        for from in (0..=text.len()).filter(|&i| text.is_char_boundary(i)) {
+            for wrap in [false, true] {
+                for dir in [Direction::Forward, Direction::Backward] {
+                    let expected = engine
+                        .find(&rope, from, dir, wrap)
+                        .map(|r| r.start as u64..r.end as u64);
+                    assert_eq!(
+                        file.find_query(&q, from as u64, dir, wrap, &stop).unwrap(),
+                        expected,
+                        "{pattern} {from} {dir:?} wrap={wrap}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn log_regex_preview_limits_keep_exact_destinations() {
+    use birchpad_io::large_file::LogScan;
+    let stop = AtomicBool::new(false);
+    let q = regex_query(".+");
+    let input = format!(
+        "{}\r\n{}💡\n{}",
+        "a".repeat(131072),
+        "b".repeat(127),
+        "x".repeat(128)
+    );
+    let mut scan = LogScan::from_bytes(input.as_bytes(), &q, true, 65536).unwrap();
+    let mut rows = Vec::new();
+    while let Some(batch) = scan.next_batch(&stop).unwrap() {
+        rows.extend(batch);
+    }
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].target, 0..131072);
+    assert_eq!(rows[0].text.len(), 128);
+    assert_eq!(rows[0].clipped_end, Some(131072));
+    assert_eq!(rows[1].text.len(), 127);
+    assert_eq!(rows[1].target.len(), 131);
+    assert_eq!(rows[2].text.len(), 128);
+    assert_eq!(rows[2].clipped_end, None);
+    let input = format!("{}\n", "x".repeat(128)).repeat(131073);
+    let mut scan = LogScan::from_bytes(input.as_bytes(), &q, true, 65536).unwrap();
+    let mut n = 0;
+    while let Some(batch) = scan.next_batch(&stop).unwrap() {
+        for row in batch {
+            assert_eq!(row.target, n * 129..n * 129 + 128);
+            if n < 131072 {
+                assert_eq!(row.text.len(), 128);
+            } else {
+                assert_eq!(row.text.as_ref(), "…");
+            }
+            n += 1;
+        }
+    }
+    assert_eq!(n, 131073);
+}
+
+#[test]
+fn log_regex_tiny_reads_keep_split_crlf_and_unicode() {
+    let q = regex_query("한[0-9]");
+    let stop = AtomicBool::new(false);
+    for block in 1..=8 {
+        let mut scan = birchpad_io::large_file::LogScan::from_bytes(
+            "한1\r\n한2한3".as_bytes(),
+            &q,
+            true,
+            block,
+        )
+        .unwrap();
+        let mut rows = Vec::new();
+        while let Some(batch) = scan.next_batch(&stop).unwrap() {
+            rows.extend(batch);
+        }
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            (rows[1].line, rows[1].matches, rows[1].target.clone()),
+            (1, 2, 6..10)
+        );
+    }
+}
+
+#[test]
+fn log_regex_query_and_delivery_limits_are_inclusive() {
+    use birchpad_io::large_file::{LogScan, ScanError};
+    let stop = AtomicBool::new(false);
+    let q = regex_query(&"a".repeat(MAX_QUERY_BYTES));
+    let input = q.pattern.as_bytes();
+    let mut scan = LogScan::from_bytes(input, &q, true, 65536).unwrap();
+    assert!(scan.next_batch(&stop).unwrap().unwrap().is_empty());
+    assert_eq!(
+        scan.next_batch(&stop).unwrap().unwrap()[0].target,
+        0..MAX_QUERY_BYTES
+    );
+    assert!(scan.next_batch(&stop).unwrap().is_none());
+    let over = regex_query(&"a".repeat(MAX_QUERY_BYTES + 1));
+    assert!(matches!(
+        LogScan::from_bytes(input, &over, true, 65536),
+        Err(ScanError::Query(_))
+    ));
+    let q = regex_query("a");
+    for grouped in [false, true] {
+        for count in [512, 513] {
+            let data = if grouped { "a\n" } else { "a" }.repeat(count);
+            let mut scan = LogScan::from_bytes(data.as_bytes(), &q, grouped, 65536).unwrap();
+            let mut sizes = Vec::new();
+            let mut n = 0;
+            while let Some(rows) = scan.next_batch(&stop).unwrap() {
+                if !rows.is_empty() {
+                    sizes.push(rows.len());
+                }
+                for row in rows {
+                    let start = n * if grouped { 2 } else { 1 };
+                    assert_eq!(row.target, start..start + 1);
+                    n += 1;
+                }
+            }
+            assert_eq!(n, count);
+            assert_eq!(
+                sizes,
+                if count == 512 {
+                    vec![512]
+                } else {
+                    vec![512, 1]
+                }
+            );
+        }
+    }
+}

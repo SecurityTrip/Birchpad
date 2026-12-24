@@ -106,6 +106,12 @@ pre-releases; set `updates.channel = "nightly"` to get them as updates.
   or use F4 and Shift+F4 to select its match in the log. **Stop** keeps partial
   counts but disables jumps from that group. Long excerpts are clipped. After
   16 MiB of preview text per search, rows show just the search term.
+  Select **Regular expression** for case-sensitive, nonempty matches within a line.
+  For example, `RNTI=0x[0-9A-Fa-f]{4}.*\bDRX\b` can span multiple reads.
+  Anchors, lookaround, backreferences, inline flags and patterns that can cross
+  lines are unsupported. Invalid UTF-8 or a line over 128 KiB stops the regex scan.
+  Regex rows show up to 128 bytes from the match, then an ellipsis once the
+  16 MiB preview budget runs out. Navigation still selects the full match.
   Save All skips this tab. Text loads on demand without a temporary copy.
   While lines are indexed, **Ctrl+G** jumps within the indexed prefix. Cancel stops
   indexing and Refresh starts it again. Once complete, use the wheel, scrollbars,

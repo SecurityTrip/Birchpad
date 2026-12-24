@@ -397,6 +397,15 @@ fn switching_language_does_not_leave_find_all_pending(cx: &mut TestAppContext) {
 fn replacing_a_log_search_with_a_full_queue_discards_the_delayed_first_block(
     cx: &mut TestAppContext,
 ) {
+    replace_queued_log(cx, SearchMode::Normal);
+}
+
+#[gpui_kit::test]
+fn replacing_a_log_regex_cancels_queued_rows(cx: &mut TestAppContext) {
+    replace_queued_log(cx, SearchMode::Regex);
+}
+
+fn replace_queued_log(cx: &mut TestAppContext, mode: SearchMode) {
     use birchpad_commands::Invocation;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("queue.log");
@@ -414,11 +423,19 @@ fn replacing_a_log_search_with_a_full_queue_discards_the_delayed_first_block(
     cx.run_until_parked();
     let panel = workspace.read_with(cx, |w, _| w.search_results.clone());
     let first = workspace.update(cx, |w, _| w.hold_first_delivery());
-    for pattern in ["red", "last"] {
+    for pattern in [
+        if mode == SearchMode::Regex {
+            "re[d]"
+        } else {
+            "red"
+        },
+        "last",
+    ] {
         search_for(
             &workspace,
             pattern,
             FindOptions {
+                mode,
                 match_case: true,
                 ..Default::default()
             },
@@ -644,6 +661,115 @@ fn a_log_row_keeps_both_highlights_after_a_lossy_block_boundary(cx: &mut TestApp
         assert_eq!(row.highlights, [130..131, 146..147]);
         assert_eq!(row.target, boundary - 16..boundary - 15);
     });
+}
+
+#[gpui_kit::test]
+fn log_regex_matches_are_ordered_and_actionable(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("events.log");
+    std::fs::write(&path, "한 RNTI=0xABcd DRX\r\nother\nRNTI=0x0001 DRX").unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    workspace
+        .update_in(cx, |w, window, cx| {
+            w.dispatch(
+                &birchpad_commands::Invocation::with_args(
+                    "file.open-large",
+                    serde_json::json!({"path":path}),
+                ),
+                window,
+                cx,
+            )
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let log =
+        birchpad::large_file::OPENED.with(|o| o.borrow().as_ref().unwrap().upgrade().unwrap());
+    for p in [
+        r"R(?=N)", r"(R)\1", r"^R", r"[\r\n]", r"(?s).", r"(?i)r", r"R*",
+    ] {
+        search_for(
+            &workspace,
+            p,
+            FindOptions {
+                mode: SearchMode::Regex,
+                match_case: true,
+                ..Default::default()
+            },
+            cx,
+        );
+        act(
+            &workspace,
+            FindBarEvent::FindAll {
+                all_documents: false,
+            },
+            cx,
+        );
+        cx.run_until_parked();
+        log.read_with(cx, |v, _| {
+            assert_eq!(
+                v.notice(),
+                Some(birchpad_i18n::t!("large-file.regex-unsupported").as_str())
+            )
+        });
+    }
+    search_for(
+        &workspace,
+        "RNTI.",
+        FindOptions {
+            mode: SearchMode::Regex,
+            match_case: true,
+            dot_matches_newline: true,
+            ..Default::default()
+        },
+        cx,
+    );
+    act(
+        &workspace,
+        FindBarEvent::Find(birchpad_core::search::Direction::Forward),
+        cx,
+    );
+    cx.run_until_parked();
+    log.read_with(cx, |v, _| {
+        assert_eq!(
+            v.notice(),
+            Some(birchpad_i18n::t!("large-file.regex-unsupported").as_str())
+        )
+    });
+    cx.simulate_keystrokes(&secondary("f"));
+    cx.simulate_keystrokes(&secondary("a"));
+    cx.simulate_input("RNT[I]");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(selection(&workspace, cx), (0, 4));
+    let pattern = r"RNTI=0x[0-9A-Fa-f]{4}.*\bDRX\b";
+    search_for(
+        &workspace,
+        pattern,
+        FindOptions {
+            mode: SearchMode::Regex,
+            whole_word: true,
+            match_case: true,
+            ..Default::default()
+        },
+        cx,
+    );
+    act(
+        &workspace,
+        FindBarEvent::FindAll {
+            all_documents: false,
+        },
+        cx,
+    );
+    cx.run_until_parked();
+    let panel = workspace.read_with(cx, |w, _| w.search_results.clone());
+    panel.read_with(cx, |p, _| {
+        assert_eq!(p.line_hit(2).unwrap().target, 4..19);
+        assert_eq!(p.line_hit(3).unwrap().line, 2);
+    });
+    cx.simulate_keystrokes("f4");
+    cx.run_until_parked();
+    assert_eq!(selection(&workspace, cx), (0, 15));
+    assert!(active_text(&workspace, cx).starts_with("RNTI=0xABcd DRX"));
 }
 
 #[gpui_kit::test]
@@ -1242,4 +1368,62 @@ fn document_cache_limits_are_inclusive() {
     assert!(!Workspace::document_cache_fits(M, 4097, 8192, 8 * M));
     assert!(!Workspace::document_cache_fits(M, 4096, 8193, 8 * M));
     assert!(!Workspace::document_cache_fits(M, 4096, 8192, 8 * M + 1));
+}
+
+#[gpui_kit::test]
+fn late_log_regex_failure_keeps_the_newer_find_notice(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notice.log");
+    std::fs::write(
+        &path,
+        format!("{}{}", "hit\n".repeat(2000), "x".repeat(131073)),
+    )
+    .unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    workspace
+        .update_in(cx, |w, window, cx| {
+            w.dispatch(
+                &birchpad_commands::Invocation::with_args(
+                    "file.open-large",
+                    serde_json::json!({"path":path}),
+                ),
+                window,
+                cx,
+            )
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let first = workspace.update(cx, |w, _| w.hold_first_delivery());
+    let log =
+        birchpad::large_file::OPENED.with(|o| o.borrow().as_ref().unwrap().upgrade().unwrap());
+    search_for(
+        &workspace,
+        "hi.",
+        FindOptions {
+            mode: SearchMode::Regex,
+            match_case: true,
+            ..Default::default()
+        },
+        cx,
+    );
+    act(
+        &workspace,
+        FindBarEvent::FindAll {
+            all_documents: false,
+        },
+        cx,
+    );
+    cx.run_until_parked();
+    act(
+        &workspace,
+        FindBarEvent::Find(birchpad_core::search::Direction::Forward),
+        cx,
+    );
+    cx.run_until_parked();
+    let selected = birchpad_i18n::t!("large-file.match", offset = 0);
+    log.read_with(cx, |v, _| assert_eq!(v.notice(), Some(selected.as_str())));
+    first.send(()).unwrap();
+    cx.run_until_parked();
+    log.read_with(cx, |v, _| assert_eq!(v.notice(), Some(selected.as_str())));
+    workspace.read_with(cx, |w, cx| assert!(!w.search_results.read(cx).running()));
 }

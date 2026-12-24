@@ -2127,7 +2127,7 @@ update:
 large-file:
   title: "Gros fichier (lecture seule)"
   open-failed: "Impossible de lire le journal : {error}"
-  query: "Texte exact (respecter la casse)"
+  query: "Chercher (sensible à la casse)"
   offset: "Position en octets"
   searching: "Recherche…"
   match: "Résultat à l’octet {offset}"
@@ -2147,9 +2147,12 @@ large-file:
   lines: "Lignes : {count}"
   not-indexed: "Ligne non indexée. Actualisez pour relancer l’indexation."
   invalid-line: "Saisissez un numéro de ligne valide."
-  unsupported: "Seul le texte exact sensible à la casse est pris en charge."
+  unsupported: "Utilisez du texte ou une expression par ligne, sensible à la casse, sans autre option."
   matching-lines: "Lignes correspondantes : {count}"
   no-filter: "Recherchez dans le journal. Les extraits peuvent être tronqués."
+  regex-unsupported: "Expression non prise en charge. Utilisez une correspondance non vide sur une ligne sans ancrage, option, assertion de contexte ni référence arrière."
+  regex-long: "Recherche arrêtée. Une ligne dépasse 128 Kio."
+  regex-encoding: "Recherche arrêtée. UTF-8 invalide."
 sftp:
   address: "Ouvrir un fichier ou un dossier distant (sftp://host/path)"
   open: "Se connecter"

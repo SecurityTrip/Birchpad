@@ -2127,7 +2127,7 @@ update:
 large-file:
   title: "Large File (Read-Only)"
   open-failed: "Cannot read the log: {error}"
-  query: "Find literal text (case-sensitive)"
+  query: "Find (case-sensitive)"
   offset: "Byte offset"
   searching: "Searching…"
   match: "Match at byte {offset}"
@@ -2147,9 +2147,12 @@ large-file:
   lines: "Lines: {count}"
   not-indexed: "This line has not been indexed yet. Refresh to restart a stopped index."
   invalid-line: "Enter a line number within the file."
-  unsupported: "Log tabs support exact case-sensitive text only."
+  unsupported: "Use case-sensitive text or a line-local regex without extra options."
   matching-lines: "Matching lines: {count}"
   no-filter: "Search the log directly. Result previews may be clipped."
+  regex-unsupported: "Unsupported regex. Use a nonempty single-line match without anchors, flags, lookaround or backreferences."
+  regex-long: "Regex scan stopped. A line exceeds 128 KiB."
+  regex-encoding: "Regex scan stopped. Invalid UTF-8 in the log."
 sftp:
   address: "Open remote file or folder (sftp://host/path)"
   open: "Connect"

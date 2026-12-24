@@ -63,6 +63,20 @@ with the number of matching rows. A result jump requires both its group and its
 log revision to remain live. Stop and removal retire the group. Refresh and
 invalidation retire the revision. Reading another fragment leaves both intact.
 
+### Line-local regular expressions
+
+Log searches share the parsed line-local classification and compiled matcher
+with document blocks. Require Match case, reject dot-all and classify before
+reading search input. Carry split scalars and CRLF across 64 KiB reads. Reject
+invalid UTF-8 and rows over 128 KiB (excluding the terminator) so each selected
+match fits one viewer window. Keep at most one line of spans and 512 outgoing
+rows per batch. Grouped rows target the first match. Regex excerpts have a
+128-byte limit and use an ellipsis after the preview budget. Query errors
+leave the source available. Previous and wrap scan forward from the start,
+so reaching distant matches can take a full pass. Cancellation is cooperative
+between matches and reads, including while the document queue is full.
+
+
 ## Consequences
 
 These checks cannot provide an atomic snapshot. Writes after the last check, coarse or

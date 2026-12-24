@@ -118,6 +118,54 @@ pub fn open_file(data: &[u8]) -> bool {
             .filter(|s| *s == needle.as_bytes())
             .count()
     );
+    if log.len() <= 8192 {
+        use birchpad_core::search::{Query, SearchMode};
+        use birchpad_io::large_file::{LogScan, ScanError};
+        let q = Query {
+            pattern: "a+".into(),
+            match_case: true,
+            mode: SearchMode::Regex,
+            ..Default::default()
+        };
+        let grouped = choice & 1 == 0;
+        let mut scan = LogScan::from_bytes(bytes, &q, grouped, usize::from(choice) + 1).unwrap();
+        let mut rows = Vec::new();
+        let valid = loop {
+            match scan.next_batch(&std::sync::atomic::AtomicBool::new(false)) {
+                Ok(Some(batch)) => rows.extend(batch),
+                Ok(None) => break true,
+                Err(ScanError::Query(_)) => break false,
+                Err(e) => panic!("{e}"),
+            }
+        };
+        assert_eq!(valid, std::str::from_utf8(log).is_ok());
+        if valid {
+            let mut expected = Vec::new();
+            let mut at = bytes.len() - log.len();
+            for line in log.split(|&b| b == b'\r' || b == b'\n') {
+                let mut first = true;
+                for (i, &b) in line.iter().enumerate() {
+                    if b != b'a' || (i > 0 && line[i - 1] == b'a') {
+                        continue;
+                    }
+                    let n = line[i..].iter().take_while(|&&c| c == b'a').count();
+                    if first || !grouped {
+                        expected.push((at + i..at + i + n, 1));
+                    } else {
+                        expected.last_mut().unwrap().1 += 1;
+                    }
+                    first = false;
+                }
+                at += line.len() + 1;
+            }
+            assert_eq!(
+                rows.into_iter()
+                    .map(|r| (r.target, r.matches))
+                    .collect::<Vec<_>>(),
+                expected
+            );
+        }
+    }
     let page = birchpad_io::large_file::Page::decode(0, log);
     assert_eq!(
         page.source_offset(String::from_utf8_lossy(&log[..split]).len()),

@@ -1,6 +1,6 @@
 //! A log owns its query. Direction and wrap follow the workspace Find options.
 use super::{LargeFileViewer, Request, Workspace};
-use birchpad_core::search::{Direction, SearchMode};
+use birchpad_core::search::{Direction, Query, SearchMode};
 use gpui_kit::{App, Context, Entity, Window};
 
 impl Workspace {
@@ -20,13 +20,17 @@ impl Workspace {
         };
         let query = self.find_bar.read(cx).query(cx);
         log.update(cx, |log, cx| {
-            if !query.match_case || query.whole_word || query.mode != SearchMode::Normal {
+            if !birchpad_io::large_file::supports_log_options(&query) {
                 log.cancel_find(cx);
                 log.notice = Some(t!("large-file.unsupported"));
                 cx.notify();
                 return;
             }
-            log.find_selection(query.pattern, direction, window, cx);
+            log.regex = query.mode == SearchMode::Regex;
+            log.query.update(cx, |input, cx| {
+                input.set_value(query.pattern.clone(), window, cx)
+            });
+            log.run_find(query, direction, cx);
         });
         true
     }
@@ -57,8 +61,17 @@ impl LargeFileViewer {
 
     pub(crate) fn prepare_results(&mut self, cx: &mut Context<Self>) {
         self.cancel_find(cx);
+        self.results_own_notice = true;
         self.notice = None;
         cx.notify();
+    }
+
+    // The panel token already excludes superseded groups. A later Find
+    // or navigation can independently take over the viewer's status.
+    pub(crate) fn results_error(&mut self, message: String, cx: &mut Context<Self>) {
+        if self.results_own_notice && self.notice.is_none() {
+            self.search_error(message, cx);
+        }
     }
 
     pub(crate) fn search_error(&mut self, message: String, cx: &mut Context<Self>) {
@@ -80,8 +93,20 @@ impl LargeFileViewer {
     }
 
     pub(crate) fn find(&mut self, direction: Direction, cx: &mut Context<Self>) {
-        let query = self.query.read(cx).value().to_string();
-        self.find_literal(query, direction, cx);
+        self.run_find(self.log_query(cx), direction, cx);
+    }
+
+    pub(super) fn log_query(&self, cx: &App) -> Query {
+        Query {
+            pattern: self.query.read(cx).value().to_string(),
+            mode: if self.regex {
+                SearchMode::Regex
+            } else {
+                SearchMode::Normal
+            },
+            match_case: true,
+            ..Default::default()
+        }
     }
 
     pub(crate) fn find_selection(
@@ -91,6 +116,7 @@ impl LargeFileViewer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.regex = false;
         self.query
             .update(cx, |input, cx| input.set_value(token, window, cx));
         self.find(direction, cx);
@@ -102,6 +128,18 @@ impl LargeFileViewer {
         direction: Direction,
         cx: &mut Context<Self>,
     ) {
+        self.run_find(
+            Query {
+                pattern: query,
+                match_case: true,
+                ..Default::default()
+            },
+            direction,
+            cx,
+        );
+    }
+
+    fn run_find(&mut self, query: Query, direction: Direction, cx: &mut Context<Self>) {
         let (Some(file), Some(page), Some(view)) =
             (self.file.clone(), self.page.as_ref(), self.view.upgrade())
         else {
@@ -114,7 +152,7 @@ impl LargeFileViewer {
         });
 
         let max = birchpad_io::large_file::MAX_QUERY_BYTES;
-        if query.is_empty() || query.len() > max {
+        if query.pattern.is_empty() || query.pattern.len() > max {
             self.cancel_find(cx);
             self.notice = Some(t!("large-file.invalid-query", max = max));
             cx.notify();
@@ -122,7 +160,7 @@ impl LargeFileViewer {
         }
         let wrap = self.bar.read(cx).options.wrap_around;
         self.notice = Some(t!("large-file.searching"));
-        self.searching = Some((query.clone(), view.downgrade()));
+        self.searching = Some((query.pattern.clone(), view.downgrade()));
         self.request(Request::Find(file, query, from, direction, wrap), cx);
     }
 }

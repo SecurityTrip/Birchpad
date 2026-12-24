@@ -2139,7 +2139,7 @@ update:
 large-file:
   title: "Archivo grande (solo lectura)"
   open-failed: "No se puede leer el registro: {error}"
-  query: "Texto exacto (distingue mayúsculas)"
+  query: "Buscar (distinguir mayúsculas)"
   offset: "Posición en bytes"
   searching: "Buscando…"
   match: "Coincidencia en el byte {offset}"
@@ -2159,9 +2159,12 @@ large-file:
   lines: "Líneas: {count}"
   not-indexed: "Línea aún sin indexar. Actualice para reiniciar la indexación."
   invalid-line: "Introduzca un número de línea válido."
-  unsupported: "Solo se admite texto exacto con distinción de mayúsculas."
+  unsupported: "Use texto o una expresión por línea distinguiendo mayúsculas sin más opciones."
   matching-lines: "Líneas coincidentes: {count}"
   no-filter: "Busque en el registro. Las vistas previas pueden estar recortadas."
+  regex-unsupported: "Expresión no admitida. Use coincidencias no vacías de una línea sin anclas, indicadores, aserciones de contexto ni referencias inversas."
+  regex-long: "Búsqueda detenida. Una línea supera los 128 KiB."
+  regex-encoding: "Búsqueda detenida. UTF-8 no válido."
 sftp:
   address: "Abrir un archivo o una carpeta remotos (sftp://host/path)"
   open: "Conectar"

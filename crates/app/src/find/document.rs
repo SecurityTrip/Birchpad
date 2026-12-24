@@ -80,7 +80,7 @@ struct Source {
 }
 
 enum Input {
-    Log(Arc<birchpad_io::large_file::LargeFile>, String),
+    Log(Arc<birchpad_io::large_file::LargeFile>, Query),
     Text {
         cached: Option<Arc<Vec<Vec<LineHit>>>>,
         text: Rope,
@@ -137,12 +137,7 @@ impl Workspace {
         send
     }
 
-    pub(crate) fn find_all_log(
-        &mut self,
-        pattern: String,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn find_all_log(&mut self, query: Query, window: &Window, cx: &mut Context<Self>) {
         self.stop_document_search(cx);
         let Some(log) = self.active_log(cx) else {
             return;
@@ -151,7 +146,7 @@ impl Workspace {
             return;
         };
         let max = birchpad_io::large_file::MAX_QUERY_BYTES;
-        if pattern.is_empty() || pattern.len() > max {
+        if query.pattern.is_empty() || query.pattern.len() > max {
             log.update(cx, |log, cx| {
                 log.search_error(t!("large-file.invalid-query", max = max), cx)
             });
@@ -163,7 +158,7 @@ impl Workspace {
         };
         let buffer = view.read(cx).buffer.clone();
         let buffer = buffer.downgrade();
-        self.submit_search(buffer, Input::Log(file, pattern), window, cx);
+        self.submit_search(buffer, Input::Log(file, query), window, cx);
     }
 
     fn submit_search(
@@ -182,7 +177,7 @@ impl Workspace {
             .is_none_or(|s| s.settings.searching.one_entry_per_line);
         let mut collecting = None;
         let (pattern, rows, epoch) = match &mut input {
-            Input::Log(_, pattern) => {
+            Input::Log(_, query) => {
                 let Some(log) = self.logs.get(&source.entity_id()) else {
                     return;
                 };
@@ -192,7 +187,7 @@ impl Workspace {
                     epoch.clone(),
                     source.read(cx).display_name(),
                 );
-                (pattern.as_str(), rows, Some(epoch))
+                (query.pattern.as_str(), rows, Some(epoch))
             }
             Input::Text {
                 range,
@@ -375,10 +370,10 @@ impl Workspace {
             #[cfg(not(feature = "test-support"))]
             let single_hits = false;
             let (cached, text, range, searcher) = match job.input {
-                Input::Log(file, pattern) => {
-                    let mut scan = match file.results(&pattern, job.grouped) {
+                Input::Log(file, query) => {
+                    let mut scan = match file.scan(&query, job.grouped) {
                         Ok(scan) => scan,
-                        Err(e) => return Some(e.to_string()),
+                        Err(e) => return Some(e),
                     };
                     loop {
                         match scan.next_batch(&job.cancel) {
@@ -393,7 +388,7 @@ impl Workspace {
                                 }
                             }
                             Ok(None) => return None,
-                            Err(e) => return Some(e.to_string()),
+                            Err(e) => return Some(e),
                         }
                     }
                 }
@@ -422,7 +417,11 @@ impl Workspace {
                 for block in blocks {
                     let rows = match block {
                         Ok(rows) => rows,
-                        Err(error) => return Some(error.to_string()),
+                        Err(error) => {
+                            return Some(birchpad_io::large_file::ScanError::Query(
+                                error.to_string(),
+                            ));
+                        }
                     };
                     if rows.is_empty() {
                         continue;
@@ -459,7 +458,9 @@ impl Workspace {
                     let _ = resume.await;
                 }
             }
-            searcher.failure().map(|e| e.to_string())
+            searcher
+                .failure()
+                .map(|e| birchpad_io::large_file::ScanError::Query(e.to_string()))
         });
         cx.spawn(async move |this, cx| {
             // Charge deliveries to the actual frame. If production is slower than
@@ -533,7 +534,7 @@ impl Workspace {
     fn complete_search(
         &mut self,
         token: &Arc<AtomicBool>,
-        error: Option<String>,
+        error: Option<birchpad_io::large_file::ScanError>,
         cx: &mut Context<Self>,
     ) {
         if !self.accepts(token, cx) {
@@ -553,8 +554,16 @@ impl Workspace {
             && let Some(buffer) = source.buffer.upgrade()
             && let Some(log) = self.logs.get(&buffer.entity_id())
         {
-            log.update(cx, |log, cx| log.source_failure(message.clone(), cx));
+            log.update(cx, |log, cx| match message {
+                birchpad_io::large_file::ScanError::Source(e) => {
+                    log.source_failure(e.to_string(), cx)
+                }
+                birchpad_io::large_file::ScanError::Query(message) => {
+                    log.results_error(message.clone(), cx)
+                }
+            });
         }
+        let error = error.map(|e| e.to_string());
         let Some(hits) = self
             .search_results
             .update(cx, |panel, cx| panel.finish(token, error.clone(), cx))

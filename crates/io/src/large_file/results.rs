@@ -11,8 +11,8 @@ use memchr::memmem::Finder;
 use super::{CHUNK, LargeFile, MAX_QUERY_BYTES, check_cancelled, utf8_boundary};
 
 const CONTEXT: u64 = 512;
-const PREVIEW_BUDGET: usize = 16 << 20;
-const ROWS: usize = 512;
+pub(super) const PREVIEW_BUDGET: usize = 16 << 20;
+pub(super) const ROWS: usize = 512;
 
 pub struct LogResults<'a> {
     source: Source<'a>,
@@ -32,13 +32,20 @@ pub struct LogResults<'a> {
     remaining: usize,
 }
 
-enum Source<'a> {
+pub(super) enum Source<'a> {
     File(&'a LargeFile),
     Bytes(&'a [u8]),
 }
 
 impl Source<'_> {
-    fn verify(&self) -> io::Result<()> {
+    pub(super) fn read(&self, range: std::ops::Range<u64>) -> io::Result<Vec<u8>> {
+        match self {
+            Self::File(file) => file.read_range(range),
+            Self::Bytes(bytes) => Ok(bytes[range.start as usize..range.end as usize].to_vec()),
+        }
+    }
+
+    pub(super) fn verify(&self) -> io::Result<()> {
         match self {
             Self::File(file) => file.verify_revision(),
             Self::Bytes(_) => Ok(()),
@@ -118,10 +125,7 @@ impl LogResults<'_> {
             .end
             .saturating_add(CONTEXT + self.pattern.len() as u64)
             .min(self.size);
-        self.bytes = match self.source {
-            Source::File(file) => file.read_range(self.base..through)?,
-            Source::Bytes(bytes) => bytes[self.base as usize..through as usize].to_vec(),
-        };
+        self.bytes = self.source.read(self.base..through)?;
         Ok(())
     }
 

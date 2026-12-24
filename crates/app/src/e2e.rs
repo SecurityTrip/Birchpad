@@ -66,6 +66,8 @@ struct Step {
     log_line: Option<u64>,
     files: Option<FilesStep>,
     find_all: Option<String>,
+    #[serde(default)]
+    log_regex: bool,
     report: Option<PathBuf>,
     window_size: Option<[u32; 2]>,
     maximize: bool,
@@ -163,7 +165,7 @@ async fn run(
             let errors = std::mem::take(&mut errors);
             let report = cx.update_window(window, |_, window, cx| {
                 if let Some(pattern) = &step.find_all {
-                    find_all(workspace, pattern, window, cx);
+                    find_all(workspace, pattern, step.log_regex, window, cx);
                 }
                 report(workspace, errors, window, cx)
             })?;
@@ -205,10 +207,29 @@ async fn settle(window: AnyWindowHandle, workspace: &Entity<Workspace>, cx: &mut
     }
 }
 
-fn find_all(workspace: &Entity<Workspace>, pattern: &str, window: &mut Window, cx: &mut App) {
+fn find_all(
+    workspace: &Entity<Workspace>,
+    pattern: &str,
+    regex: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
     workspace.update(cx, |workspace, cx| {
         if workspace.log_active(cx) {
-            workspace.find_all_log(pattern.to_owned(), window, cx);
+            workspace.find_all_log(
+                birchpad_core::search::Query {
+                    pattern: pattern.to_owned(),
+                    match_case: true,
+                    mode: if regex {
+                        birchpad_core::search::SearchMode::Regex
+                    } else {
+                        Default::default()
+                    },
+                    ..Default::default()
+                },
+                window,
+                cx,
+            );
             return;
         }
         let bar = workspace.find_bar.clone();
@@ -301,7 +322,14 @@ fn perform(
         bail!("clipboard did not contain the expected selection");
     }
     if let Some(pattern) = &step.find_all {
-        find_all(workspace, pattern, window, cx);
+        find_all(workspace, pattern, step.log_regex, window, cx);
+        if step.stop_results {
+            workspace
+                .read(cx)
+                .search_results
+                .clone()
+                .update(cx, |panel, cx| panel.stop(cx));
+        }
     }
     if let Some(files) = &step.files {
         let folder = dir.join(&files.folder);

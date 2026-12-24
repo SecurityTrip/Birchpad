@@ -1196,3 +1196,98 @@ fn assert_window_size_matches(actual: &Value, before: &Value) {
         assert!((got - wanted).abs() <= 2., "expected {wanted}, got {got}");
     }
 }
+
+#[test]
+fn log_regex_rejects_unsafe_queries_then_recovers_and_wraps() {
+    let install = Install::new();
+    fs::write(
+        install.path("regex.log"),
+        format!("row1\r\n{}row9", "other\r\n".repeat(20000)),
+    )
+    .unwrap();
+    let mut script = String::from("[[step]]\ncommand='file.open-large'\nargs={path='regex.log'}\n");
+    let patterns = [
+        r"(?=row)row",
+        r"(row)\1",
+        "^row",
+        "r*",
+        r"(?s).",
+        r"(?i)row",
+        r"[\r\n]",
+        "a*",
+    ];
+    for (i, p) in patterns.iter().enumerate() {
+        script.push_str(&format!(
+            "[[step]]\nfind_all='{p}'\nlog_regex=true\n[[step]]\nreport='{i}.json'\n"
+        ));
+    }
+    script.push_str(
+        r#"
+        [[step]]
+        find_all = 'other'
+        log_regex = true
+        stop_results = true
+        [[step]]
+        report = "stop.json"
+        [[step]]
+        command = "search.find-text"
+        args = { text = "(", mode = "regex", match-case = true }
+        [[step]]
+        report = "invalid.json"
+        [[step]]
+        command = "search.find-text"
+        args = { text = "absent+", mode = "regex", match-case = true }
+        [[step]]
+        report = "none.json"
+        [[step]]
+        command = "search.find-text"
+        args = { text = 'row\d', mode = "regex", match-case = true, backward = true, wrap = true }
+        [[step]]
+        command = "edit.copy"
+        expect_clipboard = "row9"
+        [[step]]
+        command = "search.find-next"
+        [[step]]
+        command = "edit.copy"
+        expect_clipboard = "row1"
+        [[step]]
+        find_all = 'row\d'
+        log_regex = true
+        [[step]]
+        command = "search.next-result"
+        [[step]]
+        report = "good.json"
+        [[step]]
+        command = "file.exit"
+    "#,
+    );
+    let run = install.run(&[], &script);
+    for i in 0..patterns.len() {
+        assert_eq!(
+            run.get(&format!("{i}.json"))["log_notice"],
+            birchpad_i18n::t!("large-file.regex-unsupported")
+        );
+    }
+    assert!(
+        run.get("stop.json")["results"][0]
+            .as_str()
+            .unwrap()
+            .contains("stopped")
+    );
+    assert!(
+        run.get("invalid.json")["log_notice"]
+            .as_str()
+            .unwrap()
+            .contains("invalid regular expression")
+    );
+    assert_eq!(
+        run.get("none.json")["log_notice"],
+        birchpad_i18n::t!("large-file.no-match")
+    );
+    assert!(
+        run.get("good.json")["results"][0]
+            .as_str()
+            .unwrap()
+            .contains("2 hits")
+    );
+}

@@ -2125,7 +2125,7 @@ update:
 large-file:
   title: "Große Datei (schreibgeschützt)"
   open-failed: "Protokoll nicht lesbar: {error}"
-  query: "Exakter Text (Groß-/Kleinschreibung beachten)"
+  query: "Suchen (Groß-/Kleinschreibung beachten)"
   offset: "Byteposition"
   searching: "Suche…"
   match: "Treffer bei Byte {offset}"
@@ -2145,9 +2145,12 @@ large-file:
   lines: "Zeilen: {count}"
   not-indexed: "Zeile noch nicht indiziert. Zum Neustart aktualisieren."
   invalid-line: "Geben Sie eine gültige Zeilennummer ein."
-  unsupported: "Nur exakter Text mit Groß- und Kleinschreibung wird unterstützt."
+  unsupported: "Text oder zeilenweisen Ausdruck mit Groß-/Kleinschreibung ohne weitere Optionen verwenden."
   matching-lines: "Trefferzeilen: {count}"
   no-filter: "Durchsuchen Sie die Protokolldatei. Die Vorschau kann gekürzt sein."
+  regex-unsupported: "Ausdruck nicht unterstützt. Nur nicht leere Treffer pro Zeile ohne Anker, Flags, Lookaround oder Rückverweise."
+  regex-long: "Suche gestoppt. Eine Zeile überschreitet 128 KiB."
+  regex-encoding: "Suche gestoppt. Ungültiges UTF-8."
 sftp:
   address: "Entfernte Datei oder Ordner öffnen (sftp://host/path)"
   open: "Verbinden"
