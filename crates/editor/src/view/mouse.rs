@@ -45,6 +45,38 @@ impl EditorView {
         if event.modifiers.shift && delta.x == px(0.) {
             delta = point(delta.y, px(0.));
         }
+        if let Some(log) = self.buffer.read(cx).log_window() {
+            let top = self.scroll_top - f64::from(delta.y / line_height);
+            let rows = motion::line_count(self.text(cx));
+            if delta.y != px(0.)
+                && let Some(first) = log.first_line
+            {
+                let target = first
+                    .saturating_add_signed(top.floor() as i64)
+                    .clamp(1, log.available.max(1));
+                if (top < 0. && first > 1)
+                    || (top + layout.full_rows as f64 >= rows as f64
+                        && first + rows as u64 <= log.available)
+                {
+                    cx.emit(super::EditorEvent::LogLine(target));
+                    return;
+                }
+            }
+            if let Some(row) = log.long_row
+                && delta.x != px(0.)
+            {
+                let left = self.scroll_left - delta.x;
+                if left < px(0.) || left + layout.text_bounds.size.width > self.scroll_width {
+                    let byte = row
+                        .displayed
+                        .saturating_add_signed((left / layout.metrics.cell) as i64);
+                    cx.emit(super::EditorEvent::LogByte(
+                        byte.clamp(row.start, row.end.saturating_sub(1)),
+                    ));
+                    return;
+                }
+            }
+        }
         self.scroll_top = (self.scroll_top - f64::from(delta.y / line_height)).max(0.);
         self.scroll_left = (self.scroll_left - delta.x).max(px(0.));
         cx.notify();
@@ -494,6 +526,17 @@ impl EditorView {
                         0.
                     };
                     let max = layout.total_rows.saturating_sub(layout.full_rows) as f64;
+                    if let Some(log) = self.buffer.read(cx).log_window()
+                        && log.first_line.is_some()
+                    {
+                        if fraction >= 1. {
+                            cx.emit(super::EditorEvent::LogTail(layout.full_rows));
+                            return;
+                        }
+                        let line = 1 + (f64::from(fraction) * max).round() as u64;
+                        cx.emit(super::EditorEvent::LogLine(line));
+                        return;
+                    }
                     self.scroll_top = f64::from(fraction) * max;
                 }
             }
@@ -506,6 +549,14 @@ impl EditorView {
                         0.
                     };
                     let max = (self.scroll_width - layout.text_bounds.size.width).max(px(0.));
+                    if let Some(row) = self.buffer.read(cx).log_window().and_then(|w| w.long_row) {
+                        let width = layout.text_columns().max(1) as u64;
+                        let max = (row.end - row.start).saturating_sub(width.min(32));
+                        cx.emit(super::EditorEvent::LogByte(
+                            row.start + (f64::from(fraction) * max as f64).round() as u64,
+                        ));
+                        return;
+                    }
                     self.scroll_left = max * fraction;
                 }
             }

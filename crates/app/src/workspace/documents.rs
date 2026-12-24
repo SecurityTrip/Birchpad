@@ -72,13 +72,15 @@ impl Workspace {
         self.add_buffer(buffer, window, cx);
     }
 
+    fn oversized(path: &Path) -> bool {
+        path.metadata()
+            .is_ok_and(|meta| meta.is_file() && birchpad_io::exceeds_editable_limit(meta.len()))
+    }
+
     /// Opens a file in a new tab, or switches to its tab if it is already open. The file is read
     /// in the background.
     pub fn open_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        if path
-            .metadata()
-            .is_ok_and(|meta| meta.is_file() && birchpad_io::exceeds_editable_limit(meta.len()))
-        {
+        if Self::oversized(path) {
             self.open_log(path.to_owned(), window, cx);
             return;
         }
@@ -234,6 +236,11 @@ impl Workspace {
             // A folder goes to Folder as Workspace, as with -openFoldersAsWorkspace.
             if path.is_dir() {
                 self.add_workspace_folder(path, window, cx);
+                continue;
+            }
+            if Self::oversized(path) {
+                self.open_log(path.to_owned(), window, cx);
+                views.extend(self.active_view(cx));
                 continue;
             }
             let view = self.open_path_with(path, command_line.read_only, window, cx);

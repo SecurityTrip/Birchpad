@@ -88,6 +88,13 @@ pub fn open_file(data: &[u8]) -> bool {
         _ => bytes,
     };
     let at = usize::from(choice) % (log.len() + 1);
+    let index = birchpad_io::large_file::LineIndex::from_bytes(bytes);
+    let byte = (bytes.len() - log.len() + at) as u64;
+    let line = index.line_at(byte).unwrap();
+    let start = index.line_start(line).unwrap();
+    assert!(start <= byte);
+    assert_eq!(index.line_at(start), Some(line));
+    assert!(index.line_start(line + 1).is_none_or(|next| next > byte));
     let split = birchpad_io::large_file::utf8_boundary(log, at);
     assert!(split <= at && at - split <= 3);
     let mut joined = String::from_utf8_lossy(&log[..split]).into_owned();

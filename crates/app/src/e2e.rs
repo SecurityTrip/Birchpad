@@ -63,6 +63,7 @@ struct Step {
     wait: Option<u64>,
     wait_for_file: Option<PathBuf>,
     log_offset: Option<u64>,
+    log_line: Option<u64>,
     files: Option<FilesStep>,
     find_all: Option<String>,
     report: Option<PathBuf>,
@@ -96,6 +97,8 @@ struct Report {
     result_width: f32,
     status: Option<String>,
     log_notice: Option<String>,
+    log_line: Option<u64>,
+    log_lines: Option<u64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -228,7 +231,7 @@ fn perform(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<()> {
-    if let Some(offset) = step.log_offset {
+    if step.log_offset.is_some() || step.log_line.is_some() {
         let state = workspace.read(cx);
         let view = state.active_view(cx).context("no active view")?;
         let log = state
@@ -236,7 +239,14 @@ fn perform(
             .get(&view.read(cx).buffer.entity_id())
             .context("not a log")?
             .clone();
-        log.update(cx, |log, cx| log.go_to(offset, cx));
+        log.update(cx, |log, cx| {
+            if let Some(line) = step.log_line {
+                log.go_to_line(line, cx);
+            }
+            if let Some(offset) = step.log_offset {
+                log.go_to(offset, cx);
+            }
+        });
     }
     if let Some([width, height]) = step.window_size {
         window.resize(size(px(width as f32), px(height as f32)));
@@ -323,6 +333,9 @@ fn perform(
 fn report(workspace: &Entity<Workspace>, errors: Vec<String>, window: &Window, cx: &App) -> Report {
     let workspace = workspace.read(cx);
     let active = workspace.active_view(cx);
+    let coordinates = active
+        .as_ref()
+        .and_then(|view| view.read(cx).buffer.read(cx).log_window());
     let views = workspace.all_views(cx);
     let tabs = views
         .iter()
@@ -348,6 +361,8 @@ fn report(workspace: &Entity<Workspace>, errors: Vec<String>, window: &Window, c
         window_size: [size.width.into(), size.height.into()],
         maximized: window.is_maximized(),
         tabs,
+        log_line: coordinates.and_then(|window| window.first_line),
+        log_lines: coordinates.map(|window| window.available),
         log_notice: active.as_ref().and_then(|view| {
             workspace
                 .logs

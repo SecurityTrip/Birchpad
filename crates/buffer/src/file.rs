@@ -33,6 +33,7 @@ impl Buffer {
             file_read_only: false,
             requested_read_only: read_only,
             log_source: None,
+            log_window: None,
             chosen_encoding: None,
             loading: None,
             marks: DocumentMarks::default(),

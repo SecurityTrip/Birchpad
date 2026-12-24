@@ -134,6 +134,227 @@ fn save_all_cannot_overwrite_an_open_log_from_another_tab(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
+fn the_index_preserves_the_reading_anchor_and_rejects_late_progress(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("numbered.log");
+    let row = format!("{}\r\n", "x".repeat(1022));
+    std::fs::write(&path, row.repeat(9000)).unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    cx.simulate_input("neighbor");
+    let (viewer, view, release) = workspace.update_in(cx, |workspace, window, cx| {
+        workspace
+            .dispatch(
+                &Invocation::with_args("file.open-large", json!({"path":path})),
+                window,
+                cx,
+            )
+            .unwrap();
+        let viewer = OPENED.with(|opened| opened.borrow().as_ref().unwrap().upgrade().unwrap());
+        let release = viewer.update(cx, |viewer, _| viewer.pause_after_index_prefix());
+        (viewer, workspace.active_view(cx).unwrap(), release)
+    });
+    cx.run_until_parked();
+    let count = |cx: &mut gpui_kit::VisualTestContext| {
+        view.read_with(cx, |view, cx| {
+            view.buffer.read(cx).log_window().unwrap().available
+        })
+    };
+    assert_eq!(count(cx), 8193);
+    cx.simulate_keystrokes(&secondary("g"));
+    cx.simulate_input("9000");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    viewer.read_with(cx, |v, _| {
+        assert_eq!(
+            v.notice(),
+            Some(birchpad_i18n::t!("large-file.not-indexed").as_str())
+        )
+    });
+    view.update(cx, |view, cx| {
+        view.select_range(10240..10245, cx);
+    });
+    cx.run_until_parked();
+    view.update(cx, |view, cx| view.scroll_by(7., gpui_kit::px(0.), cx));
+    cx.run_until_parked();
+    let anchor = |cx: &mut gpui_kit::VisualTestContext| {
+        view.read_with(cx, |view, _| (view.scroll_top, view.selection.primary()))
+    };
+    let before = anchor(cx);
+    assert!(before.0 > 0.);
+    assert_eq!(before.1.from(), 10240);
+    release.send(()).unwrap();
+    cx.run_until_parked();
+    assert_eq!(count(cx), 9001);
+    assert_eq!(anchor(cx), before);
+    for cancel in [true, false] {
+        let gate = workspace.update_in(cx, |workspace, window, cx| {
+            workspace
+                .dispatch(&Invocation::new("file.reload"), window, cx)
+                .unwrap();
+            viewer.update(cx, |viewer, _| viewer.pause_after_index_prefix())
+        });
+        cx.run_until_parked();
+        assert_eq!(count(cx), 8193);
+        if cancel {
+            viewer.update(cx, |viewer, cx| viewer.cancel_index(cx));
+        } else {
+            std::fs::write(&path, "fresh").unwrap();
+            workspace.update_in(cx, |workspace, window, cx| {
+                workspace
+                    .dispatch(&Invocation::new("file.reload"), window, cx)
+                    .unwrap();
+            });
+        }
+        gate.send(()).unwrap();
+        cx.run_until_parked();
+        assert_eq!(count(cx), if cancel { 8193 } else { 1 });
+    }
+    assert_eq!(active_text(&workspace, cx), "fresh");
+}
+
+#[gpui_kit::test]
+fn wheel_crosses_the_fragment_boundary_and_horizontal_drag_stays_on_the_row(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::{
+        Modifiers, MouseButton, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, point, px,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("long.log");
+    let text = format!("{}{}tail", "x\n".repeat(65536), "a".repeat(200000));
+    std::fs::write(&path, text).unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    let view = workspace.update_in(cx, |workspace, window, cx| {
+        workspace
+            .dispatch(
+                &Invocation::with_args("file.open-large", json!({"path":path})),
+                window,
+                cx,
+            )
+            .unwrap();
+        workspace.active_view(cx).unwrap()
+    });
+    cx.run_until_parked();
+    let center = view.read_with(cx, |view, _| view.layout().unwrap().text_bounds.center());
+    cx.simulate_event(ScrollEvent {
+        position: center,
+        delta: ScrollDelta::Lines(point(0., -65536.)),
+        modifiers: Modifiers::none(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    });
+    cx.run_until_parked();
+    assert!(active_text(&workspace, cx).starts_with("aaaa"));
+    let (grab, end) = view.read_with(cx, |view, _| {
+        let bar = view.layout().unwrap().horizontal_bar.as_ref().unwrap();
+        (
+            bar.thumb.center(),
+            point(bar.track.right() - px(1.), bar.thumb.center().y),
+        )
+    });
+    cx.simulate_mouse_down(grab, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert!(active_text(&workspace, cx).ends_with("tail"));
+    view.read_with(cx, |view, cx| {
+        assert_eq!(
+            view.buffer.read(cx).log_window().unwrap().first_line,
+            Some(65537)
+        )
+    });
+}
+
+#[gpui_kit::test]
+fn dragging_past_one_huge_middle_row_works_both_ways(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, MouseButton, point, px};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("middle.log");
+    std::fs::write(&path, format!("head\n{}\ntail", "a".repeat(200000))).unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    let view = workspace.update_in(cx, |workspace, window, cx| {
+        workspace
+            .dispatch(
+                &Invocation::with_args("file.open-large", json!({"path":path})),
+                window,
+                cx,
+            )
+            .unwrap();
+        workspace.active_view(cx).unwrap()
+    });
+    cx.run_until_parked();
+    for (down, expected) in [(true, "tail"), (false, "head")] {
+        let (grab, end) = view.read_with(cx, |view, _| {
+            let bar = view.layout().unwrap().vertical_bar.as_ref().unwrap();
+            let y = if down {
+                bar.track.bottom() - px(1.)
+            } else {
+                bar.track.top() + px(1.)
+            };
+            (bar.thumb.center(), point(bar.thumb.center().x, y))
+        });
+        cx.simulate_mouse_down(grab, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(active_text(&workspace, cx), expected);
+    }
+}
+
+#[gpui_kit::test]
+fn closing_an_indexing_tab_drops_its_pending_progress(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pending.log");
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len(10 << 20)
+        .unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    cx.simulate_input("keep");
+    let release = workspace.update_in(cx, |workspace, window, cx| {
+        workspace
+            .dispatch(
+                &Invocation::with_args("file.open-large", json!({"path":path})),
+                window,
+                cx,
+            )
+            .unwrap();
+        let viewer = OPENED.with(|opened| opened.borrow().as_ref().unwrap().upgrade().unwrap());
+        viewer.update(cx, |viewer, _| viewer.pause_after_index_prefix())
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes(&secondary("w"));
+    cx.run_until_parked();
+    release.send(()).unwrap();
+    cx.run_until_parked();
+    OPENED.with(|opened| assert!(opened.borrow().as_ref().unwrap().upgrade().is_none()));
+    assert_eq!(active_text(&workspace, cx), "keep");
+}
+
+#[gpui_kit::test]
+fn go_to_reaches_a_line_beyond_the_current_fragment(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("numbered.log");
+    std::fs::write(&path, format!("{}destination", "example\r\n".repeat(20000))).unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace
+            .dispatch(
+                &Invocation::with_args("file.open-large", json!({"path":path})),
+                window,
+                cx,
+            )
+            .unwrap();
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes(&secondary("g"));
+    cx.simulate_input("20001");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(active_text(&workspace, cx).starts_with("destination"));
+}
+
+#[gpui_kit::test]
 fn pending_reads_cannot_replace_the_refreshed_page(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("live.log");

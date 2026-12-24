@@ -164,6 +164,8 @@ pub struct Backup {
     pub revision: Option<RevisionId>,
 }
 
+pub use birchpad_io::large_file::LogWindow;
+
 pub struct Buffer {
     doc: Document,
     path: Option<PathBuf>,
@@ -177,6 +179,7 @@ pub struct Buffer {
     file_read_only: bool,
     requested_read_only: bool,
     log_source: Option<PathBuf>,
+    log_window: Option<LogWindow>,
     /// The encoding the file was read in on request (Encoding > Encode in), if any.
     chosen_encoding: Option<Encoding>,
     loading: Option<Loading>,
@@ -213,6 +216,7 @@ impl Buffer {
             decode_changes: ByteChanges::default(),
             file_read_only: false,
             log_source: None,
+            log_window: None,
             requested_read_only: false,
             chosen_encoding: None,
             loading: None,
@@ -279,6 +283,7 @@ impl Buffer {
                     .into_owned(),
             ),
             log_source: Some(path),
+            log_window: Some(LogWindow::default()),
             untitled: None,
             ..Self::untitled(1)
         }
@@ -286,6 +291,19 @@ impl Buffer {
 
     pub fn log_source(&self) -> Option<&std::path::Path> {
         self.log_source.as_deref()
+    }
+
+    pub fn log_window(&self) -> Option<LogWindow> {
+        self.log_window
+    }
+
+    /// Index progress must not reload the text or move selections.
+    pub fn set_log_window(&mut self, window: LogWindow, cx: &mut Context<Self>) {
+        if self.log_source.is_some() && self.log_window != Some(window) {
+            self.log_window = Some(window);
+            cx.emit(BufferEvent::StateChanged);
+            cx.notify();
+        }
     }
 
     /// Publish only the displayed page, with no edit history or file backing.

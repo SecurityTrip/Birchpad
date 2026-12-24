@@ -31,6 +31,82 @@ fn preview_does_not_read_a_locked_suffix() {
 }
 
 #[test]
+fn a_scrolling_fragment_does_not_expose_a_partial_last_row() {
+    use birchpad_io::large_file::VIEWPORT_BYTES;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("split.log");
+    let exact = format!("{}end", "a".repeat(VIEWPORT_BYTES as usize - 3));
+    fs::write(&path, format!("\u{feff}{exact}")).unwrap();
+    let file = LargeFile::open(&path, &AtomicBool::new(false)).unwrap();
+    assert!(file.viewport(0).unwrap().text.ends_with("end"));
+    for len in [VIEWPORT_BYTES - 2, VIEWPORT_BYTES - 1] {
+        let row = "a".repeat(len as usize);
+        fs::write(&path, format!("{row}\r\ntail")).unwrap();
+        let file = LargeFile::open(&path, &AtomicBool::new(false)).unwrap();
+        assert_eq!(file.viewport(0).unwrap().bytes, 0..len);
+        assert_eq!(file.viewport(len + 2).unwrap().text, "tail");
+    }
+    fs::write(
+        &path,
+        format!("{}{}", "x\n".repeat(1000), "a".repeat(200000)),
+    )
+    .unwrap();
+    let file = LargeFile::open(&path, &AtomicBool::new(false)).unwrap();
+    assert_eq!(file.viewport(0).unwrap().bytes, 0..1999);
+}
+
+#[test]
+fn compact_index_tracks_dense_breaks_and_cross_block_crlf() {
+    use birchpad_io::large_file::LineIndex;
+    let mut bytes = vec![b'\n'; 65535];
+    bytes.extend_from_slice(b"\r\n\rX\nlast");
+    let index = LineIndex::from_bytes(&bytes);
+    assert_eq!(index.available(), 65539);
+    for n in 1..=65536 {
+        assert_eq!(index.line_start(n), Some(n - 1));
+    }
+    assert_eq!(index.line_at(65536), Some(65536));
+    assert_eq!(index.line_start(65537), Some(65537));
+    assert_eq!(index.line_start(65538), Some(65538));
+    assert_eq!(index.line_start(65539), Some(65540));
+    assert_eq!(index.line_start(65540), None);
+    assert_eq!(LineIndex::from_bytes(b"").available(), 1);
+    assert_eq!(LineIndex::from_bytes(b"x\n").available(), 2);
+}
+
+#[test]
+fn index_progress_is_cancellable_and_keeps_original_offsets() {
+    use birchpad_io::large_file::LineIndex;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("indexed");
+    let mut bytes = b"\xef\xbb\xbf\xff\n".to_vec();
+    bytes.resize(8 * 1024 * 1024 - 1, b'a');
+    bytes.extend_from_slice("\r\n💡\nlast".as_bytes());
+    fs::write(&path, bytes).unwrap();
+    let stop = AtomicBool::new(false);
+    let source = LargeFile::open(&path, &stop).unwrap();
+    let mut index = LineIndex::default();
+    index.extend(source.index_batch(0, &stop).unwrap());
+    assert_eq!(index.available(), 2);
+    assert_eq!(index.line_start(1), Some(3));
+    assert_eq!(index.line_start(2), Some(5));
+    assert_eq!(index.line_at(source.len()), None);
+    assert!(
+        source
+            .index_batch(index.scanned(), &AtomicBool::new(true))
+            .is_err()
+    );
+    index.extend(source.index_batch(index.scanned(), &stop).unwrap());
+    assert_eq!(index.available(), 4);
+    assert_eq!(index.line_start(3), Some(8 * 1024 * 1024 + 1));
+    assert_eq!(
+        source.viewport(index.line_start(4).unwrap()).unwrap().text,
+        "last"
+    );
+    assert_eq!(index.line_at(source.len()), Some(4));
+}
+
+#[test]
 fn preview_keeps_utf8_scalars_together_in_a_very_long_line() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("long-line");
@@ -223,6 +299,12 @@ fn sparse_multigigabyte_file_can_preview_and_search_offsets_past_two_gibibytes()
     let cancel = AtomicBool::new(false);
     let file = LargeFile::open(&path, &cancel).unwrap();
     assert_eq!(file.len(), offset + 18);
+    let mut index = birchpad_io::large_file::LineIndex::default();
+    while index.scanned() < file.len() {
+        index.extend(file.index_batch(index.scanned(), &cancel).unwrap());
+    }
+    assert_eq!(index.line_at(offset), Some(1));
+    assert_eq!(index.available(), 1);
     assert_eq!(file.page(offset).unwrap().text, "past two gigabytes");
     assert_eq!(
         file.find("two", offset - 6, &cancel).unwrap(),

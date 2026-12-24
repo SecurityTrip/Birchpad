@@ -10,14 +10,32 @@ Hold an open regular file identity (device and inode on Unix, volume and file in
 Windows), length and modification time. Reopen the path for independent reads. Compare
 the open handle and current path against the retained revision before publishing a range.
 Never map mutable files. Only the displayed fragment enters the selection editor.
-Read 4 KiB plus scalar boundary context per page and up to 1 MiB plus query overlap
-per search block. A viewport request preempts a scan. Keep one active request and only
-the latest pending request per tab. Closing or replacing work invalidates its deliveries.
+Read up to 128 KiB plus scalar boundary context per viewport and up to 1 MiB plus
+query overlap per search block. A viewport request preempts a search. Keep one active
+request and only the latest pending request per tab. Closing or replacing work invalidates its deliveries.
 A blocked OS read can delay cancellation until the read returns.
 
 Offsets count source bytes including an initial UTF-8 BOM, which is hidden. Reject
 UTF-16 BOMs. Decode invalid sequences as U+FFFD for display only. Exact matches use
 original bytes. No legacy encoding detection, temporary copy or automatic following.
+
+## Line navigation
+
+After the first viewport, a separate background job reads 1 MiB at a time and
+publishes at most one 8 MiB batch before waiting for the UI. Each 64 KiB block holds
+16-bit line break offsets or a bitmap, whichever is smaller. Prefix counts support
+binary search by line and direct lookup by byte. CRLF belongs to the block containing
+LF, even across reads. A lone CR or LF also terminates a line. Lines start at one
+and include a trailing empty line. Byte positions are 64-bit throughout the index.
+
+Index growth updates coordinates without replacing the visible document. The editor
+shows absolute gutter numbers and maps its scrollbar to the indexed prefix. A jump
+past that prefix shows an unknown line number until indexing catches up. Horizontal
+dragging within an exceptionally long row requests a fragment by source byte.
+Unwrapped log views share the selection and clipboard behavior of the text editor.
+Cancellation leaves the indexed prefix available. Refresh and close retire that
+index and discard late work. File arguments over the editable limit use this same
+tab instead of passing oversized files to the editable loader.
 
 ## Consequences
 

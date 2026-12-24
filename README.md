@@ -97,8 +97,12 @@ pre-releases; set `updates.channel = "nightly"` to get them as updates.
 
 - Open or drop a file larger than 2 GiB to read it in a read-only tab. For a smaller file,
   choose **File > Open Large File Read-Only…**. An already open file keeps its edits.
-  Select and copy text on the current page, jump to a byte offset or search for exact
-  UTF-8 text. Save All skips this tab. Pages load on demand without a temporary copy.
+  Select and copy visible text, jump to a byte offset or search for exact UTF-8 text.
+  Save All skips this tab. Text loads on demand without a temporary copy.
+  While lines are indexed, **Ctrl+G** jumps within the indexed prefix. Cancel stops
+  indexing and Refresh starts it again. Once complete, use the wheel, scrollbars,
+  Page Up/Down or Ctrl+Home/End to browse the file. Long lines scroll horizontally
+  in bounded fragments. A final line break adds an empty line.
   An initial UTF-8 BOM is hidden. Invalid sequences appear as � and UTF-16 is refused.
   Offsets include the BOM. A detected change stops navigation. Choose **Refresh**
   to read the file again from the start, including after it grows. Changes may go

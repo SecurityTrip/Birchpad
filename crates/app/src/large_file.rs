@@ -1,5 +1,7 @@
 //! File > Open Large File Read-Only, outside the mutable editor document and its session.
 
+mod indexing;
+
 use std::{
     path::PathBuf,
     sync::{
@@ -8,7 +10,7 @@ use std::{
     },
 };
 
-use birchpad_io::large_file::{LargeFile, PAGE_BYTES, Page};
+use birchpad_io::large_file::{LargeFile, Page};
 use gpui_kit::component::{
     Disableable as _,
     button::Button,
@@ -76,11 +78,12 @@ impl Workspace {
             return;
         }
         let buffer = cx.new(|_| Buffer::log(path.clone()));
-        let viewer = cx.new(|cx| LargeFileViewer::new(path, buffer.clone(), window, cx));
+        let view = self.add_buffer(buffer.clone(), window, cx);
+        let focus = view.read(cx).focus_handle.clone();
+        let viewer = cx.new(|cx| LargeFileViewer::new(path, buffer.clone(), focus, window, cx));
         #[cfg(feature = "test-support")]
         OPENED.with(|opened| *opened.borrow_mut() = Some(viewer.downgrade()));
         self.logs.insert(buffer.entity_id(), viewer);
-        self.add_buffer(buffer, window, cx);
     }
 
     pub(crate) fn log_active(&self, cx: &gpui_kit::App) -> bool {
@@ -138,12 +141,12 @@ impl Request {
         Ok(match self {
             Self::Refresh(path) => {
                 let file = LargeFile::open(&path, stop)?;
-                let page = file.page(0)?;
+                let page = file.viewport(0)?;
                 Delivery::Open(Arc::new(file), page)
             }
-            Self::Page(file, offset) => Delivery::Page(offset, file.page(offset)?),
+            Self::Page(file, offset) => Delivery::Page(offset, file.viewport(offset)?),
             Self::Find(file, query, from) => match file.find(&query, from, stop)? {
-                Some(offset) => Delivery::Match(query, offset, file.page(offset)?),
+                Some(offset) => Delivery::Match(query, offset, file.viewport(offset)?),
                 None => Delivery::Missing,
             },
         })
@@ -168,6 +171,8 @@ pub struct LargeFileViewer {
     notice: Option<String>,
     query: Entity<InputState>,
     jump: Entity<InputState>,
+    line: Entity<InputState>,
+    index: indexing::Indexing,
     last_match: Option<(String, u64)>,
     cancelled: Arc<AtomicBool>,
     _inputs: Vec<Subscription>,
@@ -183,12 +188,26 @@ impl LargeFileViewer {
     fn new(
         path: PathBuf,
         buffer: Entity<Buffer>,
+        focus: gpui_kit::FocusHandle,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let query = cx.new(|cx| InputState::new(window, cx).placeholder(t!("large-file.query")));
         let jump = cx.new(|cx| InputState::new(window, cx).placeholder(t!("large-file.offset")));
+        let line = cx.new(|cx| InputState::new(window, cx).placeholder(t!("large-file.line")));
         let inputs = vec![
+            cx.subscribe_in(
+                &line,
+                window,
+                move |this, _, event: &InputEvent, window, cx| {
+                    if matches!(event, InputEvent::PressEnter { .. }) {
+                        this.line_jump(cx);
+                        if this.notice.is_none() {
+                            window.focus(&focus, cx);
+                        }
+                    }
+                },
+            ),
             cx.subscribe(&query, |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
                     this.find(cx);
@@ -213,6 +232,8 @@ impl LargeFileViewer {
             notice: None,
             query,
             jump,
+            line,
+            index: indexing::Indexing::default(),
             last_match: None,
             cancelled: Arc::default(),
             _inputs: inputs,
@@ -236,7 +257,7 @@ impl LargeFileViewer {
 
     #[cfg(feature = "e2e")]
     pub(crate) fn busy(&self) -> bool {
-        self.busy
+        self.busy || self.index.running
     }
 
     #[cfg(feature = "test-support")]
@@ -263,6 +284,7 @@ impl LargeFileViewer {
         self.buffer
             .update(cx, |buffer, cx| buffer.show_log_page(&page.text, cx));
         self.page = Some(page);
+        self.update_coordinates(cx);
     }
 
     fn find(&mut self, cx: &mut Context<Self>) {
@@ -315,12 +337,16 @@ impl LargeFileViewer {
     }
 
     fn invalidate(&mut self, cx: &mut Context<Self>) {
+        self.index = indexing::Indexing::default();
+        self.cancelled.store(true, Ordering::Relaxed);
+        self.pending = None;
         self.file = None;
         self.last_match = None;
         self.offset = 0;
         if self.page.take().is_some() {
             self.buffer
                 .update(cx, |buffer, cx| buffer.show_log_page("", cx));
+            self.update_coordinates(cx);
         }
     }
 
@@ -367,6 +393,9 @@ impl LargeFileViewer {
                     viewer.request(next, cx);
                     return;
                 }
+                if viewer.file.is_none() && viewer.cancelled.load(Ordering::Relaxed) {
+                    return;
+                }
                 viewer.deliver(result, cx);
             })
             .ok();
@@ -378,6 +407,7 @@ impl LargeFileViewer {
         self.notice = None;
         match result {
             Ok(Delivery::Open(file, page)) => {
+                self.start_index(file.clone(), cx);
                 self.file = Some(file);
                 self.show_page(page, cx);
             }
@@ -404,7 +434,6 @@ impl LargeFileViewer {
 impl Render for LargeFileViewer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let len = self.file.as_ref().map_or(0, |file| file.len());
-        let next = self.offset.saturating_add(PAGE_BYTES);
         let unavailable = self.file.is_none();
         let mut layout = div().flex().flex_col().gap_1().p_2().min_w_0().child(
             div()
@@ -412,6 +441,14 @@ impl Render for LargeFileViewer {
                 .items_center()
                 .justify_between()
                 .child(t!("large-file.title"))
+                .when(self.file.is_some(), |row| row.child(self.progress(len)))
+                .when(self.index.running, |row| {
+                    row.child(
+                        Button::new("log-cancel")
+                            .label(t!("common.cancel"))
+                            .on_click(cx.listener(|viewer, _, _, cx| viewer.cancel_index(cx))),
+                    )
+                })
                 .child(
                     Button::new("log-refresh")
                         .label(t!("large-file.refresh"))
@@ -430,21 +467,11 @@ impl Render for LargeFileViewer {
                     div()
                         .flex()
                         .gap_2()
+                        .child(div().flex_1().min_w_0().child(Input::new(&self.line)))
                         .child(
-                            Button::new("large-file-previous")
-                                .label(t!("large-file.previous"))
-                                .disabled(unavailable || self.offset == 0)
-                                .on_click(cx.listener(|viewer, _, _, cx| {
-                                    viewer.go_to(viewer.offset.saturating_sub(PAGE_BYTES), cx);
-                                })),
-                        )
-                        .child(
-                            Button::new("large-file-next")
-                                .label(t!("large-file.next"))
-                                .disabled(unavailable || next >= len)
-                                .on_click(
-                                    cx.listener(move |viewer, _, _, cx| viewer.go_to(next, cx)),
-                                ),
+                            Button::new("log-line")
+                                .label(t!("find.go"))
+                                .on_click(cx.listener(|viewer, _, _, cx| viewer.line_jump(cx))),
                         )
                         .child(div().flex_1().min_w_0().child(Input::new(&self.jump)))
                         .child(

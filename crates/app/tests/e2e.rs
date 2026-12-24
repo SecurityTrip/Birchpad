@@ -493,6 +493,65 @@ fn a_read_only_file_and_a_failed_step_change_nothing() {
 }
 
 #[test]
+fn indexed_log_navigation_handles_small_and_multigigabyte_sources() {
+    use std::io::{Seek as _, SeekFrom, Write as _};
+    let install = Install::new();
+    fs::write(install.path("empty.log"), "").unwrap();
+    fs::write(install.path("one.log"), "one 💡").unwrap();
+    fs::write(install.path("mixed.log"), "\u{feff}첫째\r\n\n💡last").unwrap();
+    let mut huge = fs::File::create(install.path("huge.log")).unwrap();
+    huge.write_all(b"first\n").unwrap();
+    huge.seek(SeekFrom::Start((2_u64 << 30) + 50)).unwrap();
+    huge.write_all(b"\r\ndistant line\nlast").unwrap();
+    drop(huge);
+    let reports = install.run(
+        &["huge.log"],
+        r#"
+        [[step]]
+        log_line = 3
+        [[step]]
+        report = "distant.json"
+        [[step]]
+        command = "cursor.document-end"
+        [[step]]
+        report = "end.json"
+        [[step]]
+        command = "file.open-large"
+        args = { path = "empty.log" }
+        [[step]]
+        report = "empty.json"
+        [[step]]
+        command = "file.open-large"
+        args = { path = "one.log" }
+        [[step]]
+        report = "one.json"
+        [[step]]
+        command = "file.open-large"
+        args = { path = "mixed.log" }
+        [[step]]
+        log_line = 3
+        [[step]]
+        report = "mixed.json"
+        [[step]]
+        command = "file.exit"
+    "#,
+    );
+    for (name, line, total, text) in [
+        ("distant", 3, 4, "distant line\nlast"),
+        ("end", 4, 4, "last"),
+        ("empty", 1, 1, ""),
+        ("one", 1, 1, "one 💡"),
+        ("mixed", 3, 3, "💡last"),
+    ] {
+        let report = reports.get(&format!("{name}.json"));
+        assert_eq!(report["log_line"], line, "{name}");
+        assert_eq!(report["log_lines"], total, "{name}");
+        let i = report["active"].as_u64().unwrap() as usize;
+        assert_eq!(report["tabs"][i]["text"], text);
+    }
+}
+
+#[test]
 fn changed_log_can_be_refreshed_after_a_failed_retry() {
     let install = Install::new();
     let path = install.path("sample.log");

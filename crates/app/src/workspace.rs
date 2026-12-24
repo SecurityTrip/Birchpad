@@ -269,6 +269,17 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let (rows, x) = match event {
+            EditorEvent::LogLine(_) | EditorEvent::LogByte(_) | EditorEvent::LogTail(_) => {
+                if let Some(log) = self.logs.get(&view.read(cx).buffer.entity_id()).cloned() {
+                    log.update(cx, |log, cx| match event {
+                        EditorEvent::LogTail(rows) => log.scroll_to_end(*rows, cx),
+                        EditorEvent::LogLine(number) => log.go_to_line(*number, cx),
+                        EditorEvent::LogByte(offset) => log.go_to(*offset, cx),
+                        _ => unreachable!(),
+                    });
+                }
+                return;
+            }
             EditorEvent::Scrolled { rows, x } => (*rows, *x),
             EditorEvent::Command(invocation) => {
                 let (view, invocation) = (view.clone(), invocation.clone());

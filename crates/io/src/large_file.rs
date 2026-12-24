@@ -1,5 +1,8 @@
 //! On-demand UTF-8 views of regular files. See ADR 0086 for the consistency boundary.
 
+mod index;
+pub use index::{LineIndex, LogWindow, LongRow};
+
 use std::{
     fs::{Metadata, OpenOptions},
     io::{self, ErrorKind, Read as _, Seek as _, SeekFrom},
@@ -16,6 +19,8 @@ use same_file::Handle;
 pub const PAGE_BYTES: u64 = 4 * 1024;
 /// Upper bound for a literal search term in bytes.
 pub const MAX_QUERY_BYTES: usize = 4096;
+/// Maximum bytes before snapping the edges of a scrolling viewport.
+pub const VIEWPORT_BYTES: u64 = 128 * 1024;
 const CHUNK: usize = 1024 * 1024;
 
 /// A byte range and its UTF-8 display text. Invalid bytes are replaced just for display.
@@ -115,12 +120,32 @@ impl LargeFile {
 
     /// Offsets are in original bytes, including any hidden UTF-8 BOM.
     pub fn page(&self, offset: u64) -> io::Result<Page> {
+        self.fragment(offset, PAGE_BYTES)
+    }
+
+    /// Enough context for continuous scrolling, bounded even on an unbroken row.
+    pub fn viewport(&self, offset: u64) -> io::Result<Page> {
+        self.fragment(offset.max(self.content_start), VIEWPORT_BYTES)
+    }
+
+    fn fragment(&self, offset: u64, size: u64) -> io::Result<Page> {
         let start = offset.clamp(self.content_start, self.len);
-        let end = offset.saturating_add(PAGE_BYTES).min(self.len);
+        let end = offset.saturating_add(size).min(self.len);
         let base = start.saturating_sub(3).max(self.content_start);
         let bytes = self.read_range(base..end.saturating_add(3).min(self.len))?;
         let start = utf8_boundary(&bytes, (start - base) as usize);
-        let end = utf8_boundary(&bytes, (end - base) as usize);
+        let mut end = utf8_boundary(&bytes, (end - base) as usize);
+        // A fragment ending in a terminator would invent a blank last row.
+        // Keep only complete rows unless the first row alone fills the window.
+        if size == VIEWPORT_BYTES
+            && base + (end as u64) < self.len
+            && let Some(last) = memchr::memrchr2(b'\r', b'\n', &bytes[start..end])
+        {
+            end = start + last;
+            if end > start && bytes.get(end - 1..=end) == Some(b"\r\n") {
+                end -= 1;
+            }
+        }
         Ok(Page {
             bytes: (base + start as u64)..(base + end as u64),
             text: String::from_utf8_lossy(&bytes[start..end]).into_owned(),
