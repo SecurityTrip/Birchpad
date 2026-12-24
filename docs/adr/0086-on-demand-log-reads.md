@@ -37,6 +37,16 @@ Cancellation leaves the indexed prefix available. Refresh and close retire that
 index and discard late work. File arguments over the editable limit use this same
 tab instead of passing oversized files to the editable loader.
 
+## Literal navigation
+
+Ctrl+F focuses the tab's exact search input. Enter uses the workspace direction.
+The two navigation commands start at the corresponding selection edge. Map display
+positions through malformed UTF-8 chunks before searching. Scan original bytes in
+either direction, with bounded overlap and a second, disjoint range for wrap.
+The worker reads the matching fragment without waiting for the index. A changed
+query retires its request. Recheck the revision before publishing a hit or miss
+and select only in the originating view, without activating it.
+
 ## Consequences
 
 These checks cannot provide an atomic snapshot. Writes after the last check, coarse or

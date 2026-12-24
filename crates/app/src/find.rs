@@ -36,7 +36,11 @@ pub fn register_commands(registry: &mut CommandRegistry) {
         Ok(())
     });
     registry.workspace("search.find", |this, (), window, cx| {
-        this.open_find(FindTab::Find, window, cx);
+        if let Some(log) = this.active_log(cx) {
+            log.update(cx, |log, cx| log.focus_search(window, cx));
+        } else {
+            this.open_find(FindTab::Find, window, cx);
+        }
         Ok(())
     });
     registry.workspace("search.replace", |this, (), window, cx| {
@@ -62,7 +66,9 @@ pub fn register_commands(registry: &mut CommandRegistry) {
         } else {
             Direction::Forward
         };
-        this.find(direction, window, cx);
+        if !this.panel_log_find(direction, window, cx) {
+            this.find(direction, window, cx);
+        }
         Ok(())
     });
     registry.workspace(
@@ -282,7 +288,20 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match event {
-            FindBarEvent::Find(direction) => self.find(*direction, window, cx),
+            FindBarEvent::Find(direction) => {
+                if !self.panel_log_find(*direction, window, cx) {
+                    self.find(*direction, window, cx);
+                }
+            }
+            FindBarEvent::Count
+            | FindBarEvent::FindAll { .. }
+            | FindBarEvent::Replace
+            | FindBarEvent::ReplaceAll
+            | FindBarEvent::MarkAll
+                if self.log_active(cx) =>
+            {
+                self.report(Some(t!("large-file.unsupported")), true, cx)
+            }
             FindBarEvent::Count => self.count(cx),
             FindBarEvent::FindAll { all_documents } => {
                 self.find_all(*all_documents, window, cx);

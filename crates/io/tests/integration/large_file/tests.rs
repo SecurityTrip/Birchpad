@@ -31,6 +31,80 @@ fn preview_does_not_read_a_locked_suffix() {
 }
 
 #[test]
+fn literal_navigation_matches_the_original_bytes_in_tiny_windows() {
+    use birchpad_core::search::Direction::{Backward, Forward};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("raw");
+    let data = [
+        b"\xef\xbb\xbf\xff\xe2\x82".as_slice(),
+        "한💡한💡\r\n�end".as_bytes(),
+    ]
+    .concat();
+    fs::write(&path, &data).unwrap();
+    let stop = AtomicBool::new(false);
+    let file = LargeFile::open(&path, &stop).unwrap();
+    let page = file.viewport(0).unwrap();
+    assert_eq!(page.source_offset("��".len()), 6);
+    assert_eq!(page.source_offset(page.text.len()), file.len());
+    for query in ["한💡", "💡", "�", "\u{feff}", "\r\n", "end", "absent"] {
+        let n = query.len() as u64;
+        let starts: Vec<_> = data
+            .windows(query.len())
+            .enumerate()
+            .filter(|(i, s)| *i >= 3 && *s == query.as_bytes())
+            .map(|(i, _)| i as u64)
+            .collect();
+        for from in [0, 3, 6, 7, 13, 20, file.len()] {
+            for wrap in [false, true] {
+                for dir in [Forward, Backward] {
+                    let expected = match dir {
+                        Forward => starts
+                            .iter()
+                            .find(|&&i| i >= from)
+                            .or_else(|| if wrap { starts.first() } else { None }),
+                        Backward => starts
+                            .iter()
+                            .rev()
+                            .find(|&&i| i + n <= from)
+                            .or_else(|| if wrap { starts.last() } else { None }),
+                    };
+                    assert_eq!(
+                        birchpad_io::large_file::scan_literal::<2>(
+                            3..file.len(),
+                            query,
+                            from,
+                            dir,
+                            wrap,
+                            &stop,
+                            |range| Ok(data[range.start as usize..range.end as usize].to_vec())
+                        )
+                        .unwrap(),
+                        expected.map(|&i| i..i + n)
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_maximum_length_hit_spanning_a_trimmed_row_is_revealed_in_full() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("max");
+    let query = format!("a\r\n{}", "b".repeat(MAX_QUERY_BYTES - 3));
+    fs::write(&path, format!("{query}{}", "c".repeat(200000))).unwrap();
+    let file = LargeFile::open(&path, &AtomicBool::new(false)).unwrap();
+    assert_eq!(
+        file.find(&query, 0, &AtomicBool::new(false)).unwrap(),
+        Some(0)
+    );
+    assert_eq!(
+        file.match_viewport(0..query.len() as u64).unwrap().text,
+        query
+    );
+}
+
+#[test]
 fn a_scrolling_fragment_does_not_expose_a_partial_last_row() {
     use birchpad_io::large_file::VIEWPORT_BYTES;
     let dir = tempfile::tempdir().unwrap();

@@ -49,6 +49,9 @@ impl Workspace {
             let Some(view) = focused_view.upgrade() else {
                 return;
             };
+            if let Some(log) = this.logs.get(&view.read(cx).buffer.entity_id()) {
+                log.update(cx, |log, _| log.view = view.downgrade());
+            }
             if let Some(index) = this.pane_of(&view, cx)
                 && index != this.active_pane
             {

@@ -2129,7 +2129,7 @@ large-file:
   offset: "Byteposition"
   searching: "Suche…"
   match: "Treffer bei Byte {offset}"
-  no-match: "Kein Treffer ab dieser Position bis zum Dateiende."
+  no-match: "Kein Treffer im Suchbereich."
   invalid-offset: "Geben Sie eine Byteposition innerhalb der Datei ein."
   range: "Bytes {start}–{end} von {size} (Ende ausgeschlossen)"
   find-next: "Weitersuchen"
@@ -2145,6 +2145,7 @@ large-file:
   lines: "Zeilen: {count}"
   not-indexed: "Zeile noch nicht indiziert. Zum Neustart aktualisieren."
   invalid-line: "Geben Sie eine gültige Zeilennummer ein."
+  unsupported: "Nur exakter Text mit Groß- und Kleinschreibung wird unterstützt."
 sftp:
   address: "Entfernte Datei oder Ordner öffnen (sftp://host/path)"
   open: "Verbinden"

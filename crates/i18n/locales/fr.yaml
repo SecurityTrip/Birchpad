@@ -2131,7 +2131,7 @@ large-file:
   offset: "Position en octets"
   searching: "Recherche…"
   match: "Résultat à l’octet {offset}"
-  no-match: "Aucun résultat de cette position à la fin du fichier."
+  no-match: "Aucune correspondance dans la plage."
   invalid-offset: "Saisissez une position en octets dans le fichier."
   range: "Octets {start}–{end} sur {size} (fin exclue)"
   find-next: "Rechercher le suivant"
@@ -2147,6 +2147,7 @@ large-file:
   lines: "Lignes : {count}"
   not-indexed: "Ligne non indexée. Actualisez pour relancer l’indexation."
   invalid-line: "Saisissez un numéro de ligne valide."
+  unsupported: "Seul le texte exact sensible à la casse est pris en charge."
 sftp:
   address: "Ouvrir un fichier ou un dossier distant (sftp://host/path)"
   open: "Se connecter"

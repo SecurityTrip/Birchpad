@@ -2131,7 +2131,7 @@ large-file:
   offset: "Byte offset"
   searching: "Searching…"
   match: "Match at byte {offset}"
-  no-match: "No match from this position to the end of the file."
+  no-match: "No match in the search range."
   invalid-offset: "Enter a byte offset within the file."
   range: "Bytes {start}–{end} of {size} (end excluded)"
   find-next: "Find Next"
@@ -2147,6 +2147,7 @@ large-file:
   lines: "Lines: {count}"
   not-indexed: "This line has not been indexed yet. Refresh to restart a stopped index."
   invalid-line: "Enter a line number within the file."
+  unsupported: "Log tabs support exact case-sensitive text only."
 sftp:
   address: "Open remote file or folder (sftp://host/path)"
   open: "Connect"

@@ -616,6 +616,50 @@ fn changed_log_can_be_refreshed_after_a_failed_retry() {
 }
 
 #[test]
+fn log_find_copies_the_wrapped_selection_in_both_directions() {
+    let install = Install::new();
+    fs::write(
+        install.path("search.log"),
+        format!("한💡 first\r\n{}\n한💡 last", "x".repeat(200000)),
+    )
+    .unwrap();
+    let run = install.run(
+        &[],
+        r#"
+        [[step]]
+        command = "file.open-large"
+        args = { path = "search.log" }
+        [[step]]
+        command = "search.find-text"
+        args = { text = "한💡", match-case = true, backward = true, wrap = true }
+        [[step]]
+        command = "edit.copy"
+        expect_clipboard = "한💡"
+        report = "last.json"
+        [[step]]
+        command = "search.find-next"
+        [[step]]
+        command = "edit.copy"
+        expect_clipboard = "한💡"
+        report = "first.json"
+        [[step]]
+        command = "search.find-text"
+        args = { text = "한💡", match-case = true, backward = true, wrap = false }
+        [[step]]
+        report = "absent.json"
+        [[step]]
+        command = "file.exit"
+    "#,
+    );
+    assert_eq!(run.get("last.json")["log_line"], 3);
+    assert_eq!(run.get("first.json")["log_line"], 1);
+    assert_eq!(
+        run.get("absent.json")["log_notice"],
+        birchpad_i18n::t!("large-file.no-match")
+    );
+}
+
+#[test]
 fn protected_log_opens_beside_unsaved_work() {
     let install = Install::new();
     fs::write(install.path("neighbor.txt"), "original").unwrap();

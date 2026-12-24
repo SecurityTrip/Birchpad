@@ -668,6 +668,276 @@ fn oversized_open_keeps_the_modified_neighbor(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn pending_log_hits_cannot_override_a_new_query_or_revision(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("revision.log");
+    std::fs::write(&path, "before hit after").unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    workspace
+        .update_in(cx, |w, window, cx| {
+            w.dispatch(
+                &Invocation::with_args("file.open-large", json!({"path":path})),
+                window,
+                cx,
+            )
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let log = OPENED.with(|o| o.borrow().as_ref().unwrap().upgrade().unwrap());
+    for replace in [false, true] {
+        cx.simulate_keystrokes(&secondary("f"));
+        log.update_in(cx, |log, window, cx| {
+            log.search_field()
+                .update(cx, |input, cx| input.set_value("hit", window, cx))
+        });
+        cx.run_until_parked();
+        let (mut ready, release) = log.update(cx, |v, _| v.hold_next_delivery());
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert_eq!(ready.try_recv().unwrap(), Some(true));
+        if replace {
+            std::fs::write(&path, "changed").unwrap();
+        } else {
+            cx.simulate_input("x");
+            cx.run_until_parked();
+        }
+        release.send(()).unwrap();
+        cx.run_until_parked();
+        assert_eq!(
+            active_text(&workspace, cx),
+            if replace { "" } else { "before hit after" }
+        );
+    }
+    log.read_with(cx, |log, _| assert!(log.notice().is_some()));
+}
+
+#[gpui_kit::test]
+fn cloned_log_uses_the_focused_view_and_original_byte_spans(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("raw.log");
+    let data = [b"\xef\xbb\xbf\xff".as_slice(), "�한💡�\r\n�".as_bytes()].concat();
+    std::fs::write(&path, &data).unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    workspace
+        .update_in(cx, |w, window, cx| {
+            w.dispatch(
+                &Invocation::with_args("file.open-large", json!({"path":path})),
+                window,
+                cx,
+            )
+        })
+        .unwrap();
+    cx.run_until_parked();
+    workspace
+        .update_in(cx, |w, window, cx| {
+            w.dispatch(&Invocation::new("view.clone-to-other-view"), window, cx)
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let log = OPENED.with(|o| o.borrow().as_ref().unwrap().upgrade().unwrap());
+    let positions: Vec<_> = data
+        .windows(3)
+        .enumerate()
+        .filter_map(|(i, b)| (b == "�".as_bytes()).then_some(i))
+        .collect();
+    let view = workspace.read_with(cx, |w, cx| w.active_view(cx).unwrap());
+    for (index, dir) in [(0, "f3"), (1, "f3"), (2, "f3"), (1, "shift-f3")] {
+        if index == 0 {
+            workspace
+                .update_in(cx, |w, window, cx| {
+                    w.dispatch(
+                        &Invocation::with_args(
+                            "search.find-text",
+                            json!({"text":"�","match-case":true}),
+                        ),
+                        window,
+                        cx,
+                    )
+                })
+                .unwrap();
+        } else {
+            cx.simulate_keystrokes(dir);
+        }
+        cx.run_until_parked();
+        assert_eq!(
+            view.read_with(cx, |v, cx| v.selected_text(cx)).as_deref(),
+            Some("�")
+        );
+        log.read_with(cx, |log, _| {
+            assert_eq!(
+                log.notice(),
+                Some(birchpad_i18n::t!("large-file.match", offset = positions[index]).as_str())
+            )
+        });
+    }
+    workspace
+        .update_in(cx, |w, window, cx| {
+            w.dispatch(
+                &Invocation::with_args(
+                    "search.find-text",
+                    json!({"text":"missing","whole-word":true,"match-case":true}),
+                ),
+                window,
+                cx,
+            )
+        })
+        .unwrap();
+    cx.run_until_parked();
+    log.read_with(cx, |log, _| {
+        assert_eq!(
+            log.notice(),
+            Some(birchpad_i18n::t!("large-file.unsupported").as_str())
+        )
+    });
+}
+
+#[gpui_kit::test]
+fn log_follows_wrap_and_direction_after_floating_find(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("float.log");
+    std::fs::write(&path, "before hit after").unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    cx.update(|_, cx| {
+        cx.global_mut::<birchpad::app_state::AppState>()
+            .settings
+            .searching
+            .find_panel_floats = true
+    });
+    let (editor, view, original) = workspace.update_in(cx, |w, window, cx| {
+        let editor = w.active_view(cx).unwrap();
+        w.dispatch(
+            &Invocation::with_args("file.open-large", json!({"path":path})),
+            window,
+            cx,
+        )
+        .unwrap();
+        (editor, w.active_view(cx).unwrap(), w.find_bar.clone())
+    });
+    cx.run_until_parked();
+    workspace.update_in(cx, |w, window, cx| w.activate_view(&editor, window, cx));
+    cx.simulate_keystrokes(&secondary("f"));
+    cx.run_until_parked();
+    workspace.update_in(cx, |w, window, cx| {
+        assert_ne!(original, w.find_bar);
+        w.find_bar.update(cx, |bar, cx| {
+            bar.set_options(
+                |o| {
+                    o.wrap_around = false;
+                    o.backward = true;
+                },
+                cx,
+            )
+        });
+        w.close_find(window, cx);
+        w.activate_view(&view, window, cx);
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes(&secondary("f"));
+    cx.simulate_input("hit");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let log = OPENED.with(|o| o.borrow().as_ref().unwrap().upgrade().unwrap());
+    log.read_with(cx, |log, _| {
+        assert_eq!(
+            log.notice(),
+            Some(birchpad_i18n::t!("large-file.no-match").as_str())
+        )
+    });
+}
+
+#[gpui_kit::test]
+fn select_and_find_uses_the_log_selection_in_both_directions(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("selection.log");
+    std::fs::write(&path, format!("foo bar\n{}\nfoo last", "x".repeat(200000))).unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    workspace
+        .update_in(cx, |w, window, cx| {
+            w.dispatch(
+                &Invocation::with_args("file.open-large", json!({"path":path})),
+                window,
+                cx,
+            )
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.simulate_keystrokes("shift-right shift-right shift-right");
+    for (cmd, text) in [
+        ("search.select-and-find-next", "foo last"),
+        ("search.select-and-find-previous", "foo bar"),
+        ("search.find-volatile-next", "foo last"),
+        ("search.find-volatile-previous", "foo bar"),
+    ] {
+        if cmd == "search.find-volatile-next" {
+            let log = OPENED.with(|o| o.borrow().as_ref().unwrap().upgrade().unwrap());
+            log.update_in(cx, |v, window, cx| {
+                v.search_field()
+                    .update(cx, |input, cx| input.set_value("bar", window, cx))
+            });
+        }
+        workspace
+            .update_in(cx, |w, window, cx| {
+                w.dispatch(&Invocation::new(cmd), window, cx)
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert!(active_text(&workspace, cx).starts_with(text), "{cmd}");
+    }
+    cx.simulate_keystrokes("f3");
+    cx.run_until_parked();
+    assert!(active_text(&workspace, cx).starts_with("bar"));
+}
+
+#[gpui_kit::test]
+fn backward_log_search_wraps_to_a_distant_utf8_hit(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("back.log");
+    std::fs::write(
+        &path,
+        format!("한💡 first\r\n{}\n한💡 last", "x".repeat(200000)),
+    )
+    .unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    cx.simulate_input("keep");
+    let view = workspace.update_in(cx, |workspace, window, cx| {
+        workspace
+            .dispatch(
+                &Invocation::with_args("file.open-large", json!({"path":path})),
+                window,
+                cx,
+            )
+            .unwrap();
+        workspace.active_view(cx).unwrap()
+    });
+    cx.run_until_parked();
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace
+            .dispatch(
+                &Invocation::with_args(
+                    "search.find-text",
+                    json!({"text":"한💡","match-case":true,"backward":true,"wrap":true}),
+                ),
+                window,
+                cx,
+            )
+            .unwrap();
+    });
+    cx.run_until_parked();
+    assert!(active_text(&workspace, cx).ends_with("한💡 last"));
+    assert_eq!(
+        view.read_with(cx, |v, cx| v.selected_text(cx)).as_deref(),
+        Some("한💡")
+    );
+    cx.simulate_keystrokes("shift-f3");
+    cx.run_until_parked();
+    assert!(active_text(&workspace, cx).starts_with("한💡 first"));
+    assert_eq!(
+        view.read_with(cx, |v, cx| v.selected_text(cx)).as_deref(),
+        Some("한💡")
+    );
+}
+
+#[gpui_kit::test]
 fn large_file_command_opens_and_finds_text_in_a_tab(cx: &mut TestAppContext) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("large.log");
@@ -677,6 +947,10 @@ fn large_file_command_opens_and_finds_text_in_a_tab(cx: &mut TestAppContext) {
     let (workspace, cx) = open_workspace(cx);
     cx.update(|_, cx| cx.set_reduce_motion(true));
     cx.simulate_keystrokes("x");
+    workspace.update_in(cx, |w, _, cx| {
+        w.find_bar
+            .update(cx, |bar, cx| bar.set_options(|o| o.wrap_around = false, cx))
+    });
     let mut tabs = tab_names(&workspace, cx);
     tabs.push("large.log".into());
     let invocation = Invocation::with_args("file.open-large", json!({ "path": path }));

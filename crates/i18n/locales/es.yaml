@@ -2143,7 +2143,7 @@ large-file:
   offset: "Posición en bytes"
   searching: "Buscando…"
   match: "Coincidencia en el byte {offset}"
-  no-match: "No hay coincidencias desde esta posición hasta el fin del archivo."
+  no-match: "Sin coincidencias en el intervalo."
   invalid-offset: "Introduce una posición en bytes dentro del archivo."
   range: "Bytes {start}–{end} de {size} (fin excluido)"
   find-next: "Buscar siguiente"
@@ -2159,6 +2159,7 @@ large-file:
   lines: "Líneas: {count}"
   not-indexed: "Línea aún sin indexar. Actualice para reiniciar la indexación."
   invalid-line: "Introduzca un número de línea válido."
+  unsupported: "Solo se admite texto exacto con distinción de mayúsculas."
 sftp:
   address: "Abrir un archivo o una carpeta remotos (sftp://host/path)"
   open: "Conectar"

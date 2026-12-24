@@ -1,6 +1,10 @@
 //! File > Open Large File Read-Only, outside the mutable editor document and its session.
 
 mod indexing;
+mod search;
+use crate::{editor::EditorView, find::FindBar};
+use birchpad_core::search::Direction;
+use gpui_kit::component::checkbox::Checkbox;
 
 use std::{
     path::PathBuf,
@@ -79,8 +83,17 @@ impl Workspace {
         }
         let buffer = cx.new(|_| Buffer::log(path.clone()));
         let view = self.add_buffer(buffer.clone(), window, cx);
-        let focus = view.read(cx).focus_handle.clone();
-        let viewer = cx.new(|cx| LargeFileViewer::new(path, buffer.clone(), focus, window, cx));
+
+        let viewer = cx.new(|cx| {
+            LargeFileViewer::new(
+                path,
+                buffer.clone(),
+                view.downgrade(),
+                self.find_bar.clone(),
+                window,
+                cx,
+            )
+        });
         #[cfg(feature = "test-support")]
         OPENED.with(|opened| *opened.borrow_mut() = Some(viewer.downgrade()));
         self.logs.insert(buffer.entity_id(), viewer);
@@ -123,13 +136,13 @@ impl Workspace {
 enum Request {
     Refresh(PathBuf),
     Page(Arc<LargeFile>, u64),
-    Find(Arc<LargeFile>, String, u64),
+    Find(Arc<LargeFile>, String, u64, Direction, bool),
 }
 
 enum Delivery {
     Open(Arc<LargeFile>, Page),
-    Page(u64, Page),
-    Match(String, u64, Page),
+    Page(Page),
+    Match(usize, Page),
     Missing,
 }
 
@@ -144,11 +157,13 @@ impl Request {
                 let page = file.viewport(0)?;
                 Delivery::Open(Arc::new(file), page)
             }
-            Self::Page(file, offset) => Delivery::Page(offset, file.viewport(offset)?),
-            Self::Find(file, query, from) => match file.find(&query, from, stop)? {
-                Some(offset) => Delivery::Match(query, offset, file.viewport(offset)?),
-                None => Delivery::Missing,
-            },
+            Self::Page(file, offset) => Delivery::Page(file.viewport(offset)?),
+            Self::Find(file, query, from, direction, wrap) => {
+                match file.literal(&query, from, direction, wrap, stop)? {
+                    Some(span) => Delivery::Match(query.len(), file.match_viewport(span)?),
+                    None => Delivery::Missing,
+                }
+            }
         })
     }
 }
@@ -158,8 +173,8 @@ pub struct LargeFileViewer {
     buffer: Entity<Buffer>,
     file: Option<Arc<LargeFile>>,
     page: Option<Page>,
-    /// Logical offset before snapping to a UTF-8 scalar.
-    offset: u64,
+    pub(crate) view: gpui_kit::WeakEntity<EditorView>,
+    pub(crate) bar: Entity<FindBar>,
     path: PathBuf,
     pending: Option<Request>,
     #[cfg(feature = "test-support")]
@@ -173,7 +188,7 @@ pub struct LargeFileViewer {
     jump: Entity<InputState>,
     line: Entity<InputState>,
     index: indexing::Indexing,
-    last_match: Option<(String, u64)>,
+    searching: Option<(String, gpui_kit::WeakEntity<EditorView>)>,
     cancelled: Arc<AtomicBool>,
     _inputs: Vec<Subscription>,
 }
@@ -188,7 +203,8 @@ impl LargeFileViewer {
     fn new(
         path: PathBuf,
         buffer: Entity<Buffer>,
-        focus: gpui_kit::FocusHandle,
+        view: gpui_kit::WeakEntity<EditorView>,
+        bar: Entity<FindBar>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -202,7 +218,10 @@ impl LargeFileViewer {
                 move |this, _, event: &InputEvent, window, cx| {
                     if matches!(event, InputEvent::PressEnter { .. }) {
                         this.line_jump(cx);
-                        if this.notice.is_none() {
+                        if this.notice.is_none()
+                            && let Some(view) = this.view.upgrade()
+                        {
+                            let focus = view.read(cx).focus_handle.clone();
                             window.focus(&focus, cx);
                         }
                     }
@@ -210,7 +229,18 @@ impl LargeFileViewer {
             ),
             cx.subscribe(&query, |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
-                    this.find(cx);
+                    let direction = if this.bar.read(cx).options.backward {
+                        Direction::Backward
+                    } else {
+                        Direction::Forward
+                    };
+                    this.find(direction, cx);
+                } else if matches!(event, InputEvent::Change)
+                    && this.searching.as_ref().is_some_and(|(text, _)| {
+                        text.as_str() != this.query.read(cx).value().as_ref()
+                    })
+                {
+                    this.cancel_find(cx);
                 }
             }),
             cx.subscribe(&jump, |this, _, event: &InputEvent, cx| {
@@ -227,14 +257,15 @@ impl LargeFileViewer {
             buffer,
             file: None,
             page: None,
-            offset: 0,
+            view,
+            bar,
             busy: false,
             notice: None,
             query,
             jump,
             line,
             index: indexing::Indexing::default(),
-            last_match: None,
+            searching: None,
             cancelled: Arc::default(),
             _inputs: inputs,
         };
@@ -287,26 +318,6 @@ impl LargeFileViewer {
         self.update_coordinates(cx);
     }
 
-    fn find(&mut self, cx: &mut Context<Self>) {
-        let Some(file) = self.file.clone().filter(|_| !self.busy) else {
-            return;
-        };
-        let query = self.query.read(cx).value().to_string();
-        let from = self
-            .last_match
-            .as_ref()
-            .filter(|(previous, _)| previous == &query)
-            .map_or(self.offset, |(_, found)| found + 1);
-        let max = birchpad_io::large_file::MAX_QUERY_BYTES;
-        if query.is_empty() || query.len() > max {
-            self.notice = Some(t!("large-file.invalid-query", max = max));
-            cx.notify();
-            return;
-        }
-        self.notice = Some(t!("large-file.searching"));
-        self.request(Request::Find(file, query, from), cx);
-    }
-
     fn jump(&mut self, cx: &mut Context<Self>) {
         if self.file.is_none() {
             return;
@@ -332,7 +343,7 @@ impl LargeFileViewer {
             return;
         };
         self.notice = None;
-        self.last_match = None;
+        self.searching = None;
         self.request(Request::Page(file, offset), cx);
     }
 
@@ -341,8 +352,8 @@ impl LargeFileViewer {
         self.cancelled.store(true, Ordering::Relaxed);
         self.pending = None;
         self.file = None;
-        self.last_match = None;
-        self.offset = 0;
+        self.searching = None;
+
         if self.page.take().is_some() {
             self.buffer
                 .update(cx, |buffer, cx| buffer.show_log_page("", cx));
@@ -372,13 +383,22 @@ impl LargeFileViewer {
             .background_executor()
             .spawn(async move { request.read(&stop) });
         cx.spawn(async move |this, cx| {
-            let result = task.await;
+            let mut result = task.await;
             #[cfg(feature = "test-support")]
             if let Ok(Some((ready, wait))) =
                 this.update(cx, |viewer, _| viewer.delivery_gate.take())
             {
                 let _ = ready.send(result.is_ok());
                 let _ = wait.await;
+            }
+            if matches!(result, Ok(Delivery::Match(..) | Delivery::Missing))
+                && let Ok(Some(file)) = this.update(cx, |viewer, _| viewer.file.clone())
+                && let Err(error) = cx
+                    .background_executor()
+                    .spawn(async move { file.verify_revision() })
+                    .await
+            {
+                result = Err(error);
             }
             this.update(cx, |viewer, cx| {
                 viewer.busy = false;
@@ -393,7 +413,12 @@ impl LargeFileViewer {
                     viewer.request(next, cx);
                     return;
                 }
-                if viewer.file.is_none() && viewer.cancelled.load(Ordering::Relaxed) {
+                if viewer.cancelled.load(Ordering::Relaxed)
+                    && result
+                        .as_ref()
+                        .err()
+                        .is_none_or(|e| e.kind() == std::io::ErrorKind::Interrupted)
+                {
                     return;
                 }
                 viewer.deliver(result, cx);
@@ -405,20 +430,24 @@ impl LargeFileViewer {
 
     fn deliver(&mut self, result: std::io::Result<Delivery>, cx: &mut Context<Self>) {
         self.notice = None;
+        let search = self.searching.take();
         match result {
             Ok(Delivery::Open(file, page)) => {
                 self.start_index(file.clone(), cx);
                 self.file = Some(file);
                 self.show_page(page, cx);
             }
-            Ok(Delivery::Page(offset, page)) => {
-                self.offset = offset;
+            Ok(Delivery::Page(page)) => self.show_page(page, cx),
+            Ok(Delivery::Match(len, page)) => {
+                let Some((_, view)) = search else { return };
+                if view.upgrade().is_none() {
+                    return;
+                }
+                let offset = page.bytes.start;
                 self.show_page(page, cx);
-            }
-            Ok(Delivery::Match(query, offset, page)) => {
-                self.offset = offset;
-                self.last_match = Some((query, offset));
-                self.show_page(page, cx);
+                cx.defer(move |cx| {
+                    view.update(cx, |v, cx| v.select_range(0..len, cx)).ok();
+                });
                 self.notice = Some(t!("large-file.match", offset = offset));
             }
             Ok(Delivery::Missing) => self.notice = Some(t!("large-file.no-match")),
@@ -486,11 +515,35 @@ impl Render for LargeFileViewer {
                         .flex()
                         .gap_2()
                         .child(div().flex_1().min_w_0().child(Input::new(&self.query)))
+                        .items_center()
+                        .child(
+                            Checkbox::new("log-wrap")
+                                .label(t!("find.wrap-around"))
+                                .checked(self.bar.read(cx).options.wrap_around)
+                                .on_click(cx.listener(|viewer, checked: &bool, _, cx| {
+                                    viewer.bar.update(cx, |bar, cx| {
+                                        bar.set_options(
+                                            |options| options.wrap_around = *checked,
+                                            cx,
+                                        )
+                                    });
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            Button::new("log-previous")
+                                .label(t!("find.find-previous"))
+                                .on_click(cx.listener(|viewer, _, _, cx| {
+                                    viewer.find(Direction::Backward, cx)
+                                })),
+                        )
                         .child(
                             Button::new("large-file-find")
                                 .label(t!("large-file.find-next"))
-                                .disabled(unavailable || self.busy)
-                                .on_click(cx.listener(|viewer, _, _, cx| viewer.find(cx))),
+                                .disabled(unavailable)
+                                .on_click(cx.listener(|viewer, _, _, cx| {
+                                    viewer.find(Direction::Forward, cx)
+                                })),
                         ),
                 );
         }

@@ -1,7 +1,9 @@
 //! On-demand UTF-8 views of regular files. See ADR 0086 for the consistency boundary.
 
 mod index;
+mod search;
 pub use index::{LineIndex, LogWindow, LongRow};
+pub use search::scan_literal;
 
 use std::{
     fs::{Metadata, OpenOptions},
@@ -12,7 +14,6 @@ use std::{
     time::SystemTime,
 };
 
-use memchr::memmem::Finder;
 use same_file::Handle;
 
 /// Nominal bytes in a preview page, before snapping offsets to UTF-8 scalar boundaries.
@@ -28,6 +29,8 @@ const CHUNK: usize = 1024 * 1024;
 pub struct Page {
     pub bytes: Range<u64>,
     pub text: String,
+    // Only malformed fragments need a mapping from replacement glyphs to bytes.
+    malformed: Option<Vec<u8>>,
 }
 
 /// The open handle pins the identity even if the path is deleted and reused.
@@ -128,6 +131,15 @@ impl LargeFile {
         self.fragment(offset.max(self.content_start), VIEWPORT_BYTES)
     }
 
+    /// Keep the entire hit when trimming a trailing incomplete line would split it.
+    pub fn match_viewport(&self, span: Range<u64>) -> io::Result<Page> {
+        let page = self.viewport(span.start)?;
+        if page.bytes.end < span.end && span.end - span.start <= MAX_QUERY_BYTES as u64 {
+            return self.fragment(span.start, span.end - span.start);
+        }
+        Ok(page)
+    }
+
     fn fragment(&self, offset: u64, size: u64) -> io::Result<Page> {
         let start = offset.clamp(self.content_start, self.len);
         let end = offset.saturating_add(size).min(self.len);
@@ -146,37 +158,17 @@ impl LargeFile {
                 end -= 1;
             }
         }
-        Ok(Page {
-            bytes: (base + start as u64)..(base + end as u64),
-            text: String::from_utf8_lossy(&bytes[start..end]).into_owned(),
-        })
+        Ok(Page::decode(base + start as u64, &bytes[start..end]))
     }
+}
 
-    /// Finds the first exact UTF-8 byte match at or after `from`, including matches crossing
-    /// search chunks. Cancellable between chunks, and does not allocate per match.
-    pub fn find(&self, query: &str, from: u64, cancelled: &AtomicBool) -> io::Result<Option<u64>> {
-        check_cancelled(cancelled)?;
-        if query.is_empty() || query.len() > MAX_QUERY_BYTES {
-            return Err(io::Error::new(
-                ErrorKind::InvalidInput,
-                birchpad_i18n::t!("large-file.invalid-query", max = MAX_QUERY_BYTES),
-            ));
+impl Page {
+    pub fn decode(start: u64, raw: &[u8]) -> Self {
+        Self {
+            bytes: start..start + raw.len() as u64,
+            malformed: std::str::from_utf8(raw).is_err().then(|| raw.to_vec()),
+            text: String::from_utf8_lossy(raw).into_owned(),
         }
-        let needle = Finder::new(query.as_bytes());
-        let overlap = query.len() as u64 - 1;
-        self.checked_handle()?;
-        let mut start = from.clamp(self.content_start, self.len);
-        while start < self.len {
-            check_cancelled(cancelled)?;
-            let end = start.saturating_add(CHUNK as u64).min(self.len);
-            let through = end.saturating_add(overlap).min(self.len);
-            let bytes = self.read_range(start..through)?;
-            if let Some(position) = needle.find(&bytes) {
-                return Ok(Some(start + position as u64));
-            }
-            start = end;
-        }
-        Ok(None)
     }
 }
 

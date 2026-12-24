@@ -17,6 +17,10 @@ use super::{FindOptions, SearchArgs, mode_name, plural};
 impl Workspace {
     /// Find Next / Find Previous (F3 / Shift+F3), from the current selection.
     pub fn find(&mut self, direction: Direction, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(log) = self.active_log(cx) {
+            log.update(cx, |log, cx| log.find(direction, cx));
+            return;
+        }
         let Some(view) = self.active_view(cx) else {
             return;
         };
@@ -48,6 +52,11 @@ impl Workspace {
             )
         };
         if token.contains(['\n', '\r']) {
+            return;
+        }
+        if let Some(log) = self.active_log(cx) {
+            view.update(cx, |v, cx| v.select_range(selected, cx));
+            log.update(cx, |log, cx| log.find_literal(token, direction, cx));
             return;
         }
         let options = self.find_bar.read(cx).options;
@@ -170,6 +179,12 @@ impl Workspace {
             return;
         }
         view.update(cx, |view, cx| view.select_range(selected, cx));
+        if let Some(log) = self.active_log(cx) {
+            log.update(cx, |log, cx| {
+                log.find_selection(token, direction, window, cx)
+            });
+            return;
+        }
         self.find_bar.update(cx, |bar, cx| {
             bar.find_input
                 .update(cx, |input, cx| input.set_value(token, window, cx));

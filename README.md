@@ -98,6 +98,10 @@ pre-releases; set `updates.channel = "nightly"` to get them as updates.
 - Open or drop a file larger than 2 GiB to read it in a read-only tab. For a smaller file,
   choose **File > Open Large File Read-Only…**. An already open file keeps its edits.
   Select and copy visible text, jump to a byte offset or search for exact UTF-8 text.
+  **Ctrl+F** focuses the log's case-sensitive search field. Use **F3** or
+  **Shift+F3** to select the next or previous match, even during indexing.
+  **Wrap around** continues at the opposite end. A displayed replacement
+  character matches only if the file contains its actual UTF-8 bytes.
   Save All skips this tab. Text loads on demand without a temporary copy.
   While lines are indexed, **Ctrl+G** jumps within the indexed prefix. Cancel stops
   indexing and Refresh starts it again. Once complete, use the wheel, scrollbars,

@@ -97,6 +97,11 @@ pub fn open_file(data: &[u8]) -> bool {
     assert!(index.line_start(line + 1).is_none_or(|next| next > byte));
     let split = birchpad_io::large_file::utf8_boundary(log, at);
     assert!(split <= at && at - split <= 3);
+    let page = birchpad_io::large_file::Page::decode(0, log);
+    assert_eq!(
+        page.source_offset(String::from_utf8_lossy(&log[..split]).len()),
+        split as u64
+    );
     let mut joined = String::from_utf8_lossy(&log[..split]).into_owned();
     joined.push_str(&String::from_utf8_lossy(&log[split..]));
     assert_eq!(joined, String::from_utf8_lossy(log));
@@ -846,6 +851,31 @@ pub fn search_query(data: &[u8]) -> bool {
         parts.next().unwrap_or_default(),
         parts.next().unwrap_or_default(),
     );
+    if !pattern.is_empty() && pattern.len() <= birchpad_io::large_file::MAX_QUERY_BYTES {
+        use birchpad_core::search::Direction;
+        let backward = flags & 1 != 0;
+        let len = haystack.len() as u64;
+        let expected = if backward {
+            haystack.rfind(pattern)
+        } else {
+            haystack.find(pattern)
+        };
+        let hit = birchpad_io::large_file::scan_literal::<257>(
+            0..len,
+            pattern,
+            if backward { len } else { 0 },
+            if backward {
+                Direction::Backward
+            } else {
+                Direction::Forward
+            },
+            false,
+            &std::sync::atomic::AtomicBool::new(false),
+            |r| Ok(haystack.as_bytes()[r.start as usize..r.end as usize].to_vec()),
+        )
+        .unwrap();
+        assert_eq!(hit.map(|r| r.start as usize), expected);
+    }
     if let Ok(filters) = birchpad_io::Filters::parse(pattern) {
         for name in haystack.split(['/', '\\', '\n']).take(16) {
             filters.takes_file(name);
