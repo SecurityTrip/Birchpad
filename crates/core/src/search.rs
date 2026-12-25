@@ -306,26 +306,41 @@ impl Searcher {
         range: Range<usize>,
         template: &str,
     ) -> Vec<(Range<usize>, String)> {
+        self.try_replacements(text, range, template)
+            .unwrap_or_default()
+    }
+
+    /// Never return the matches preceding a regex failure as a successful edit.
+    pub fn try_replacements(
+        &self,
+        text: &Rope,
+        range: Range<usize>,
+        template: &str,
+    ) -> Result<Vec<(Range<usize>, String)>, SearchError> {
         let Matcher::Regex(regex) = &self.matcher else {
             let replacement = self.literal_replacement(template);
-            return self
+            return Ok(self
                 .find_all_in(text, range)
                 .into_iter()
                 .map(|found| (found, replacement.clone()))
-                .collect();
+                .collect());
         };
         let haystack = haystack(text);
         // Preserve the original context for lookarounds and captures before \K.
         self.set_failure(None);
         regex
             .captures_iter_input(search_input(&haystack, range))
-            .map_while(|result| self.matched(result))
-            .map(|captures| {
+            .map(|result| {
+                let captures = result.map_err(|error| {
+                    let failure = SearchError::RegexFailed(error.to_string());
+                    self.set_failure(Some(failure.clone()));
+                    failure
+                })?;
                 let range = captures
                     .get(0)
                     .expect("group zero is the entire match")
                     .range();
-                (range, expand_with(&captures, template))
+                Ok((range, expand_with(&captures, template)))
             })
             .collect()
     }

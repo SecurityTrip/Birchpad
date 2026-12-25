@@ -93,7 +93,7 @@ impl Workspace {
         cx: &App,
     ) -> Option<(Transaction, usize)> {
         let text = view.read(cx).text(cx);
-        let replacements = searcher.replacements(text, range, template);
+        let replacements = searcher.try_replacements(text, range, template).ok()?;
         let count = replacements.len();
         if count == 0 {
             return None;
@@ -167,9 +167,11 @@ impl Workspace {
         let (mut total, mut documents, mut read_only) = (0, 0, 0);
         for view in views {
             let range = 0..view.read(cx).text(cx).len();
-            let Some((transaction, count)) =
-                self.replace_all_edits(&searcher, &template, &view, range, cx)
-            else {
+            let edits = self.replace_all_edits(&searcher, &template, &view, range, cx);
+            if self.report_failure(&searcher, cx) {
+                return;
+            }
+            let Some((transaction, count)) = edits else {
                 continue;
             };
             if view.update(cx, |view, cx| view.apply_command_edit(transaction, cx)) {

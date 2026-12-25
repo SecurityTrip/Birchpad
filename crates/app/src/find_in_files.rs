@@ -12,7 +12,7 @@
 //! byte in the first 64 KB of text) are not searched; files that would not save back unchanged,
 //! and read-only files, are not changed.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -26,7 +26,6 @@ use birchpad_io::{Filters, FolderOptions};
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, PromptLevel, WeakEntity, Window};
 
 use crate::app_state::AppState;
-use crate::buffer::ReadOnly;
 use crate::editor::EditorView;
 use crate::find::{FindTab, plural};
 use crate::search_results::{FileResults, ResultLocation, SearchRun};
@@ -94,6 +93,34 @@ impl SkipCounts {
             ),
         }
     }
+}
+
+/// Resolve aliases off the UI thread. A hard link is one edit target,
+/// and any alias of an open document must use its in-memory text.
+async fn unique_files(
+    files: Vec<PathBuf>,
+    open: Vec<PathBuf>,
+    cancel: &Arc<AtomicBool>,
+    cx: &AsyncApp,
+) -> Vec<PathBuf> {
+    let cancel = cancel.clone();
+    cx.background_spawn(async move {
+        let open: HashMap<_, _> = open
+            .into_iter()
+            .map(|p| (birchpad_io::file_key(&p), p))
+            .collect();
+        let mut seen = HashSet::new();
+        files
+            .into_iter()
+            .take_while(|_| !cancel.load(Ordering::Relaxed))
+            .filter_map(|p| {
+                let key = birchpad_io::file_key(&p);
+                let path = open.get(&key).cloned().unwrap_or(p);
+                seen.insert(key).then_some(path)
+            })
+            .collect()
+    })
+    .await
 }
 
 /// Lists the files to search; reports a folder that cannot be listed and ends the run.
@@ -207,9 +234,6 @@ impl Workspace {
             .into_iter()
             .filter_map(|view| {
                 let buffer = view.read(cx).buffer.read(cx);
-                if buffer.read_only() == Some(ReadOnly::Loading) {
-                    return None;
-                }
                 Some((buffer.path()?.to_owned(), view.clone()))
             })
             .collect()
@@ -360,6 +384,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let mut open = self.open_files(cx);
+        open.retain(|_, view| view.read(cx).buffer.read(cx).loading_progress().is_none());
         // Preferences > Searching > Find in Files: Ignore unsaved changes.
         if AppState::global(cx)
             .settings
@@ -397,6 +422,7 @@ impl Workspace {
                 }
                 FileSource::Files(files) => files,
             };
+            let files = unique_files(files, texts.keys().cloned().collect(), &cancel, cx).await;
             let total = files.len();
             let (mut found, mut skipped, mut searched) = (Vec::new(), SkipCounts::default(), 0);
             for batch in files.chunks(BATCH) {
@@ -503,6 +529,11 @@ impl Workspace {
 
     fn replace_in_files_asking(&mut self, ask: bool, window: &mut Window, cx: &mut Context<Self>) {
         const WHAT: &str = "find-in-files.replace-in-files";
+        let state = AppState::global(cx);
+        if state.saving_forbidden || state.full_read_only {
+            self.report(Some(t!("file-ops.saving-is-forbidden")), true, cx);
+            return;
+        }
         if self.files_running(cx) {
             return;
         }
@@ -535,14 +566,18 @@ impl Workspace {
             {
                 return;
             }
-            let Ok(cancel) = this.update(cx, |this, cx| this.start_files(cx)) else {
+            let Ok(Some(cancel)) = this.update(cx, |this, cx| {
+                let state = AppState::global(cx);
+                (!state.saving_forbidden && !state.full_read_only && !this.files_running(cx))
+                    .then(|| this.start_files(cx))
+            }) else {
                 return;
             };
             let Some(files) = list(&this, &request, None, &cancel, WHAT, cx).await else {
                 return;
             };
             let total = files.len();
-            let (mut replaced, mut changed, mut done) = (0, 0, 0);
+            let (mut replaced, mut changed, mut done) = (0, 0, 0usize);
             let mut skipped = SkipCounts::default();
             let mut count = |result: Result<usize, Skipped>| match result {
                 Ok(0) => {}
@@ -557,8 +592,17 @@ impl Workspace {
             let open = this
                 .update(cx, |this, cx| this.open_files(cx))
                 .unwrap_or_default();
+            let files = unique_files(files, open.keys().cloned().collect(), &cancel, cx).await;
+            #[cfg(feature = "test-support")]
+            if let Ok(Some(pause)) = this.update(cx, |this, _| this.pause_after_listing.take()) {
+                let _ = pause.await;
+            }
             let mut closed = Vec::new();
+            let mut failed_path = None;
             for path in files {
+                if cancel.load(Ordering::Relaxed) {
+                    break;
+                }
                 let Some(view) = open.get(&path) else {
                     closed.push(path);
                     continue;
@@ -578,35 +622,50 @@ impl Workspace {
                         }
                     }
                 });
+                if searcher.failure().is_some() {
+                    failed_path = Some(path);
+                    break;
+                }
                 count(result.unwrap_or(Err(Skipped::Failed)));
+                if done.is_multiple_of(BATCH) {
+                    cx.background_spawn(async {}).await;
+                }
             }
 
             for batch in closed.chunks(BATCH) {
-                if cancel.load(Ordering::Relaxed) {
+                if failed_path.is_some() || cancel.load(Ordering::Relaxed) {
                     break;
                 }
-                let (batch, searcher, template, recovery) = (
+                let (batch, searcher, template, recovery, stop) = (
                     batch.to_vec(),
                     searcher.clone(),
                     template.clone(),
                     recovery.clone(),
+                    cancel.clone(),
                 );
-                let results = cx
+                let (results, failure) = cx
                     .background_spawn(async move {
-                        batch
-                            .iter()
-                            .map(|path| {
-                                replace_in_file(
-                                    path,
-                                    &searcher,
-                                    &template,
-                                    ansi,
-                                    recovery.as_deref(),
-                                )
-                            })
-                            .collect::<Vec<_>>()
+                        let mut results = Vec::new();
+                        for path in batch {
+                            if stop.load(Ordering::Relaxed) {
+                                break;
+                            }
+                            let result = replace_in_file(
+                                &path,
+                                &searcher,
+                                &template,
+                                ansi,
+                                recovery.as_deref(),
+                            );
+                            if searcher.failure().is_some() {
+                                return (results, Some(path));
+                            }
+                            results.push(result);
+                        }
+                        (results, None)
                     })
                     .await;
+                failed_path = failure;
                 done += results.len();
                 results.into_iter().for_each(&mut count);
                 let progress = format!(
@@ -620,7 +679,19 @@ impl Workspace {
             let stopped = cancel.load(Ordering::Relaxed);
             this.update(cx, |this, cx| {
                 this.finish_files(cx);
-                if this.report_failure(&searcher, cx) {
+                if let Some(path) = failed_path
+                    && let Some(error) = searcher.failure()
+                {
+                    let completed = t!(
+                        "find-in-files.replaced",
+                        replaced = plural(replaced, "occurrence replaced", "occurrences replaced"),
+                        files = plural(changed, "file", "files")
+                    );
+                    this.report(
+                        Some(format!("{}: {error}. {completed}", path.display())),
+                        true,
+                        cx,
+                    );
                     return;
                 }
                 let message = format!(
