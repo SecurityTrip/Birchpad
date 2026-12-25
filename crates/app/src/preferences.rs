@@ -153,7 +153,14 @@ impl Preferences {
                 continue;
             }
             let value = display(current_value(&settings, entry.key).as_ref());
-            let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
+            let input = cx.new(|cx| {
+                let input = InputState::new(window, cx).default_value(value);
+                if entry.key == "spell.languages" {
+                    input.placeholder("en_US, ru_RU")
+                } else {
+                    input
+                }
+            });
             let entry = *entry;
             cx.subscribe(&input, move |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -375,6 +382,15 @@ impl Render for Preferences {
                     .flex_col()
                     .gap_1()
                     .child(control)
+                    .when(key == "spell.languages", |row| {
+                        row.child(
+                            div()
+                                .debug_selector(|| "preferences-spell-languages-help".to_owned())
+                                .text_sm()
+                                .text_color(paint(colors.muted))
+                                .child(t!("preferences.languages-checked-together-help")),
+                        )
+                    })
                     .when(locked, |row| {
                         row.child(
                             div()

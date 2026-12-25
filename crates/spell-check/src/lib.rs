@@ -20,11 +20,11 @@ use std::rc::Rc;
 use anyhow::{Context as _, Result, anyhow, bail};
 use birchpad_commands::Invocation;
 use birchpad_config::{SpellScope, SpellSettings};
-use birchpad_core::{RevisionId, Rope};
+use birchpad_core::{Edit, Rope, Transaction};
 use birchpad_tools::spell::{self, Rules, Speller};
 use gpui_kit::{App, Context, EntityId};
 
-use birchpad_buffer::Buffer;
+use birchpad_buffer::{Buffer, DocumentVersion};
 use birchpad_editor::EditorView;
 use birchpad_ui::AppState;
 use birchpad_ui::CommandRegistry;
@@ -53,7 +53,7 @@ struct Spelling {
 }
 
 struct Cached {
-    revision: RevisionId,
+    version: DocumentVersion,
     /// The syntax tree's version: comments and strings move as it is parsed.
     syntax: Option<u64>,
     range: Range<usize>,
@@ -287,13 +287,21 @@ pub fn underlined(
     let Ok(speller) = speller(cx) else {
         return Rc::default();
     };
-    let revision = buffer.doc().revision();
+    let version = buffer.document_version();
+    let text = buffer.doc().text();
+    if range.start > range.end
+        || range.end > text.len()
+        || !text.is_char_boundary(range.start)
+        || !text.is_char_boundary(range.end)
+    {
+        return Rc::default();
+    }
     let syntax = buffer.syntax().map(|syntax| syntax.version());
     let generation = SPELLING.with(|spelling| spelling.borrow().generation);
     let settings = AppState::global(cx).settings.spell.clone();
     let cached = SPELLING.with(|spelling| {
         spelling.borrow().cache.get(&id).and_then(|cached| {
-            (cached.revision == revision
+            (cached.version == version
                 && cached.syntax == syntax
                 && cached.range == range
                 && cached.generation == generation
@@ -315,7 +323,7 @@ pub fn underlined(
         spelling.borrow_mut().cache.insert(
             id,
             Cached {
-                revision,
+                version,
                 syntax,
                 range,
                 generation,
@@ -354,29 +362,130 @@ pub fn register_commands(registry: &mut CommandRegistry) {
         Ok(())
     });
     registry.register("spell.add-word", |this: &mut EditorView, (), _, cx| {
-        let speller = speller(cx)?;
         let (_, word) = word_at_caret(this, cx)?;
-        let dir = dictionaries_dir(cx)
-            .ok_or_else(|| anyhow!("{}", t!("spell-check.there-is-no-settings-folder")))?;
-        std::fs::create_dir_all(&dir)
-            .with_context(|| format!("cannot create {}", dir.display()))?;
-        let path = dir.join(USER_WORDS);
-        let mut words = std::fs::read_to_string(&path).unwrap_or_default();
+        add_word(&word, cx)
+    });
+}
+
+/// Adds exactly the chosen word to the persistent personal dictionary.
+fn add_word(word: &str, cx: &mut App) -> Result<()> {
+    let speller = speller(cx)?;
+    let dir = dictionaries_dir(cx)
+        .ok_or_else(|| anyhow!("{}", t!("spell-check.there-is-no-settings-folder")))?;
+    std::fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
+    let path = dir.join(USER_WORDS);
+    let mut words = match std::fs::read_to_string(&path) {
+        Ok(words) => words,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(error).with_context(|| format!("cannot read {}", path.display())),
+    };
+    if !words.lines().any(|entry| entry == word) {
         if !words.is_empty() && !words.ends_with('\n') {
             words.push('\n');
         }
-        words.push_str(&word);
+        words.push_str(word);
         words.push('\n');
         std::fs::write(&path, words).with_context(|| format!("cannot write {}", path.display()))?;
-        speller.borrow_mut().add(&word);
-        SPELLING.with(|spelling| {
-            let mut spelling = spelling.borrow_mut();
-            spelling.generation += 1;
-            spelling.cache.clear();
-        });
-        redraw(cx);
-        Ok(())
+    }
+    speller.borrow_mut().add(word);
+    SPELLING.with(|spelling| {
+        let mut spelling = spelling.borrow_mut();
+        spelling.generation += 1;
+        spelling.cache.clear();
     });
+    redraw(cx);
+    Ok(())
+}
+
+fn valid_word_range(text: &Rope, range: &Range<usize>) -> bool {
+    range.start < range.end
+        && range.end <= text.len()
+        && text.is_char_boundary(range.start)
+        && text.is_char_boundary(range.end)
+}
+
+/// A word from the right-click menu, tied to its exact document version and byte range.
+#[derive(Clone)]
+pub struct ContextWord {
+    buffer: EntityId,
+    version: DocumentVersion,
+    range: Range<usize>,
+    word: String,
+}
+
+impl ContextWord {
+    pub fn at_click(view: &EditorView, cx: &App) -> Option<Self> {
+        let (id, version, range) = view.spell_context_word.clone()?;
+        let buffer = view.buffer.read(cx);
+        let doc = buffer.doc();
+        if view.buffer.entity_id() != id
+            || buffer.document_version() != version
+            || !valid_word_range(doc.text(), &range)
+        {
+            return None;
+        }
+        let word = Self {
+            buffer: view.buffer.entity_id(),
+            version,
+            word: doc.text().slice(range.clone()).to_string(),
+            range,
+        };
+        word.is_current(view, cx).then_some(word)
+    }
+
+    /// Revalidate after the menu opens: the document, spelling scope, or dictionary may change.
+    fn is_current(&self, view: &EditorView, cx: &App) -> bool {
+        let buffer = view.buffer.read(cx);
+        let doc = buffer.doc();
+        if view.buffer.entity_id() != self.buffer
+            || buffer.document_version() != self.version
+            || !valid_word_range(doc.text(), &self.range)
+            || !doc
+                .text()
+                .slice(self.range.clone())
+                .chars()
+                .eq(self.word.chars())
+        {
+            return false;
+        }
+        let line = birchpad_core::motion::line_of(doc.text(), self.range.start);
+        let line_range = birchpad_core::motion::line_range(doc.text(), line);
+        underlined(buffer, self.buffer, line_range, cx).contains(&self.range)
+    }
+
+    pub fn suggestions(&self, cx: &App) -> Vec<String> {
+        speller(cx).map_or_else(
+            |_| Vec::new(),
+            |speller| speller.borrow().suggest(&self.word),
+        )
+    }
+
+    /// Replace only the clicked word, never the unrelated caret or preserved selection.
+    pub fn replace(
+        &self,
+        view: &mut EditorView,
+        replacement: &str,
+        cx: &mut Context<EditorView>,
+    ) -> bool {
+        if !view.is_editable(cx) || !self.is_current(view, cx) {
+            return false;
+        }
+        let text = view.text(cx);
+        let Ok(transaction) = Transaction::from_edits(
+            text,
+            vec![Edit::replace(self.range.clone(), replacement.to_owned())],
+        ) else {
+            return false;
+        };
+        view.apply_command_edit(transaction, cx)
+    }
+
+    pub fn add(&self, view: &EditorView, cx: &mut App) -> Result<()> {
+        if self.is_current(view, cx) {
+            add_word(&self.word, cx)?;
+        }
+        Ok(())
+    }
 }
 
 /// Whether a Spell Checker item shows a check mark.

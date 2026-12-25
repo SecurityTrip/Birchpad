@@ -13,6 +13,7 @@ birchpad-core.workspace = true
 birchpad-i18n.workspace = true
 birchpad-theme.workspace = true
 jiff.workspace = true
+encoding_rs = "0.8"
 fancy-regex = "0.21"
 roxmltree = "0.21"
 serde_json.workspace = true

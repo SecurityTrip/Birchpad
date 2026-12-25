@@ -1309,6 +1309,7 @@ dependencies = [
  "birchpad-i18n",
  "birchpad-theme",
  "csv",
+ "encoding_rs",
  "fancy-regex",
  "jiff 1.1.1",
  "proptest",
