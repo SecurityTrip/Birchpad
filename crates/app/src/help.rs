@@ -428,6 +428,25 @@ pub fn show_message(
     show_message_with(title, lines, action, window, cx);
 }
 
+/// A focused footer button owns Enter/Space in GPUI Kit 1.1. Keep pointer
+/// activation on the dialog's scoped dispatch anchor, and dispatch keyboard
+/// activation from the focused control to the same dialog.
+pub(crate) fn primary_dialog_action(
+    button: Button,
+    focus: &gpui_kit::FocusHandle,
+) -> impl IntoElement {
+    let button = button.track_focus(focus).on_click(|event, window, cx| {
+        if matches!(event, gpui_kit::ClickEvent::Keyboard(_)) {
+            cx.stop_propagation();
+            window.dispatch_action(
+                Box::new(gpui_kit::component::dialog::Confirm { secondary: false }),
+                cx,
+            );
+        }
+    });
+    crate::workspace::dialog_action(button)
+}
+
 /// A dialog with wrapped text and OK, or an action and Not Now.
 pub fn show_message_with(
     title: impl Into<SharedString>,
@@ -437,6 +456,9 @@ pub fn show_message_with(
     cx: &mut App,
 ) {
     let title: SharedString = title.into();
+    // Preserve the dialog's primary action as the default Enter target.
+    let primary_focus = cx.focus_handle();
+    let action_focus = primary_focus.clone();
     let action = std::rc::Rc::new(action);
     birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
         let body = div()
@@ -449,8 +471,9 @@ pub fn show_message_with(
             Some(MessageAction::Open(label, _) | MessageAction::Run(label, _)) => *label,
             None => {
                 return dialog
-                    .footer(DialogFooter::new().child(crate::workspace::dialog_action(
+                    .footer(DialogFooter::new().child(primary_dialog_action(
                         Button::new("ok").primary().label(t!("common.ok")),
+                        &action_focus,
                     )))
                     .on_ok(|_, _, _| true);
             }
@@ -460,8 +483,9 @@ pub fn show_message_with(
             .footer(
                 DialogFooter::new()
                     .child(crate::workspace::dialog_close("help.not-now"))
-                    .child(crate::workspace::dialog_action(
+                    .child(primary_dialog_action(
                         Button::new("action").primary().label(t!(label)),
+                        &action_focus,
                     )),
             )
             .on_ok(move |_, window, cx| {
@@ -473,4 +497,5 @@ pub fn show_message_with(
                 true
             })
     });
+    primary_focus.focus(window, cx);
 }

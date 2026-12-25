@@ -41,9 +41,9 @@ use semver::Version;
 
 use crate::app_state::AppState;
 use crate::commands::{CommandRegistry, Register as _};
-use crate::help::{BUILD_CHANNEL, VERSION, show_message};
+use crate::help::{BUILD_CHANNEL, VERSION, primary_dialog_action, show_message};
 use crate::theme::{paint, ui};
-use crate::workspace::{Workspace, dialog_action, dialog_close, report_error};
+use crate::workspace::{Workspace, dialog_close, report_error};
 
 /// The first background check waits this long after the start.
 const FIRST_CHECK: Duration = Duration::from_secs(30);
@@ -813,6 +813,11 @@ fn show_available(
             t!("updates.download-page", page = release.page)
         },
     ];
+    // Keep the update action as the initial keyboard target. GPUI Kit 1.1
+    // sends Enter to a focused control before the dialog itself.
+    let has_action = downloading(&version, cx).is_none();
+    let primary_focus = cx.focus_handle();
+    let action_focus = primary_focus.clone();
     birchpad_ui::open_dialog(window, cx, move |dialog, _, cx| {
         let body = div()
             .flex()
@@ -841,8 +846,9 @@ fn show_available(
             .footer(
                 DialogFooter::new()
                     .child(dialog_close("help.not-now"))
-                    .child(dialog_action(
+                    .child(primary_dialog_action(
                         Button::new("action").primary().label(t!(label)),
+                        &action_focus,
                     )),
             )
             .on_ok(move |_, window, cx| {
@@ -862,6 +868,9 @@ fn show_available(
                 Updates::download(cx).is_none()
             })
     });
+    if has_action {
+        primary_focus.focus(window, cx);
+    }
 }
 
 fn show_ready(
