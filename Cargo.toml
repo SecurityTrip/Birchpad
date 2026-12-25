@@ -20,7 +20,7 @@ birchpad-diagrams = { path = "crates/diagrams", version = "0.9.5" }
 birchpad-editor = { path = "crates/editor", version = "0.9.6" }
 birchpad-find-bar = { path = "crates/find-bar", version = "0.9.5" }
 birchpad-hex-editor = { path = "crates/hex-editor", version = "0.9.5" }
-birchpad-i18n = { path = "crates/i18n", version = "0.9.5" }
+birchpad-i18n = { path = "crates/i18n", version = "0.9.6" }
 birchpad-git = { path = "crates/git", version = "0.9.5" }
 birchpad-io = { path = "crates/io", version = "0.9.6" }
 birchpad-language-servers = { path = "crates/language-servers", version = "0.9.5" }

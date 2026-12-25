@@ -68,6 +68,8 @@ struct Step {
     find_all: Option<String>,
     #[serde(default)]
     log_regex: bool,
+    #[serde(default)]
+    stop_results: bool,
     report: Option<PathBuf>,
     window_size: Option<[u32; 2]>,
     maximize: bool,

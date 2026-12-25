@@ -96,8 +96,8 @@ scan and close the tab beside unsaved work. Compare a stable real log against
 an independent streaming count, keeping its data and images private.
 
 On Windows 11 build 26300, Core Ultra 7 255H, 24 GiB RAM, SSD and Rust 1.100.0,
-we compared the explicit snapshot preview at `735bf63` with normal Open in
-the integrated log-tab build. Normal Open previously rejected both files.
+we compared the previous explicit snapshot preview with normal Open in
+the development fork with log tabs. Normal Open previously rejected both files.
 Each series used a fresh portable release process per observation, with one
 first run and five repeats.
 The OS cache was warm and log result caching was off. The table gives repeat
