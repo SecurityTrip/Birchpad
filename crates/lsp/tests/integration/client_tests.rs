@@ -339,3 +339,29 @@ fn a_process_that_does_not_exit_is_killed() {
     assert!(took < Duration::from_secs(20), "{took:?}");
     assert!(client.has_exited());
 }
+
+#[test]
+fn cancelling_unanswered_requests_releases_every_responder_and_ignores_late_answers() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (client, _events, server) = start(
+        FakeServer::new(json!({}))
+            .on("wait", move |_| {
+                let _ = rx.recv_timeout(Duration::from_secs(5));
+                Ok(json!(123))
+            })
+            .on("echo", |value| Ok(value.clone())),
+    );
+    let requests: Vec<_> = (0..4)
+        .map(|_| client.request("wait", Value::Null))
+        .collect();
+    assert_eq!(client.pending_count(), 4);
+    drop(requests);
+    assert_eq!(client.pending_count(), 0);
+    for _ in 0..4 {
+        tx.send(()).unwrap();
+    }
+    assert_eq!(block_on(client.request("echo", json!(42))), Ok(json!(42)));
+    assert!(server.wait_for(|server| server.notifications("$/cancelRequest").len() == 4));
+    assert_eq!(client.pending_count(), 0);
+    client.stop_now();
+}

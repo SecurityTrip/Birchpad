@@ -136,3 +136,18 @@ fn a_typed_path_splits_after_its_last_separator() {
     assert_eq!(split_path("name"), ("", "name"));
     assert_eq!(split_path(""), ("", ""));
 }
+
+#[test]
+fn path_completion_handles_braces_and_quoted_spaces_inside_a_path() {
+    for (line, want) in [
+        (r"open C:\work{1}\sr", r"C:\work{1}\sr"),
+        ("open /work{1}/sr", "/work{1}/sr"),
+        ("open \"my folder/na", "my folder/na"),
+        ("call(./sr", "./sr"),
+        ("a = {value", "value"),
+        ("", ""),
+    ] {
+        let text = Rope::from_str(line);
+        assert_eq!(&line[path_start(&text, text.len())..], want);
+    }
+}

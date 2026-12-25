@@ -479,3 +479,40 @@ fn a_frame_of_a_hundred_megabyte_document(cx: &mut TestAppContext) {
         std::time::Duration::from_millis(200),
     );
 }
+
+use birchpad_editor::buffer::Buffer;
+use birchpad_view::LayoutConfig;
+use gpui_kit::AppContext as _;
+#[gpui_kit::test]
+fn wrap_job_rejects_a_replaced_document_even_at_revision_zero(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(birchpad_ui::AppState::new(
+            birchpad_config::resolve(birchpad_config::Sources::default()),
+            Default::default(),
+        ))
+    });
+    let buffer = cx.new(|_| Buffer::untitled(1));
+    let config = LayoutConfig {
+        wrap_width: Some(80),
+        ..Default::default()
+    };
+    let before = buffer.read_with(cx, |b, _| b.document_version());
+    let matches = EditorView::wrap_matcher_for_test(config, before);
+    assert!(matches(config, before));
+    assert!(!matches(LayoutConfig::default(), before));
+    buffer.update(cx, |b, cx| {
+        let revision = b.doc().revision();
+        b.append_from_disk(
+            "line\n",
+            birchpad_io::DiskStamp {
+                len: 5,
+                modified: None,
+            },
+            birchpad_io::Head::of(b"line\n"),
+            false,
+            cx,
+        );
+        assert_eq!(revision, b.doc().revision());
+        assert!(!matches(config, b.document_version()));
+    });
+}

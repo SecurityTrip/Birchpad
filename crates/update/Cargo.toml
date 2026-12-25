@@ -9,6 +9,7 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+tempfile = "3"
 birchpad-i18n.workspace = true
 base64 = "0.23"
 birchpad-config.workspace = true
@@ -41,7 +42,6 @@ velopack = { version = "=1.3.39-g8d2844f", features = ["public-utils"], optional
 [dev-dependencies]
 # The tests of the Velopack installer too.
 birchpad-update = { path = ".", features = ["installer"] }
-tempfile = "3"
 
 # build.rs checks the trusted keys with the library's own code (src/keys.rs).
 [build-dependencies]

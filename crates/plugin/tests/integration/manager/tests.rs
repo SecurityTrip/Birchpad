@@ -279,3 +279,29 @@ fn blocked_install_paths_leave_the_source_and_old_install_intact() {
     assert_eq!(std::fs::read(&occupied).unwrap(), b"another file");
     assert!(source.is_file());
 }
+
+#[test]
+fn failed_publication_restores_the_previous_installation() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("installed");
+    make_plugin(&target, "installed", "Previous");
+    let previous = std::fs::read(target.join(MANIFEST)).unwrap();
+    let work = tempfile::tempdir_in(dir.path()).unwrap();
+    let missing = work.path().join("missing");
+    assert!(publish_for_test(work, &missing, &target).is_err());
+    assert_eq!(std::fs::read(target.join(MANIFEST)).unwrap(), previous);
+}
+
+#[test]
+fn an_unrelated_directory_is_never_removed_by_plugin_installation() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = make_plugin(&dir.path().join("source"), "hello", "Hello");
+    let plugins = dir.path().join("plugins");
+    let target = plugins.join("hello");
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(target.join("notes"), "leave alone").unwrap();
+    assert!(install(&source, &plugins, &allow()).is_err());
+    make_plugin(&target, "other", "Other");
+    assert!(install(&source, &plugins, &allow()).is_err());
+    assert_eq!(std::fs::read(target.join("notes")).unwrap(), b"leave alone");
+}

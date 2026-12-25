@@ -18,6 +18,22 @@ version's release notes from its section here.
 
 ### Fixed
 
+- Keep unsaved tabs open when a backup fails, when further edits arrive during a save, or when
+  their file goes to the recycle bin. Serialize saves of the same document and prevent two
+  pending Save As commands from claiming the same target.
+- Isolate simultaneous sessions, recover drafts from closed instances, and apply backup
+  preferences immediately. Preserve leading U+FEFF in drafts and support long file names.
+- Refuse destructive case-only renames and cross-volume moves that would lose links.
+  Monitoring now notices rewrites of the same size.
+- Respect read-only mode in new tabs and bulk replacement. Stop replacing on cancellation
+  or a regular-expression error, edit each physical file once and keep EBCDIC line endings.
+- Refresh HEX, wrapping and previews after reloads. Moving in HEX across long multibyte
+  text no longer splits a character. Recognize braces in paths and exclamation marks in
+  PlantUML include directories.
+- Reopen renamed documents under the new URI in language servers, reject stale multi-file
+  edits and release requests that time out.
+- Validate plugin and dictionary updates before replacing working installations and restore
+  the previous files if a replacement fails.
 - Read Hunspell dictionary pairs according to their declared encoding rather than
   silently treating every file as UTF-8; preserve Hunspell capitalization rules for Cyrillic.
 

@@ -23,6 +23,8 @@ pub enum ConvertError {
     NotAFile(String),
     #[error("{}", t!("lsp.changes-files"))]
     ResourceOperation,
+    #[error("{}",t!("language-servers.changed-meanwhile"))]
+    DifferentVersions,
 }
 
 /// `edits` of `text` as Birchpad's edits, in the order of the text; edits at the same place
@@ -53,10 +55,35 @@ pub fn text_edits(
 pub fn workspace_edits(
     edit: &WorkspaceEdit,
 ) -> Result<BTreeMap<PathBuf, Vec<TextEdit>>, ConvertError> {
-    let mut files: BTreeMap<PathBuf, Vec<TextEdit>> = BTreeMap::new();
-    let mut add = |uri: &lsp_types::Uri, edits: Vec<TextEdit>| -> Result<(), ConvertError> {
+    Ok(versioned_edits(edit)?
+        .into_iter()
+        .map(|(path, file)| (path, file.edits))
+        .collect())
+}
+
+#[derive(Debug, PartialEq)]
+pub struct DocumentEdits {
+    pub version: Option<i32>,
+    pub edits: Vec<TextEdit>,
+}
+
+pub fn versioned_edits(
+    edit: &WorkspaceEdit,
+) -> Result<BTreeMap<PathBuf, DocumentEdits>, ConvertError> {
+    let mut files: BTreeMap<PathBuf, DocumentEdits> = BTreeMap::new();
+    let mut add = |uri: &lsp_types::Uri,
+                   version: Option<i32>,
+                   edits: Vec<TextEdit>|
+     -> Result<(), ConvertError> {
         let path = file_path(uri).ok_or_else(|| ConvertError::NotAFile(uri.as_str().to_owned()))?;
-        files.entry(path).or_default().extend(edits);
+        let entry = files.entry(path).or_insert_with(|| DocumentEdits {
+            version,
+            edits: Vec::new(),
+        });
+        if entry.version != version {
+            return Err(ConvertError::DifferentVersions);
+        }
+        entry.edits.extend(edits);
         Ok(())
     };
     let plain = |edits: &[OneOf<TextEdit, lsp_types::AnnotatedTextEdit>]| -> Vec<TextEdit> {
@@ -71,7 +98,11 @@ pub fn workspace_edits(
     match &edit.document_changes {
         Some(DocumentChanges::Edits(documents)) => {
             for document in documents {
-                add(&document.text_document.uri, plain(&document.edits))?;
+                add(
+                    &document.text_document.uri,
+                    document.text_document.version,
+                    plain(&document.edits),
+                )?;
             }
         }
         Some(DocumentChanges::Operations(operations)) => {
@@ -83,7 +114,11 @@ pub fn workspace_edits(
             }
             for operation in operations {
                 if let DocumentChangeOperation::Edit(document) = operation {
-                    add(&document.text_document.uri, plain(&document.edits))?;
+                    add(
+                        &document.text_document.uri,
+                        document.text_document.version,
+                        plain(&document.edits),
+                    )?;
                 }
             }
         }
@@ -92,7 +127,7 @@ pub fn workspace_edits(
             let mut changes: Vec<_> = edit.changes.iter().flatten().collect();
             changes.sort_by(|a, b| a.0.cmp(b.0));
             for (uri, edits) in changes {
-                add(uri, edits.clone())?;
+                add(uri, None, edits.clone())?;
             }
         }
     }

@@ -469,21 +469,34 @@ pub fn include_path(
 /// The file `target` (as an `!include` names it) is: itself when absolute, else the first of
 /// `folders` (the include path, the document's folder first) that has it.
 pub fn find_include(target: &str, folders: &[PathBuf]) -> Option<PathBuf> {
-    let target = match target.strip_prefix('"') {
-        Some(quoted) => quoted.split('"').next().unwrap_or_default(),
-        None => target.split('!').next().unwrap_or_default().trim(),
+    resolve_include(target, folders.iter().map(PathBuf::as_path))
+}
+
+fn resolve_include<'a>(
+    target: &str,
+    folders: impl Iterator<Item = &'a Path> + Clone,
+) -> Option<PathBuf> {
+    let target = target.trim();
+    let resolve = |name: &str| {
+        if name.is_empty() || name.starts_with('<') || name.contains("://") {
+            return None;
+        }
+        let path = Path::new(name);
+        if path.is_absolute() {
+            return path.is_file().then(|| normalized(path));
+        }
+        folders
+            .clone()
+            .map(|dir| normalized(&dir.join(path)))
+            .find(|path| path.is_file())
     };
-    if target.is_empty() {
-        return None;
+    if let Some(quoted) = target.strip_prefix('"') {
+        return resolve(quoted.split('"').next()?);
     }
-    let target = Path::new(target);
-    if target.is_absolute() {
-        return Some(target.to_path_buf()).filter(|file| file.is_file());
-    }
-    folders
-        .iter()
-        .map(|folder| normalized(&folder.join(target)))
-        .find(|file| file.is_file())
+    resolve(target).or_else(|| {
+        let path = birchpad_syntax::plantuml::without_selector(target);
+        if path == target { None } else { resolve(path) }
+    })
 }
 
 /// `path` without its `.` parts, and with each `..` taking off the part before it, so that

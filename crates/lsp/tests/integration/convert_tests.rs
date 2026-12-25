@@ -366,3 +366,23 @@ fn diagnostics_severity_and_message() {
     diagnostic.message = String::new();
     assert_eq!(diagnostic_message(&diagnostic), "");
 }
+
+#[test]
+fn rename_preserves_versions_and_refuses_mixed_revisions() {
+    let (uri, path) = file("test.rs");
+    let edit = |last: i32| {
+        serde_json::from_value::<WorkspaceEdit>(json!({"documentChanges":[
+            {"textDocument":{"uri":uri,"version":2},"edits":[]},
+            {"textDocument":{"uri":uri,"version":last},"edits":[]}
+        ]}))
+        .unwrap()
+    };
+    assert_eq!(
+        birchpad_lsp::convert::versioned_edits(&edit(2)).unwrap()[&path].version,
+        Some(2)
+    );
+    assert!(matches!(
+        workspace_edits(&edit(3)),
+        Err(ConvertError::DifferentVersions)
+    ));
+}

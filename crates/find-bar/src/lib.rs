@@ -580,7 +580,10 @@ impl Render for FindBar {
                 }),
                 button("replace-in-files", t!("find.replace-in-files"), || {
                     FindBarEvent::ReplaceInFiles
-                }),
+                })
+                .disabled(
+                    AppState::global(cx).saving_forbidden || AppState::global(cx).full_read_only,
+                ),
             ],
             FindTab::FindInProjects => {
                 vec![button("find-in-projects", t!("find.find-all"), || {

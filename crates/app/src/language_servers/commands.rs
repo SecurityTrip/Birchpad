@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use birchpad_core::{Rope, Transaction};
-use birchpad_editor::buffer::{Buffer, ReadOnly};
+use birchpad_editor::buffer::{Buffer, DocumentVersion, ReadOnly};
 use birchpad_editor::{DiagnosticLevel, EditorView};
 use birchpad_lsp::PositionEncoding;
 use birchpad_lsp::convert::{self, FileRange, Severity};
@@ -465,7 +465,8 @@ fn format(this: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
         &t!("language-servers.formatting"),
     )?;
     let settings = view.read(cx).view_settings(cx);
-    let revision = buffer.read(cx).doc().revision();
+    let revision = buffer.read(cx).document_version();
+    let original_path = buffer.read(cx).path().map(Path::to_owned);
     let encoding = target.abilities.encoding;
     let answer = target.client.request(
         "textDocument/formatting",
@@ -490,7 +491,9 @@ fn format(this: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
                     return;
                 }
             };
-            if buffer.read(cx).doc().revision() != revision {
+            if buffer.read(cx).document_version() != revision
+                || buffer.read(cx).path() != original_path.as_deref()
+            {
                 report_error(
                     &anyhow!("{}", t!("language-servers.changed-meanwhile")),
                     window,
@@ -529,36 +532,52 @@ fn rename(
         &t!("language-servers.renaming"),
     )?;
     let head = view.read(cx).selection.primary().head;
-    let revision = buffer.read(cx).doc().revision();
+    let original_path = buffer
+        .read(cx)
+        .path()
+        .context("unnamed document")?
+        .to_owned();
+    let mut opened = BTreeMap::new();
+    for view in this.unique_buffer_views(cx) {
+        let buf = view.read(cx).buffer.clone();
+        let Some(path) = buf.read(cx).path().map(Path::to_owned) else {
+            continue;
+        };
+        let protocol = super::sync_version(&buf, &target.key, cx);
+        opened.insert(
+            path,
+            RenameVersion {
+                buffer: buf.entity_id(),
+                version: buf.read(cx).document_version(),
+                protocol,
+            },
+        );
+    }
     let encoding = target.abilities.encoding;
     let mut params = target.document_position(head);
     params["newName"] = json!(name);
     let answer = target.client.request("textDocument/rename", params);
     cx.spawn_in(window, async move |this, cx| {
-        let result = timeout(answer, cx).await;
-        this.update_in(cx, |this, window, cx| {
-            let outcome = result.map_err(|error| anyhow!(error)).and_then(|value| {
-                if buffer.read(cx).doc().revision() != revision {
-                    bail!("{}", t!("language-servers.changed-meanwhile"));
-                }
-                let edit: Option<lsp_types::WorkspaceEdit> =
-                    serde_json::from_value(value).context("the rename's answer")?;
-                let edit = edit.unwrap_or_default();
-                apply_workspace_edit(this, &edit, encoding, window, cx)
-            });
-            match outcome {
-                Ok(0) => report_info(t!("language-servers.nothing-renamed"), window, cx),
-                Ok(files) => report_info(
-                    t!(
-                        "language-servers.renamed",
-                        name = name,
-                        files = birchpad_i18n::count(files, "file", "files")
-                    ),
-                    window,
-                    cx,
+        let outcome = async {
+            let value = timeout(answer, cx).await.map_err(anyhow::Error::msg)?;
+            let edit: Option<lsp_types::WorkspaceEdit> =
+                serde_json::from_value(value).context("the rename's answer")?;
+            let files = convert::versioned_edits(&edit.unwrap_or_default())?;
+            apply_workspace_edit(&this, &original_path, opened, files, encoding, cx).await
+        }
+        .await;
+        cx.update(|window, cx| match outcome {
+            Ok(0) => report_info(t!("language-servers.nothing-renamed"), window, cx),
+            Ok(files) => report_info(
+                t!(
+                    "language-servers.renamed",
+                    name = name,
+                    files = birchpad_i18n::count(files, "file", "files")
                 ),
-                Err(error) => report_error(&error, window, cx),
-            }
+                window,
+                cx,
+            ),
+            Err(error) => report_error(&error, window, cx),
         })
         .ok();
     })
@@ -566,54 +585,114 @@ fn rename(
     Ok(())
 }
 
-/// Applies a workspace edit: open documents change at once, other files are opened and change
-/// once read. Refused as a whole when it creates, renames or deletes files, or an open
-/// document it changes cannot be changed. The number of files it changes.
-fn apply_workspace_edit(
-    this: &mut Workspace,
-    edit: &lsp_types::WorkspaceEdit,
+struct RenameVersion {
+    buffer: gpui_kit::EntityId,
+    version: DocumentVersion,
+    protocol: Option<i32>,
+}
+
+fn changed() -> anyhow::Error {
+    anyhow!("{}", t!("language-servers.changed-meanwhile"))
+}
+
+impl RenameVersion {
+    fn matches(&self, buffer: &Entity<Buffer>, cx: &gpui_kit::App) -> bool {
+        buffer.entity_id() == self.buffer && buffer.read(cx).document_version() == self.version
+    }
+}
+
+/// Capture the identity of every target, wait for new tabs, then validate the
+/// whole batch in one foreground turn. No text changes before the last check.
+async fn apply_workspace_edit(
+    workspace: &WeakEntity<Workspace>,
+    original: &Path,
+    opened: BTreeMap<PathBuf, RenameVersion>,
+    files: BTreeMap<PathBuf, convert::DocumentEdits>,
     encoding: PositionEncoding,
-    window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut gpui_kit::AsyncWindowContext,
 ) -> Result<usize> {
-    let files = convert::workspace_edits(edit)?;
-    let files: Vec<_> = files
-        .into_iter()
-        .filter(|(_, edits)| !edits.is_empty())
-        .collect();
-    for (path, edits) in &files {
-        if let Some(view) = this.view_for_path(path, cx) {
-            let view = view.read(cx);
-            if !view.is_editable(cx) {
+    let targets = workspace.update_in(cx, |w, window, cx| -> Result<_> {
+        let mut targets = Vec::new();
+        let mut ids = std::collections::HashSet::new();
+        for (path, file) in files {
+            if file.edits.is_empty() {
+                continue;
+            }
+            let view = match (opened.get(&path), w.view_for_path(&path, cx)) {
+                (Some(stamp), Some(view))
+                    if stamp.matches(&view.read(cx).buffer, cx)
+                        && (file.version.is_none() || file.version == stamp.protocol) =>
+                {
+                    view
+                }
+                (None, None) if file.version.is_none() && path.is_file() => {
+                    w.open_path_with(&path, false, window, cx)
+                }
+                _ => return Err(changed().context(path.display().to_string())),
+            };
+            let buffer = view.read(cx).buffer.clone();
+            if !ids.insert(buffer.entity_id()) {
+                return Err(changed());
+            }
+            targets.push((path, buffer, file.edits));
+        }
+        Ok(targets)
+    })??;
+    let start = std::time::Instant::now();
+    while targets
+        .iter()
+        .any(|(_, buffer, _)| buffer.read_with(cx, |b, _| b.loading_progress().is_some()))
+    {
+        if start.elapsed() > LOAD_WAIT {
+            return Err(changed());
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(20))
+            .await;
+    }
+    workspace.update(cx, |w, cx| -> Result<_> {
+        let original_view = w.view_for_path(original, cx).ok_or_else(changed)?;
+        if !opened
+            .get(original)
+            .is_some_and(|v| v.matches(&original_view.read(cx).buffer, cx))
+        {
+            return Err(changed());
+        }
+        let mut transactions = Vec::new();
+        for (path, buffer, edits) in targets {
+            let view = w.view_for_path(&path, cx).ok_or_else(changed)?;
+            let state = buffer.read(cx);
+            if view.read(cx).buffer != buffer || state.path() != Some(&path) {
+                return Err(changed());
+            }
+            match opened.get(&path) {
+                Some(stamp) if stamp.matches(&buffer, cx) => {}
+                None if state.disk().is_some()
+                    && !state.is_modified()
+                    && state.doc().revision() == birchpad_core::RevisionId::INITIAL => {}
+                _ => return Err(changed()),
+            }
+            if !view.read(cx).is_editable(cx) {
                 bail!(
                     "{}",
                     t!(
                         "language-servers.cannot-change",
-                        name = view.buffer.read(cx).display_name()
+                        name = state.display_name()
                     )
                 );
             }
-            convert::text_edits(view.text(cx), edits, encoding)?;
+            let text = state.doc().text();
+            let edits = convert::text_edits(text, &edits, encoding)?;
+            transactions.push((view, Transaction::from_edits(text, edits)?));
         }
-    }
-    for (path, edits) in &files {
-        match this.view_for_path(path, cx) {
-            Some(view) => view.update(cx, |view, cx| apply_edits(view, edits, encoding, cx))?,
-            None => {
-                this.open_path(path, window, cx);
-                let Some(view) = this.view_for_path(path, cx) else {
-                    continue;
-                };
-                let edits = edits.clone();
-                when_loaded(view, window, cx, move |view, window, cx| {
-                    if let Err(error) = apply_edits(view, &edits, encoding, cx) {
-                        report_error(&error, window, cx);
-                    }
-                });
+        let count = transactions.len();
+        for (view, transaction) in transactions {
+            if !view.update(cx, |view, cx| view.apply_command_edit(transaction, cx)) {
+                return Err(changed());
             }
         }
-    }
-    Ok(files.len())
+        Ok(count)
+    })?
 }
 
 /// The dialog of Rename Symbol: the new name, the word at the caret to start with.

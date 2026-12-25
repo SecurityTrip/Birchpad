@@ -123,6 +123,29 @@ impl Inner {
     }
 }
 
+/// Dropping an unpolled or timed-out request must release its responder too.
+struct Pending {
+    inner: Arc<Inner>,
+    id: i64,
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        let outstanding = self
+            .inner
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.id);
+        if outstanding.is_some() {
+            self.inner.send(&Message::Notification {
+                method: "$/cancelRequest".into(),
+                params: json!({"id":self.id}),
+            });
+        }
+    }
+}
+
 /// A connection to a running server; clones share it.
 #[derive(Clone)]
 pub struct Client {
@@ -168,10 +191,10 @@ impl Client {
     }
 
     /// Sends a request; `respond` gets its result, or the reason there is none.
-    fn send_request(&self, method: &str, params: Value, respond: Responder) {
+    fn send_request(&self, method: &str, params: Value, respond: Responder) -> Option<Pending> {
         if self.has_exited() {
             respond(Err(RequestError::Exited));
-            return;
+            return None;
         }
         let id = self.inner.next_id.fetch_add(1, Ordering::SeqCst);
         self.inner
@@ -194,7 +217,21 @@ impl Client {
             if let Some(respond) = respond {
                 respond(Err(RequestError::Exited));
             }
+            return None;
         }
+        Some(Pending {
+            inner: self.inner.clone(),
+            id,
+        })
+    }
+
+    #[cfg(feature = "test-support")]
+    pub fn pending_count(&self) -> usize {
+        self.inner
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .len()
     }
 
     /// Sends a request; the future is its result.
@@ -204,14 +241,17 @@ impl Client {
         params: Value,
     ) -> impl Future<Output = Result<Value, RequestError>> + Send + 'static {
         let (sender, receiver) = oneshot::channel();
-        self.send_request(
+        let pending = self.send_request(
             method,
             params,
             Box::new(move |result| {
                 let _ = sender.send(result);
             }),
         );
-        async move { receiver.await.unwrap_or(Err(RequestError::Exited)) }
+        async move {
+            let _pending = pending;
+            receiver.await.unwrap_or(Err(RequestError::Exited))
+        }
     }
 
     /// Sends the request `R`; the future is its result, read as `R`'s.
@@ -257,7 +297,7 @@ impl Client {
     /// [`Client::stop`] on the calling thread, which waits for it.
     pub fn stop_now(&self) {
         let (sender, receiver) = mpsc::channel();
-        self.send_request(
+        let _pending = self.send_request(
             "shutdown",
             Value::Null,
             Box::new(move |result| {

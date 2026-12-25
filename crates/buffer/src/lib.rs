@@ -159,7 +159,7 @@ pub struct Backup {
     /// The file name in the backup folder.
     pub name: String,
     /// The revision the file holds; `None` until it is first written.
-    pub revision: Option<RevisionId>,
+    pub revision: Option<DocumentVersion>,
 }
 
 /// A text revision within this buffer, including replacement of the document on reload.
@@ -183,6 +183,7 @@ pub struct Buffer {
     decode_changes: ByteChanges,
     file_read_only: bool,
     requested_read_only: bool,
+    forced_read_only: bool,
     /// The encoding the file was read in on request (Encoding > Encode in), if any.
     chosen_encoding: Option<Encoding>,
     loading: Option<Loading>,
@@ -220,6 +221,7 @@ impl Buffer {
             decode_changes: ByteChanges::default(),
             file_read_only: false,
             requested_read_only: false,
+            forced_read_only: false,
             chosen_encoding: None,
             loading: None,
             marks: DocumentMarks::default(),

@@ -123,6 +123,7 @@ struct FakeInstaller {
     fetch: bool,
     /// Why downloads fail.
     fails: Mutex<Option<String>>,
+    restart_failure: Option<String>,
     /// The bytes received, as reported.
     reports: Mutex<Vec<u64>>,
 }
@@ -159,7 +160,7 @@ impl Installer for FakeInstaller {
 
     fn restart(&self) -> Result<(), String> {
         self.calls.lock().unwrap().push("restart".into());
-        Ok(())
+        self.restart_failure.clone().map_or(Ok(()), Err)
     }
 }
 
@@ -880,4 +881,44 @@ fn downloads_cut_short_or_tampered_with_install_nothing(cx: &mut TestAppContext)
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
     }
+}
+
+#[gpui_kit::test]
+fn installer_restart_failure_does_not_skip_the_next_session_flush(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().unwrap();
+    let (w, cx) = open_workspace(cx);
+    cx.update(|_, cx| cx.global_mut::<AppState>().paths.user_data = Some(data.path().to_owned()));
+    let (_, installer) = install_with(
+        FakeInstaller {
+            restart_failure: Some("cannot restart".into()),
+            ..Default::default()
+        },
+        true,
+        cx,
+    );
+    cx.simulate_input("before");
+    check(&w, Trigger::Request, cx);
+    press_enter(cx);
+    assert_eq!(calls(&installer), ["download 99.0.0", "restart"]);
+    let session = data.path().join("session.toml");
+    let saved = birchpad_config::Session::load(&session).unwrap();
+    let copy = data
+        .path()
+        .join("backup")
+        .join(saved.backup_names().next().unwrap());
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), "before");
+    run_after_restart(&w, cx);
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), "before after");
+}
+
+fn run_after_restart(w: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    w.update_in(cx, |w, win, cx| {
+        w.dispatch(
+            &Invocation::with_args("edit.insert-text", serde_json::json!({"text":" after"})),
+            win,
+            cx,
+        )
+    })
+    .unwrap();
+    w.update(cx, |w, cx| w.save_session_for_quit(cx).unwrap());
 }

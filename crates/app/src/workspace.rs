@@ -73,6 +73,9 @@ pub struct Workspace {
     buffer_subscriptions: HashMap<EntityId, Subscription>,
     /// Focus and scroll events of each view, and its changes for the navigation history.
     view_subscriptions: HashMap<EntityId, [Subscription; 4]>,
+    #[cfg(feature = "test-support")]
+    pub pause_after_listing: Option<futures::channel::oneshot::Receiver<()>>,
+    pub(crate) saves: crate::file_ops::SaveQueue,
     pub session_state: SessionState,
     pub disk_state: DiskState,
     /// Go Back and Go Forward.
@@ -84,7 +87,7 @@ pub struct Workspace {
     /// The toolbar's commands whose switch is on, shown pressed.
     pub toolbar_checked: Vec<String>,
     /// Its window, where what happens later (a language server's failure) is told.
-    window: Option<gpui_kit::AnyWindowHandle>,
+    pub(crate) window: Option<gpui_kit::AnyWindowHandle>,
     pub(crate) window_placement: Option<birchpad_config::WindowPlacement>,
     _subscriptions: Vec<Subscription>,
 }
@@ -136,6 +139,9 @@ impl Workspace {
             remote: HashMap::new(),
             buffer_subscriptions: HashMap::new(),
             view_subscriptions: HashMap::new(),
+            #[cfg(feature = "test-support")]
+            pause_after_listing: None,
+            saves: Default::default(),
             session_state: SessionState::default(),
             disk_state: DiskState::default(),
             navigation: History::default(),
@@ -176,7 +182,9 @@ impl Workspace {
                         return false;
                     }
                     if workspace.can_quit_now(cx) {
-                        workspace.save_session_for_quit(cx);
+                        if !workspace.try_save_for_quit(window, cx) {
+                            return false;
+                        }
                         crate::language_servers::forget_workspace(cx.entity_id(), cx);
                         crate::git::forget_workspace(cx.entity_id(), cx);
                         return true;
@@ -402,7 +410,7 @@ impl Workspace {
         }
         for view in self.all_views(cx) {
             let buffer = view.read(cx).buffer.clone();
-            buffer.update(cx, |buffer, cx| buffer.set_requested_read_only(true, cx));
+            buffer.update(cx, |buffer, cx| buffer.force_read_only(cx));
         }
         self.refresh_menus(cx);
     }

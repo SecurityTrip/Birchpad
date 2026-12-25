@@ -346,3 +346,51 @@ fn nameless_paths_and_moves_into_a_file_are_refused() {
     assert!(move_into(&root.join("source.txt"), &root.join("not-a-directory")).is_err());
     assert_eq!(fs::read(root.join("source.txt")).unwrap(), b"source.txt");
 }
+
+#[test]
+fn cross_volume_copy_never_publishes_a_partial_tree() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("src");
+    let target = dir.path().join("dest");
+    fs::create_dir(&source).unwrap();
+    fs::write(source.join("kept"), "here").unwrap();
+    let link = source.join("link");
+    #[cfg(unix)]
+    let linked = std::os::unix::fs::symlink(dir.path(), &link).is_ok();
+    #[cfg(windows)]
+    let linked = std::os::windows::fs::symlink_dir(dir.path(), &link).is_ok();
+    if linked {
+        assert!(copy_for_move(&source, &target).is_err());
+        assert!(!target.exists());
+        assert!(link.is_symlink());
+        #[cfg(windows)]
+        fs::remove_dir(&link).unwrap();
+        #[cfg(unix)]
+        fs::remove_file(&link).unwrap();
+    }
+    copy_for_move(&source, &target).unwrap();
+    assert_eq!(fs::read(target.join("kept")).unwrap(), b"here");
+    assert!(copy_for_move(&source, &target).is_err());
+    assert!(source.join("kept").is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn case_only_rename_rejects_two_distinct_entries_for_one_inode() {
+    let dir = tree(&["Note.txt"]);
+    let original = dir.path().join("Note.txt");
+    let alias = dir.path().join("note.txt");
+    if alias.exists() {
+        // On case-insensitive volumes the two names already denote one entry.
+        assert_eq!(rename(&original, "note.txt").unwrap(), alias);
+        assert_eq!(names(dir.path()), ["note.txt"]);
+        return;
+    }
+    fs::hard_link(&original, &alias).unwrap();
+    assert_eq!(file_key(&original), file_key(&alias));
+    assert!(
+        matches!(rename(&original, "note.txt"), Err(EntryError::AlreadyExists(path)) if path == alias)
+    );
+    assert_eq!(fs::read(&original).unwrap(), b"Note.txt");
+    assert_eq!(fs::read(&alias).unwrap(), b"Note.txt");
+}

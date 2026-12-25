@@ -283,24 +283,50 @@ pub fn fetch_dictionary(
     folder: &Path,
     progress: &dyn Fn(u64),
 ) -> Result<(PathBuf, PathBuf), String> {
-    fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+    fetch_dictionary_checked(transport, dictionary, folder, progress, |_, _| Ok(()))
+}
+
+/// Validate the actual pair with the consumer before replacing either file.
+pub fn fetch_dictionary_checked(
+    transport: &dyn Transport,
+    dictionary: &CatalogDictionary,
+    folder: &Path,
+    progress: &dyn Fn(u64),
+    validate: impl FnOnce(&Path, &Path) -> Result<(), String>,
+) -> Result<(PathBuf, PathBuf), String> {
     let language = &dictionary.language;
-    let parts = [
-        (&dictionary.aff, folder.join(format!("{language}.aff.part"))),
-        (&dictionary.dic, folder.join(format!("{language}.dic.part"))),
-    ];
-    for (file, part) in &parts {
-        if let Err(error) = download(transport, file, part, progress) {
-            for (_, part) in &parts {
-                fs::remove_file(part).ok();
-            }
-            return Err(error);
-        }
+    if !is_language(language) {
+        return Err(format!("invalid dictionary name {language}"));
     }
-    let aff = folder.join(format!("{language}.aff"));
-    let dic = folder.join(format!("{language}.dic"));
-    for ((_, part), target) in parts.iter().zip([&aff, &dic]) {
-        fs::rename(part, target).map_err(|error| error.to_string())?;
+    fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    let work = tempfile::tempdir_in(folder).map_err(|e| e.to_string())?;
+    let aff_name = format!("{language}.aff");
+    let dic_name = format!("{language}.dic");
+    let aff = folder.join(&aff_name);
+    let dic = folder.join(&dic_name);
+    let staged_aff = work.path().join(aff_name);
+    let staged_dic = work.path().join(dic_name);
+    download(transport, &dictionary.aff, &staged_aff, progress)?;
+    download(transport, &dictionary.dic, &staged_dic, progress)?;
+    validate(&staged_aff, &staged_dic)?;
+
+    let previous = work.path().join("previous.aff");
+    let replacing = aff.try_exists().map_err(|e| e.to_string())?;
+    if replacing {
+        fs::copy(&aff, &previous).map_err(|e| e.to_string())?;
+    }
+    fs::rename(staged_aff, &aff).map_err(|e| e.to_string())?;
+    if let Err(error) = fs::rename(staged_dic, &dic) {
+        let rollback = if replacing {
+            fs::rename(previous, &aff)
+        } else {
+            fs::remove_file(&aff)
+        };
+        if let Err(rollback) = rollback {
+            let retained = work.keep();
+            return Err(format!("{error}. {}: {rollback}", retained.display()));
+        }
+        return Err(error.to_string());
     }
     Ok((aff, dic))
 }

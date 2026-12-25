@@ -2,7 +2,10 @@
 //! all but this or the pinned ones, those left or right of it, the unchanged ones), exit,
 //! recent files.
 
+use futures::lock::Mutex;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::rc::{Rc, Weak};
 
 use anyhow::{Result, anyhow, bail};
 use birchpad_io::{SaveError, Unencodable};
@@ -202,7 +205,88 @@ enum WriteFailure {
     Backup(PathBuf, std::io::Error),
 }
 
+/// Serialize a buffer's saves before taking the next snapshot. A separate
+/// reservation protects Save As targets which have no open tab yet.
+#[derive(Default)]
+pub(crate) struct SaveQueue {
+    buffers: HashMap<gpui_kit::EntityId, Weak<Mutex<()>>>,
+    targets: Vec<(PathBuf, Weak<()>)>,
+    #[cfg(feature = "test-support")]
+    pause: Option<futures::channel::oneshot::Receiver<()>>,
+}
+
+impl SaveQueue {
+    fn queue(&mut self, buffer: &Entity<Buffer>) -> Rc<Mutex<()>> {
+        self.buffers.retain(|_, lock| lock.strong_count() > 0);
+        let entry = self.buffers.entry(buffer.entity_id()).or_default();
+        entry.upgrade().unwrap_or_else(|| {
+            let lock = Rc::new(Mutex::new(()));
+            *entry = Rc::downgrade(&lock);
+            lock
+        })
+    }
+    pub(crate) fn reserve(&mut self, path: &Path) -> Result<Rc<()>> {
+        self.targets.retain(|(_, lease)| lease.strong_count() > 0);
+        if self
+            .targets
+            .iter()
+            .any(|(p, _)| p == path || birchpad_io::file_key(p) == birchpad_io::file_key(path))
+        {
+            bail!(
+                "{}",
+                t!(
+                    "file-ops.is-open-in-another-tab-close-it-first-or-choose",
+                    path = path.display()
+                )
+            );
+        }
+        let lease = Rc::new(());
+        self.targets.push((path.to_owned(), Rc::downgrade(&lease)));
+        Ok(lease)
+    }
+}
+
+pub(crate) fn ensure_writable_snapshot(
+    buffer: &Entity<Buffer>,
+    mode: SaveMode,
+    cx: &App,
+) -> Result<()> {
+    let blocked = match buffer.read(cx).read_only() {
+        Some(ReadOnly::Loading) => Some("the file is still being read".to_owned()),
+        Some(ReadOnly::Decoding(_)) => Some(
+            "the file was not decoded exactly; reopen it in the right encoding (Encoding \
+                 menu) before saving"
+                .to_owned(),
+        ),
+        Some(ReadOnly::Requested) if mode == SaveMode::Save => {
+            Some("the file was opened read-only (-ro); use Save As".to_owned())
+        }
+        Some(ReadOnly::File) if mode == SaveMode::Save => Some(format!(
+            "{} is read-only; use Save As",
+            buffer.read(cx).display_name()
+        )),
+        _ => None,
+    };
+    // -fullReadOnlySavingForbidden: nothing at all is saved in this run.
+    let blocked = if AppState::global(cx).saving_forbidden {
+        Some(t!("file-ops.saving-is-forbidden"))
+    } else {
+        blocked
+    };
+    if let Some(reason) = blocked {
+        bail!("{}", t!("file-ops.cannot-save", reason = reason));
+    }
+    Ok(())
+}
+
 impl Workspace {
+    #[cfg(feature = "test-support")]
+    pub fn pause_next_save(&mut self) -> futures::channel::oneshot::Sender<()> {
+        let (tx, rx) = futures::channel::oneshot::channel();
+        self.saves.pause = Some(rx);
+        tx
+    }
+
     fn open_with_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let directory = self.default_directory(cx);
         cx.spawn_in(window, async move |this, cx| {
@@ -256,47 +340,12 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Task<bool> {
         let buffer = view.read(cx).buffer.clone();
-        let blocked = match buffer.read(cx).read_only() {
-            Some(ReadOnly::Loading) => Some("the file is still being read".to_owned()),
-            Some(ReadOnly::Decoding(_)) => Some(
-                "the file was not decoded exactly; reopen it in the right encoding (Encoding \
-                 menu) before saving"
-                    .to_owned(),
-            ),
-            Some(ReadOnly::Requested) if mode == SaveMode::Save => {
-                Some("the file was opened read-only (-ro); use Save As".to_owned())
-            }
-            Some(ReadOnly::File) if mode == SaveMode::Save => Some(format!(
-                "{} is read-only; use Save As",
-                buffer.read(cx).display_name()
-            )),
-            _ => None,
-        };
-        // -fullReadOnlySavingForbidden: nothing at all is saved in this run.
-        let blocked = if AppState::global(cx).saving_forbidden {
-            Some(t!("file-ops.saving-is-forbidden"))
-        } else {
-            blocked
-        };
-        if let Some(reason) = blocked {
-            report_error(
-                &anyhow!("{}", t!("file-ops.cannot-save", reason = reason)),
-                window,
-                cx,
-            );
+        if let Err(error) = ensure_writable_snapshot(&buffer, mode, cx) {
+            report_error(&error, window, cx);
             return Task::ready(false);
         }
+        let queue = self.saves.queue(&buffer);
         let remote = self.remote_origin(&buffer, cx).cloned();
-        if let Some(origin) = &remote {
-            if buffer.read(cx).is_saving() {
-                report_error(&anyhow!("{}", t!("sftp.saving")), window, cx);
-                return Task::ready(false);
-            }
-            if mode == SaveMode::Save {
-                return self.save_remote(buffer, origin.clone(), window, cx);
-            }
-        }
-        let existing = buffer.read(cx).path().map(Path::to_owned);
         let directory = self.default_directory(cx);
         let suggested = remote.as_ref().map_or_else(
             || suggested_name(buffer.read(cx)),
@@ -311,6 +360,16 @@ impl Workspace {
             },
         );
         cx.spawn_in(window, async move |this, cx| {
+            let _guard = queue.lock().await;
+            if mode == SaveMode::Save
+                && let Ok(Some(remote)) = this.update_in(cx, |this, window, cx| {
+                    let origin = this.remote_origin(&buffer, cx)?.clone();
+                    Some(this.save_remote(buffer.clone(), origin, window, cx))
+                })
+            {
+                return remote.await;
+            }
+            let existing = buffer.read_with(cx, |buffer, _| buffer.path().map(Path::to_owned));
             let path = match (mode, existing) {
                 (SaveMode::Save, Some(path)) => path,
                 _ => match crate::path_dialog::ask_save(directory, suggested, cx).await {
@@ -321,7 +380,7 @@ impl Workspace {
                     None => return false,
                 },
             };
-            match write_buffer(&this, &buffer, path, cx).await {
+            match write_buffer(&this, &buffer, path, mode, cx).await {
                 Ok(()) => true,
                 Err(error) => {
                     cx.update(|window, cx| report_error(&error, window, cx))
@@ -398,19 +457,34 @@ impl Workspace {
     pub fn ask_to_save_all(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Task<bool> {
         let views = self.unique_buffer_views(cx);
         cx.spawn_in(window, async move |this, cx| {
+            let mut confirmed = HashMap::new();
             for view in views {
                 if !ask_to_save(&this, &view, cx).await {
                     return false;
                 }
+                let (id, version) = view.read_with(cx, |v, cx| {
+                    (v.buffer.entity_id(), v.buffer.read(cx).document_version())
+                });
+                confirmed.insert(id, version);
             }
-            true
+            // Other documents remain editable while another tab's prompt is open.
+            this.read_with(cx, |w, cx| {
+                w.all_views(cx).iter().all(|v| {
+                    let buffer = &v.read(cx).buffer;
+                    !buffer.read(cx).is_modified()
+                        || confirmed.get(&buffer.entity_id())
+                            == Some(&buffer.read(cx).document_version())
+                })
+            })
+            .unwrap_or(false)
         })
     }
 
     /// Whether quitting can go ahead without asking anything: unsaved changes are backed up,
     /// or there are none.
     pub fn can_quit_now(&self, cx: &App) -> bool {
-        AppState::global(cx).backs_up_unsaved() || !self.has_unsaved_changes(cx)
+        self.pending_snapshot().is_none()
+            && (AppState::global(cx).backs_up_unsaved() || !self.has_unsaved_changes(cx))
     }
 
     /// Gets ready to quit: asks about unsaved changes unless they are backed up, then saves
@@ -418,16 +492,33 @@ impl Workspace {
     pub fn prepare_to_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Task<bool> {
         self.capture_window_placement(window);
         if self.can_quit_now(cx) {
-            self.save_session_for_quit(cx);
-            return Task::ready(true);
+            return Task::ready(self.try_save_for_quit(window, cx));
+        }
+        if let Some(snapshot) = self.pending_snapshot() {
+            return cx.spawn_in(window, async move |this, cx| {
+                cx.background_spawn(async move {
+                    let _ = snapshot.run();
+                })
+                .await;
+                let Ok(ready) = this.update_in(cx, |this, window, cx| {
+                    if let Err(error) = this.finish_pending(cx) {
+                        report_error(&error, window, cx);
+                        return Task::ready(false);
+                    }
+                    this.prepare_to_quit(window, cx)
+                }) else {
+                    return false;
+                };
+                ready.await
+            });
         }
         let asking = self.ask_to_save_all(window, cx);
         cx.spawn_in(window, async move |this, cx| {
             if !asking.await {
                 return false;
             }
-            this.update(cx, |this, cx| this.save_session_for_quit(cx))
-                .is_ok()
+            this.update_in(cx, |this, window, cx| this.try_save_for_quit(window, cx))
+                .unwrap_or(false)
         })
     }
 
@@ -469,12 +560,17 @@ async fn write_buffer(
     workspace: &WeakEntity<Workspace>,
     buffer: &Entity<Buffer>,
     path: PathBuf,
+    mode: SaveMode,
     cx: &mut AsyncWindowContext,
 ) -> Result<()> {
+    let _lease = workspace.update(cx, |workspace, cx| {
+        ensure_writable_snapshot(buffer, mode, cx)?;
+        workspace.saves.reserve(&path)
+    })??;
     let open_elsewhere = workspace.read_with(cx, |workspace, cx| {
-        workspace.all_views(cx).iter().any(|view| {
-            view.read(cx).buffer != *buffer && view.read(cx).buffer.read(cx).path() == Some(&path)
-        })
+        workspace
+            .view_for_path(&path, cx)
+            .is_some_and(|view| view.read(cx).buffer != *buffer)
     })?;
     if open_elsewhere {
         bail!(
@@ -502,6 +598,10 @@ async fn write_buffer(
     let target = path.clone();
     let encoded_text = text.clone();
     buffer.update(cx, |buffer, _| buffer.begin_save());
+    #[cfg(feature = "test-support")]
+    if let Ok(Some(pause)) = workspace.update(cx, |w, _| w.saves.pause.take()) {
+        let _ = pause.await;
+    }
     let written = cx
         .background_spawn(async move {
             let bytes = birchpad_io::encode_document(&encoded_text, format)
@@ -586,10 +686,15 @@ async fn ask_to_save(
     view: &Entity<EditorView>,
     cx: &mut AsyncWindowContext,
 ) -> bool {
-    let (modified, name, path) = view.read_with(cx, |view, cx| {
+    let (modified, name, path, version) = view.read_with(cx, |view, cx| {
         let buffer = view.buffer.read(cx);
         let path = buffer.path().map(|path| path.display().to_string());
-        (buffer.is_modified(), buffer.display_name(), path)
+        (
+            buffer.is_modified(),
+            buffer.display_name(),
+            path,
+            buffer.document_version(),
+        )
     });
     if !modified {
         return true;
@@ -620,11 +725,17 @@ async fn ask_to_save(
                 workspace.save(view.clone(), SaveMode::Save, window, cx)
             });
             match saving {
-                Ok(task) => task.await,
+                Ok(task) => {
+                    task.await
+                        && view.read_with(cx, |v, cx| {
+                            let buffer = v.buffer.read(cx);
+                            !buffer.is_modified() && buffer.document_version() == version
+                        })
+                }
                 Err(_) => false,
             }
         }
-        Ok(1) => true,
+        Ok(1) => view.read_with(cx, |v, cx| v.buffer.read(cx).document_version() == version),
         _ => false,
     }
 }
