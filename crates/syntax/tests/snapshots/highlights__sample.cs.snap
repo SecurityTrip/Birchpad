@@ -14,7 +14,7 @@ punctuation.bracket      {
 keyword                  private
 keyword                  readonly
 type.builtin             string
-variable                 name
+property                 name
 operator                 =
 string                   "world"
 punctuation.delimiter    ;
@@ -51,7 +51,7 @@ punctuation.bracket      {
 keyword                  public
 keyword                  const
 type.builtin             int
-variable                 Count
+property                 Count
 operator                 =
 number                   3
 punctuation.delimiter    ;
