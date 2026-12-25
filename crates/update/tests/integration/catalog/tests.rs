@@ -55,6 +55,23 @@ fn reads_birchpads_own_catalog() {
     .unwrap();
     assert_eq!(catalog.format, FORMAT);
     assert!(catalog.dictionaries.iter().any(|d| d.language == "en_US"));
+    // The other catalog dictionaries cover the UI languages.
+    // They point directly at immutable upstream revisions, not moving branch names.
+    for language in ["de_DE", "fr_FR", "es_ES", "ru_RU"] {
+        let entry = catalog
+            .dictionaries
+            .iter()
+            .find(|d| d.language == language)
+            .unwrap();
+        for file in [&entry.aff, &entry.dic] {
+            let revision = file.url.split('/').nth(5).unwrap();
+            assert_eq!(revision.len(), 40);
+            assert!(revision.bytes().all(|b| b.is_ascii_hexdigit()));
+            assert!(file.size > 0 && file.size <= MAX_FILE);
+        }
+        assert!(entry.aff.url.ends_with(".aff"));
+        assert!(entry.dic.url.ends_with(".dic"));
+    }
     // Its en_US is the dictionary Birchpad has built in.
     let en = &catalog.dictionaries[0];
     let aff = include_bytes!("../../../../app/assets/dictionaries/en_US.aff");

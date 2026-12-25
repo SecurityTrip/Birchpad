@@ -1401,6 +1401,7 @@ preferences:
   language-its-id-python-rust-text: "Язык (его id: python, rust, text)"
   language-servers: "Языковые серверы"
   languages-checked-together: "Языки, проверяемые вместе"
+  languages-checked-together-help: "Укажите коды установленных словарей через запятую, например en_US, ru_RU. Если поле пустое, проверяется только язык, выбранный в «Плагины» > «Проверка орфографии»; иначе достаточно совпадения в любом из указанных словарей."
   languages-hidden-from-the-menu-ids: "Скрытые из меню языки (идентификаторы)"
   large: "Большие"
   large-file-limit-mb: "Порог большого файла (МБ)"
@@ -1918,6 +1919,8 @@ tools:
   spell:
     cannot-read: "не удалось прочитать {path}: {error}"
     does-not-read: "словарь не читается: {reason}"
+    unsupported-encoding: "неподдерживаемая кодировка словаря {encoding} в файле {path}"
+    invalid-encoding: "некорректные данные словаря в кодировке {encoding} в файле {path}"
   treat-each-line-as-a-separate-string: "Каждая строка — отдельная строка текста"
   xml:
     no-root: "у документа нет корневого элемента"

@@ -21,6 +21,10 @@ pub enum SpellError {
     },
     #[error("{}", birchpad_i18n::t!("tools.spell.does-not-read", reason = .0))]
     Parse(String),
+    #[error("{}", birchpad_i18n::t!("tools.spell.unsupported-encoding", path = .path.display(), encoding = .encoding))]
+    UnsupportedEncoding { path: PathBuf, encoding: String },
+    #[error("{}", birchpad_i18n::t!("tools.spell.invalid-encoding", path = .path.display(), encoding = .encoding))]
+    InvalidEncoding { path: PathBuf, encoding: String },
 }
 
 /// Which words are left alone, as DSpellCheck's options say.
@@ -57,13 +61,85 @@ pub struct Speller {
     rules: Rules,
 }
 
-fn read_file(path: &Path) -> Result<String, SpellError> {
-    std::fs::read(path)
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        .map_err(|error| SpellError::Read {
+fn read_file(path: &Path) -> Result<Vec<u8>, SpellError> {
+    std::fs::read(path).map_err(|error| SpellError::Read {
+        path: path.to_owned(),
+        error,
+    })
+}
+
+/// Hunspell's SET directive names the shared encoding of the affix and word-list files.
+/// Its directive is ASCII even when the data is not; absent SET means UTF-8 as before.
+fn dictionary_encoding(
+    aff: &[u8],
+    path: &Path,
+) -> Result<&'static encoding_rs::Encoding, SpellError> {
+    let mut encoding = None;
+    if aff.starts_with(b"\xff\xfe") || aff.starts_with(b"\xfe\xff") {
+        return Err(SpellError::UnsupportedEncoding {
             path: path.to_owned(),
-            error,
+            encoding: "UTF-16".to_owned(),
+        });
+    }
+    let aff = aff.strip_prefix(b"\xef\xbb\xbf").unwrap_or(aff);
+    for line in aff.split(|byte| *byte == b'\n') {
+        let mut fields = line
+            .split(|byte| byte.is_ascii_whitespace())
+            .filter(|field| !field.is_empty());
+        if fields.next() != Some(b"SET".as_slice()) {
+            continue;
+        }
+        let label = fields.next().unwrap_or_default();
+        let found = encoding_rs::Encoding::for_label_no_replacement(label)
+            .filter(|encoding| encoding.is_ascii_compatible())
+            .ok_or_else(|| SpellError::UnsupportedEncoding {
+                path: path.to_owned(),
+                encoding: String::from_utf8_lossy(label).into_owned(),
+            })?;
+        if encoding.is_some_and(|previous| previous != found) {
+            return Err(SpellError::InvalidEncoding {
+                path: path.to_owned(),
+                encoding: found.name().to_owned(),
+            });
+        }
+        encoding = Some(found);
+    }
+    Ok(encoding.unwrap_or(encoding_rs::UTF_8))
+}
+
+fn decode_dictionary(
+    bytes: &[u8],
+    path: &Path,
+    encoding: &'static encoding_rs::Encoding,
+) -> Result<String, SpellError> {
+    if bytes.contains(&0) || (encoding != encoding_rs::UTF_8 && bytes.starts_with(b"\xef\xbb\xbf"))
+    {
+        return Err(SpellError::InvalidEncoding {
+            path: path.to_owned(),
+            encoding: encoding.name().to_owned(),
+        });
+    }
+    // Strip a BOM only from UTF-8 data, never from a legacy dictionary.
+    let bytes = if encoding == encoding_rs::UTF_8 {
+        bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes)
+    } else {
+        bytes
+    };
+    encoding
+        .decode_without_bom_handling_and_without_replacement(bytes)
+        .map(|text| text.into_owned())
+        .ok_or_else(|| SpellError::InvalidEncoding {
+            path: path.to_owned(),
+            encoding: encoding.name().to_owned(),
         })
+}
+
+fn read_dictionary(aff: &Path, dic: &Path) -> Result<(String, String), SpellError> {
+    let aff_bytes = read_file(aff)?;
+    let encoding = dictionary_encoding(&aff_bytes, aff)?;
+    let aff_text = decode_dictionary(&aff_bytes, aff, encoding)?;
+    let dic_text = decode_dictionary(&read_file(dic)?, dic, encoding)?;
+    Ok((aff_text, dic_text))
 }
 
 impl Speller {
@@ -80,7 +156,8 @@ impl Speller {
 
     /// A speller from `<name>.aff` and `<name>.dic`.
     pub fn open(aff: &Path, dic: &Path) -> Result<Self, SpellError> {
-        Self::new(&read_file(aff)?, &read_file(dic)?)
+        let (aff, dic) = read_dictionary(aff, dic)?;
+        Self::new(&aff, &dic)
     }
 
     /// Checks with another dictionary too, from the text of its `.aff` and `.dic` files.
@@ -93,7 +170,8 @@ impl Speller {
 
     /// Checks with the dictionary of `<name>.aff` and `<name>.dic` too.
     pub fn open_dictionary(&mut self, aff: &Path, dic: &Path) -> Result<(), SpellError> {
-        self.add_dictionary(&read_file(aff)?, &read_file(dic)?)
+        let (aff, dic) = read_dictionary(aff, dic)?;
+        self.add_dictionary(&aff, &dic)
     }
 
     /// How many dictionaries it checks with.

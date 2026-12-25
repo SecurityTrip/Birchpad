@@ -152,6 +152,43 @@ impl EditorView {
         self.completion = None;
         self.call_tip = None;
         self.git_context_lines = None;
+        self.spell_context_word = None;
+        if let Some(layout) = &self.layout
+            && layout.text_bounds.contains(&event.position)
+            && layout.sticky_at(event.position.y).is_none()
+            && let Some(row) = layout
+                .row_at_y(event.position.y)
+                .filter(|row| !row.row.padding)
+        {
+            let buffer = self.buffer.read(cx);
+            let text = buffer.doc().text();
+            let line = line_range(text, row.row.line);
+            let words =
+                (crate::EditorHooks::get(cx).misspelled)(buffer, self.buffer.entity_id(), line, cx);
+            // Match the drawn text, not the nearest caret (which can be just past the word).
+            self.spell_context_word = words.iter().find_map(|word| {
+                let from = word
+                    .start
+                    .max(row.row.range.start)
+                    .max(row.display.doc_start());
+                let to = word.end.min(row.row.range.end).min(row.display.doc_end());
+                if from >= to {
+                    return None;
+                }
+                let hit = if let Some(bidi) = &row.bidi {
+                    let logical = row.display.to_display(from)..row.display.to_display(to);
+                    bidi.visual_spans(logical).into_iter().any(|span| {
+                        let a = row.x + row.shaped.x_for_index(span.start);
+                        let b = row.x + row.shaped.x_for_index(span.end);
+                        a.min(b) <= event.position.x && event.position.x < a.max(b)
+                    })
+                } else {
+                    let (a, b) = (row.x_for(from)?, row.x_for(to)?);
+                    a.min(b) <= event.position.x && event.position.x < a.max(b)
+                };
+                hit.then(|| (buffer.doc().revision(), word.clone()))
+            });
+        }
         let actual_line = self
             .layout
             .as_ref()

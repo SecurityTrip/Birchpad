@@ -436,3 +436,29 @@ fn narrow_preferences_keep_number_inputs_inside_the_dialog(cx: &mut TestAppConte
     assert!(bounds.right() <= narrow.width);
     assert!(bounds.size.width > gpui_kit::px(0.));
 }
+
+#[gpui_kit::test]
+fn spelling_languages_help_and_menu_fallback(cx: &mut TestAppContext) {
+    let (_, cx, _dir) = open_preferences(cx);
+    show_section("Spell Checker", cx);
+    assert!(
+        cx.debug_bounds("preferences-spell-languages-help")
+            .is_some()
+    );
+    cx.update(|_, cx| {
+        AppState::update_state(cx, |state, _| {
+            state.spell_check.language = Some("en_US".into())
+        });
+    });
+    type_over("preferences-spell.languages", "en_US, ru_RU", cx);
+    cx.update(|_, cx| {
+        assert_eq!(
+            birchpad::spell_check::languages_checked(cx),
+            ["en_US", "ru_RU"]
+        );
+    });
+    type_over("preferences-spell.languages", "", cx);
+    cx.update(|_, cx| {
+        assert_eq!(birchpad::spell_check::languages_checked(cx), ["en_US"]);
+    });
+}

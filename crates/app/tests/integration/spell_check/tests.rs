@@ -85,6 +85,42 @@ fn selected(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> String
 }
 
 #[gpui_kit::test]
+fn legacy_russian_words_in_both_cases_are_not_underlined(cx: &mut TestAppContext) {
+    let (workspace, cx, dir) = setup(cx);
+    let folder = dir.path().join("dictionaries");
+    std::fs::create_dir_all(&folder).unwrap();
+    // A synthetic KOI8-R dictionary, including a non-ASCII affix directive.
+    std::fs::write(
+        folder.join("xx_TEST.aff"),
+        b"SET KOI8-R\nTRY \xcf\xc2\xd5\xd7\xd8\xcb\xcc\xc1\xd7\xc9\xc1\xd4\xd5\xd2\xc1\n",
+    )
+    .unwrap();
+    std::fs::write(
+        folder.join("xx_TEST.dic"),
+        b"2\n\xcf\xc2\xd5\xd7\xd8\n\xcb\xcc\xc1\xd7\xc9\xc1\xd4\xd5\xd2\xc1\n",
+    )
+    .unwrap();
+    use_test_dictionary(&workspace, cx);
+    set_spell(cx, |spell| spell.languages = "en_US, xx_TEST".into());
+    type_text(
+        &workspace,
+        r#"{"the": "Обувь клавиатура обувь Клавиатура Абувь абувь"}"#,
+        cx,
+    );
+    run(&workspace, Invocation::new("spell.auto"), cx).unwrap();
+    assert_eq!(underlined_words(&workspace, cx), ["Абувь", "абувь"]);
+    run(
+        &workspace,
+        Invocation::with_args("language.set", json!({ "language": "json" })),
+        cx,
+    )
+    .unwrap();
+    assert_eq!(underlined_words(&workspace, cx), ["Абувь", "абувь"]);
+    set_spell(cx, |spell| spell.ignore_capital_start = true);
+    assert_eq!(underlined_words(&workspace, cx), ["абувь"]);
+}
+
+#[gpui_kit::test]
 fn underlines_and_goes_through_misspelled_words(cx: &mut TestAppContext) {
     let (workspace, cx, dir) = setup(cx);
     add_dictionary(&dir);
@@ -323,4 +359,92 @@ fn us_english_is_built_in(cx: &mut TestAppContext) {
         cx,
     );
     assert_eq!(underlined_words(&workspace, cx), ["brwn"]);
+}
+
+/// Open the actual right-click menu over a byte position in the visible first line.
+fn right_click_word(workspace: &Entity<Workspace>, byte: usize, cx: &mut VisualTestContext) {
+    use gpui_kit::{Modifiers, MouseButton, point, px};
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let at = workspace.read_with(cx, |workspace, cx| {
+        let view = workspace.active_view(cx).unwrap();
+        let layout = view.read(cx).layout.as_ref().unwrap();
+        let row = layout.rows.first().unwrap();
+        point(row.x_for(byte).unwrap() + px(1.), row.y + px(4.))
+    });
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn context_menu_corrects_the_clicked_word_and_adds_words(cx: &mut TestAppContext) {
+    let (workspace, cx, dir) = setup(cx);
+    add_dictionary(&dir);
+    use_test_dictionary(&workspace, cx);
+    type_text(&workspace, "the wlak cta", cx);
+    // Disabled: no spelling menu.
+    right_click_word(&workspace, 4, cx);
+    assert!(cx.debug_bounds("spell-context-add-word").is_none());
+    cx.simulate_keystrokes("escape");
+    run(&workspace, Invocation::new("spell.auto"), cx).unwrap();
+
+    // Correct words do not get spelling actions.
+    right_click_word(&workspace, 0, cx);
+    assert!(cx.debug_bounds("spell-context-add-word").is_none());
+    cx.simulate_keystrokes("escape");
+
+    // Preserve an unrelated selection; the correction must still target the clicked word.
+    cx.update(|_, cx| {
+        cx.global_mut::<AppState>()
+            .settings
+            .editor
+            .keep_selection_on_right_click = true;
+    });
+    let view = workspace.read_with(cx, |workspace, cx| workspace.active_view(cx).unwrap());
+    view.update(cx, |view, cx| view.select_range(9..12, cx));
+    right_click_word(&workspace, 5, cx);
+    assert!(cx.debug_bounds("spell-context-suggestion-0").is_some());
+    crate::workspace::click_on(
+        "spell-context-suggestion-0",
+        gpui_kit::MouseButton::Left,
+        cx,
+    );
+    assert_eq!(active_text(&workspace, cx), "the walk cta");
+    run(&workspace, Invocation::new("edit.undo"), cx).unwrap();
+    assert_eq!(active_text(&workspace, cx), "the wlak cta");
+
+    right_click_word(&workspace, 10, cx);
+    crate::workspace::click_on("spell-context-add-word", gpui_kit::MouseButton::Left, cx);
+    assert_eq!(underlined_words(&workspace, cx), ["wlak"]);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("dictionaries/user.txt")).unwrap(),
+        "cta\n"
+    );
+}
+
+#[gpui_kit::test]
+fn context_word_refuses_stale_and_read_only_replacements(cx: &mut TestAppContext) {
+    let (workspace, cx, dir) = setup(cx);
+    add_dictionary(&dir);
+    use_test_dictionary(&workspace, cx);
+    run(&workspace, Invocation::new("spell.auto"), cx).unwrap();
+    type_text(&workspace, "the wlak", cx);
+    right_click_word(&workspace, 5, cx);
+    let view = workspace.read_with(cx, |workspace, cx| workspace.active_view(cx).unwrap());
+    let word = view.read_with(cx, |view, cx| ContextWord::at_click(view, cx).unwrap());
+    cx.simulate_keystrokes("escape");
+    view.update(cx, |view, cx| {
+        view.buffer
+            .update(cx, |buffer, cx| buffer.set_requested_read_only(true, cx));
+        assert!(!word.replace(view, "walk", cx));
+        view.buffer
+            .update(cx, |buffer, cx| buffer.set_requested_read_only(false, cx));
+    });
+    type_text(&workspace, "!", cx);
+    view.update(cx, |view, cx| {
+        assert!(!word.replace(view, "walk", cx));
+        word.add(view, cx).unwrap();
+    });
+    assert!(!dir.path().join("dictionaries/user.txt").exists());
 }

@@ -1387,6 +1387,7 @@ preferences:
   language-its-id-python-rust-text: "Sprache (ihre ID: python, rust, text)"
   language-servers: "Sprachserver"
   languages-checked-together: "Gemeinsam geprüfte Sprachen"
+  languages-checked-together-help: "Gib die Kennungen installierter Wörterbücher durch Kommas getrennt ein, z. B. en_US, ru_RU. Ist das Feld leer, wird nur die unter Plugins > Rechtschreibprüfung ausgewählte Sprache geprüft; andernfalls genügt ein Treffer in einem der angegebenen Wörterbücher."
   languages-hidden-from-the-menu-ids: "Im Menü verborgene Sprachen (Kennungen)"
   large: "Groß"
   large-file-limit-mb: "Grenze für große Dateien (MB)"
@@ -1904,6 +1905,8 @@ tools:
   spell:
     cannot-read: "{path} kann nicht gelesen werden: {error}"
     does-not-read: "das Wörterbuch ist nicht lesbar: {reason}"
+    unsupported-encoding: "nicht unterstützte Wörterbuchkodierung {encoding} in {path}"
+    invalid-encoding: "ungültige Wörterbuchdaten in der Kodierung {encoding} in {path}"
   treat-each-line-as-a-separate-string: "Jede Zeile als eigene Zeichenkette behandeln"
   xml:
     no-root: "das Dokument hat keinen Wurzelknoten"

@@ -1389,6 +1389,7 @@ preferences:
   language-its-id-python-rust-text: "Language (its id: python, rust, text)"
   language-servers: "Language Servers"
   languages-checked-together: "Languages checked together"
+  languages-checked-together-help: "Enter installed dictionary IDs separated by commas, e.g. en_US, ru_RU. If empty, only the language selected in Plugins > Spell Checker is checked; otherwise, a word is correct if any listed dictionary accepts it."
   languages-hidden-from-the-menu-ids: "Languages hidden from the menu (ids)"
   large: "Large"
   large-file-limit-mb: "Large file limit (MB)"
@@ -1906,6 +1907,8 @@ tools:
   spell:
     cannot-read: "cannot read {path}: {error}"
     does-not-read: "the dictionary does not read: {reason}"
+    unsupported-encoding: "unsupported dictionary encoding {encoding} in {path}"
+    invalid-encoding: "invalid {encoding} dictionary data in {path}"
   treat-each-line-as-a-separate-string: "Treat each line as a separate string"
   xml:
     no-root: "the document does not have a root node"

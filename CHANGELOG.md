@@ -11,6 +11,15 @@ version's release notes from its section here.
 - Select multiple search result lines with Ctrl/Cmd-click, Shift-click or Shift+Up/Down;
   Ctrl/Cmd+A selects all results (including folded groups), and Ctrl/Cmd+C copies
   their displayed line text in result order without headings or line-number prefixes.
+- Spell Checker offers spelling suggestions and adds the clicked word to the personal
+  dictionary from the editor context menu.
+- Download Languages includes German, French, Spanish and Russian UTF-8 dictionaries;
+  Preferences explains the comma-separated languages checked together.
+
+### Fixed
+
+- Read Hunspell dictionary pairs according to their declared encoding rather than
+  silently treating every file as UTF-8; preserve Hunspell capitalization rules for Cyrillic.
 
 ## [0.9.5] - 2026-12-20
 

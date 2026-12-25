@@ -154,6 +154,8 @@ pub struct EditorView {
     pub layout: Option<Layout>,
     /// Lines targeted by the current right-click: a whole selection or just the clicked row.
     pub git_context_lines: Option<(ByteRange<usize>, bool)>,
+    /// Misspelled word actually clicked, independent of the caret or preserved selection.
+    pub spell_context_word: Option<(RevisionId, ByteRange<usize>)>,
     pub(crate) highlight_cache: Option<layout::HighlightCache>,
     pub(crate) csv_columns: Option<layout::csv_columns::Cache>,
     /// Occurrences of the selected word around the visible text.
@@ -297,6 +299,7 @@ impl EditorView {
             blink: Task::ready(()),
             layout: None,
             git_context_lines: None,
+            spell_context_word: None,
             highlight_cache: None,
             csv_columns: None,
             smart_highlight: None,

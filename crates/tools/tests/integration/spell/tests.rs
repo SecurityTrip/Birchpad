@@ -205,3 +205,102 @@ fn the_speller_finds_by_its_rules() {
     assert!(!speller.rules().ignore_all_caps);
     assert_eq!(wrong(&speller), ["wlak", "NASAA"]);
 }
+
+#[test]
+fn reads_encoded_dictionaries_and_preserves_case_rules() {
+    use encoding_rs::{KOI8_R, UTF_8, WINDOWS_1251};
+    let dir = tempfile::tempdir().unwrap();
+    let aff = dir.path().join("ru_RU.aff");
+    let dic = dir.path().join("ru_RU.dic");
+    for encoding in [UTF_8, KOI8_R, WINDOWS_1251] {
+        let rules = format!(
+            "SET {}\r\nTRY абвгдежзийклмнопрст\r\nKEEPCASE K\r\nFORBIDDENWORD ?\r\nSFX F Y 1\r\nSFX F ь и ь\r\n",
+            encoding.name()
+        );
+        let words = "5\nобувь/F\nклавиатура\nМосква\nстрого/K\nзапрет/?\n";
+        let (aff_bytes, _, aff_errors) = encoding.encode(&rules);
+        let (dic_bytes, _, dic_errors) = encoding.encode(words);
+        assert!(!aff_errors && !dic_errors);
+        std::fs::write(&aff, aff_bytes).unwrap();
+        std::fs::write(&dic, dic_bytes).unwrap();
+        let speller = Speller::open(&aff, &dic).unwrap();
+        for word in [
+            "обувь",
+            "Обувь",
+            "обуви",
+            "Обуви",
+            "клавиатура",
+            "Клавиатура",
+            "Москва",
+            "строго",
+        ] {
+            assert!(speller.check(word), "{}: {word}", encoding.name());
+        }
+        for word in ["Абувь", "москва", "Строго", "запрет", "Запрет"] {
+            assert!(!speller.check(word), "{}: {word}", encoding.name());
+        }
+        let text = "Обувь, Клавиатура, обувь, клавиатура, Абувь";
+        assert_eq!(
+            speller
+                .misspelled(text)
+                .into_iter()
+                .map(|word| &text[word])
+                .collect::<Vec<_>>(),
+            ["Абувь"]
+        );
+        let mut multi = Speller::new(AFF, DIC).unwrap();
+        multi.open_dictionary(&aff, &dic).unwrap();
+        assert!(multi.check("walking") && multi.check("Обувь"));
+        assert!(!multi.check("Строго"));
+    }
+}
+
+#[test]
+fn invalid_or_unsupported_dictionary_encoding_is_not_silently_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let aff = dir.path().join("test.aff");
+    let dic = dir.path().join("test.dic");
+    std::fs::write(&dic, b"1\nword\n").unwrap();
+    for header in ["SET NOT-AN-ENCODING\n", "SET UTF-16LE\n", "SET\n"] {
+        std::fs::write(&aff, header).unwrap();
+        assert!(
+            matches!(Speller::open(&aff, &dic), Err(SpellError::UnsupportedEncoding { path, .. }) if path == aff)
+        );
+    }
+    std::fs::write(&aff, b"\xff\xfeS\0E\0T\0").unwrap();
+    assert!(
+        matches!(Speller::open(&aff, &dic), Err(SpellError::UnsupportedEncoding { path, .. }) if path == aff)
+    );
+    std::fs::write(&aff, b"\xef\xbb\xbfSET KOI8-R\n").unwrap();
+    assert!(
+        matches!(Speller::open(&aff, &dic), Err(SpellError::InvalidEncoding { path, .. }) if path == aff)
+    );
+    std::fs::write(&aff, b"SET UTF-8\nSET KOI8-R\n").unwrap();
+    assert!(
+        matches!(Speller::open(&aff, &dic), Err(SpellError::InvalidEncoding { path, .. }) if path == aff)
+    );
+    std::fs::write(&aff, b"SET UTF-8\nTRY \xff\n").unwrap();
+    assert!(
+        matches!(Speller::open(&aff, &dic), Err(SpellError::InvalidEncoding { path, .. }) if path == aff)
+    );
+    std::fs::write(&aff, b"SET UTF-8\n").unwrap();
+    std::fs::write(&dic, b"1\n\xff\n").unwrap();
+    let mut speller = Speller::new(AFF, DIC).unwrap();
+    assert!(
+        matches!(speller.open_dictionary(&aff, &dic), Err(SpellError::InvalidEncoding { path, .. }) if path == dic)
+    );
+    assert_eq!(speller.dictionaries(), 1);
+    assert!(speller.check("walked"));
+}
+
+#[test]
+fn utf8_dictionary_without_set_and_with_bom_is_accepted() {
+    let dir = tempfile::tempdir().unwrap();
+    let aff = dir.path().join("test.aff");
+    let dic = dir.path().join("test.dic");
+    std::fs::write(&aff, b"\xef\xbb\xbfTRY abc\n").unwrap();
+    std::fs::write(&dic, "\u{feff}1\nслово\n").unwrap();
+    let speller = Speller::open(&aff, &dic).unwrap();
+    assert!(speller.check("Слово"));
+    assert!(!speller.check("Слава"));
+}

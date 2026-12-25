@@ -1401,6 +1401,7 @@ preferences:
   language-its-id-python-rust-text: "Idioma (its id: python, rust, text)"
   language-servers: "Servidores de idioma"
   languages-checked-together: "Idiomas verificados juntos"
+  languages-checked-together-help: "Introduce los identificadores de los diccionarios instalados, separados por comas, p. ej. en_US, ru_RU. Si el campo está vacío, solo se verifica el idioma seleccionado en Complementos > Revisar ortografía; de lo contrario, basta con que uno de los diccionarios indicados acepte la palabra."
   languages-hidden-from-the-menu-ids: "Idiomas ocultos del menú (ids)"
   large: "Grande"
   large-file-limit-mb: "Límite de archivo grande (MB)"
@@ -1918,6 +1919,8 @@ tools:
   spell:
     cannot-read: "no se puede leer {path}: {error}"
     does-not-read: "el diccionario no se puede leer: {reason}"
+    unsupported-encoding: "codificación del diccionario {encoding} no compatible en {path}"
+    invalid-encoding: "datos del diccionario en codificación {encoding} no válidos en {path}"
   treat-each-line-as-a-separate-string: "tratar cada línea como una cadena separada"
   xml:
     no-root: "el documento no tiene un nodo raíz"
