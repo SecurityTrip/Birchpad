@@ -1907,6 +1907,7 @@ tools:
     does-not-read: "das Wörterbuch ist nicht lesbar: {reason}"
     unsupported-encoding: "nicht unterstützte Wörterbuchkodierung {encoding} in {path}"
     invalid-encoding: "ungültige Wörterbuchdaten in der Kodierung {encoding} in {path}"
+    unsupported-flags: "nicht unterstütztes Flag-Format im Wörterbuch {path} ({encoding})"
   treat-each-line-as-a-separate-string: "Jede Zeile als eigene Zeichenkette behandeln"
   xml:
     no-root: "das Dokument hat keinen Wurzelknoten"

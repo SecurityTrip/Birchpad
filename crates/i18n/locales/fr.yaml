@@ -1909,6 +1909,7 @@ tools:
     does-not-read: "le dictionnaire ne se lit pas : {reason}"
     unsupported-encoding: "encodage de dictionnaire {encoding} non pris en charge dans {path}"
     invalid-encoding: "données du dictionnaire invalides en encodage {encoding} dans {path}"
+    unsupported-flags: "format de drapeaux non pris en charge dans le dictionnaire {path} ({encoding})"
   treat-each-line-as-a-separate-string: "Traiter chaque ligne comme une chaîne séparée"
   xml:
     no-root: "le document n'a pas de nœud racine"

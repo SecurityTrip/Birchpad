@@ -1921,6 +1921,7 @@ tools:
     does-not-read: "словарь не читается: {reason}"
     unsupported-encoding: "неподдерживаемая кодировка словаря {encoding} в файле {path}"
     invalid-encoding: "некорректные данные словаря в кодировке {encoding} в файле {path}"
+    unsupported-flags: "неподдерживаемый формат флагов словаря в кодировке {encoding} в файле {path}"
   treat-each-line-as-a-separate-string: "Каждая строка — отдельная строка текста"
   xml:
     no-root: "у документа нет корневого элемента"

@@ -1921,6 +1921,7 @@ tools:
     does-not-read: "el diccionario no se puede leer: {reason}"
     unsupported-encoding: "codificación del diccionario {encoding} no compatible en {path}"
     invalid-encoding: "datos del diccionario en codificación {encoding} no válidos en {path}"
+    unsupported-flags: "formato de indicadores no compatible en el diccionario {path} ({encoding})"
   treat-each-line-as-a-separate-string: "tratar cada línea como una cadena separada"
   xml:
     no-root: "el documento no tiene un nodo raíz"

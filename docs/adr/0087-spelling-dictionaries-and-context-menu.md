@@ -18,11 +18,15 @@ and more downloadable dictionaries.
 - Read the `.aff` and `.dic` pair using the encoding declared by the affix file's `SET`
   header. Report unsupported or invalid encodings; do not silently replace bytes.
   Preserve the parser's case-sensitive affix and capitalization rules; do not
-  implement capitalization by accepting arbitrary lowercased words.
+  implement capitalization by accepting arbitrary lowercased words. The declared
+  ASCII repertoire and Hunspell flag identity must survive decoding: a dictionary
+  that cannot be represented faithfully is rejected instead of changing its rules.
 - The editor context menu offers suggestions for the misspelled word actually clicked
   and an action to add it to the personal dictionary. Replacement is undoable, targets
-  only the captured buffer revision/range, and is unavailable in read-only documents.
-  Revalidate spelling and the target before applying an action.
+  only the captured buffer document generation, revision and range, and is unavailable
+  in read-only documents. Revalidate bounds, UTF-8 boundaries, captured text and spelling
+  before applying an action. Reloads invalidate the spelling cache and actions; hit
+  testing must not use geometry drawn for a previous document generation or revision.
 - Explain the installed dictionary IDs and the empty-list fallback to the language
   selected in the Plugins menu in Preferences > Spell Checker.
 - The online catalog gains UTF-8 German, French, Spanish and Russian dictionaries,

@@ -25,6 +25,7 @@ impl Buffer {
     ) -> Self {
         let mut buffer = Self {
             doc: Document::new(),
+            document_epoch: 0,
             path: Some(path),
             untitled: None,
             title: None,
@@ -136,7 +137,7 @@ impl Buffer {
                 self.file_read_only = file.info.read_only;
                 self.disk = Some(file.info.stamp());
                 self.head = Some(file.head);
-                self.doc = Document::with_format(file.text, file.format);
+                self.replace_document(Document::with_format(file.text, file.format));
                 self.marks = DocumentMarks::default();
                 self.changes = ChangeTracking::new(self.doc.text().clone());
                 if let Some(lines) = bookmarks {
@@ -161,7 +162,7 @@ impl Buffer {
                 self.decode_changes = ByteChanges::default();
                 self.disk = None;
                 self.head = None;
-                self.doc = Document::with_format(Rope::new(), format);
+                self.replace_document(Document::with_format(Rope::new(), format));
                 self.marks = DocumentMarks::default();
                 self.changes = ChangeTracking::new(Rope::new());
                 self.set_pending_bookmarks();
@@ -328,7 +329,7 @@ impl Buffer {
                     .expect("an insertion at the end");
             let mut new_text = old_text.clone();
             transaction.changes().apply(&mut new_text);
-            self.doc = Document::with_format(new_text, self.doc.format());
+            self.replace_document(Document::with_format(new_text, self.doc.format()));
             // Part of the file, not a change.
             self.changes.history.append(text);
             self.changes.generation += 1;

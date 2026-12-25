@@ -448,3 +448,96 @@ fn context_word_refuses_stale_and_read_only_replacements(cx: &mut TestAppContext
     });
     assert!(!dir.path().join("dictionaries/user.txt").exists());
 }
+
+#[gpui_kit::test]
+fn context_word_and_underline_cache_are_invalidated_by_reload(cx: &mut TestAppContext) {
+    let (workspace, cx, dir) = setup(cx);
+    add_dictionary(&dir);
+    use_test_dictionary(&workspace, cx);
+    run(&workspace, Invocation::new("spell.auto"), cx).unwrap();
+
+    let path = dir.path().join("spell.txt");
+    std::fs::write(&path, "wlak").unwrap();
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace.open_path(&path, window, cx)
+    });
+    cx.run_until_parked();
+    let view = workspace.read_with(cx, |workspace, cx| workspace.active_view(cx).unwrap());
+    let buffer = view.read_with(cx, |view, _| view.buffer.clone());
+
+    // A different word of equal length, a shorter document, an equal-length correct word
+    // (also exercises the underline cache), and a multibyte boundary at the old range's end.
+    for replacement in ["ctaa", "x", "walk", "aéé"] {
+        std::fs::write(&path, "wlak").unwrap();
+        run(&workspace, Invocation::new("file.reload"), cx).unwrap();
+        assert_eq!(underlined_words(&workspace, cx), ["wlak"]);
+        right_click_word(&workspace, 1, cx);
+        let word = view.read_with(cx, |view, cx| ContextWord::at_click(view, cx).unwrap());
+        let (revision, version) = buffer.read_with(cx, |buffer, _| {
+            (buffer.doc().revision(), buffer.document_version())
+        });
+        assert!(cx.debug_bounds("spell-context-add-word").is_some());
+        // Reload while the popup is open, then exercise both callbacks captured by it.
+        std::fs::write(&path, replacement).unwrap();
+        run(&workspace, Invocation::new("file.reload"), cx).unwrap();
+        assert_eq!(active_text(&workspace, cx), replacement);
+        buffer.read_with(cx, |buffer, _| {
+            assert_eq!(
+                buffer.doc().revision(),
+                revision,
+                "reload starts fresh history"
+            );
+            assert_ne!(buffer.document_version(), version);
+        });
+        view.update(cx, |view, cx| {
+            assert!(!word.replace(view, "walk", cx));
+            word.add(view, cx).unwrap();
+        });
+        assert_eq!(active_text(&workspace, cx), replacement);
+        assert!(!dir.path().join("dictionaries/user.txt").exists());
+        if replacement == "walk" {
+            assert!(underlined_words(&workspace, cx).is_empty());
+        }
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
+fn right_click_ignores_a_row_from_before_the_document_was_shortened(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, MouseButton, point, px};
+    let (workspace, cx, _dir) = setup(cx);
+    type_text(&workspace, "first\nsecond\nthird", cx);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let view = workspace.read_with(cx, |workspace, cx| workspace.active_view(cx).unwrap());
+    let (old_layout, at) = view.update(cx, |view, _| {
+        let layout = view.layout.take().unwrap();
+        let row = layout.rows.iter().find(|row| row.row.line == 2).unwrap();
+        let at = point(row.x + px(2.), row.y + px(4.));
+        (layout, at)
+    });
+    // Update text, then reproduce the last painted geometry during the edit-to-paint gap.
+    run(&workspace, Invocation::new("edit.select-all"), cx).unwrap();
+    type_text(&workspace, "x", cx);
+    view.update(cx, |view, cx| {
+        view.go_to(0, cx);
+    });
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+        assert_ne!(
+            old_layout.document_version,
+            view.buffer.read(cx).document_version()
+        );
+        view.layout = Some(old_layout);
+    });
+    // Spelling is disabled, but hitting the vanished third row must be harmless.
+    cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        assert!(view.spell_context_word.is_none());
+        assert!(view.git_context_lines.is_none());
+        assert_eq!(view.selection.primary().head, 0);
+    });
+}

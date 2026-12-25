@@ -155,7 +155,11 @@ pub struct EditorView {
     /// Lines targeted by the current right-click: a whole selection or just the clicked row.
     pub git_context_lines: Option<(ByteRange<usize>, bool)>,
     /// Misspelled word actually clicked, independent of the caret or preserved selection.
-    pub spell_context_word: Option<(RevisionId, ByteRange<usize>)>,
+    pub spell_context_word: Option<(
+        gpui_kit::EntityId,
+        birchpad_buffer::DocumentVersion,
+        ByteRange<usize>,
+    )>,
     pub(crate) highlight_cache: Option<layout::HighlightCache>,
     pub(crate) csv_columns: Option<layout::csv_columns::Cache>,
     /// Occurrences of the selected word around the visible text.

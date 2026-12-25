@@ -29,6 +29,7 @@ impl EditorView {
         self.track_focus(window, cx);
         let settings = self.view_settings(cx);
         let text = self.text(cx).clone();
+        let document_version = self.buffer.read(cx).document_version();
         let metrics = metrics(&settings, window);
         let line_height = metrics.line_height;
         let cell = metrics.cell;
@@ -313,6 +314,8 @@ impl EditorView {
         }
 
         let mut layout = Layout {
+            document_version,
+            buffer: self.buffer.entity_id(),
             metrics,
             margins,
             text_bounds,

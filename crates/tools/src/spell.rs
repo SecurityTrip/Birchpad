@@ -25,6 +25,8 @@ pub enum SpellError {
     UnsupportedEncoding { path: PathBuf, encoding: String },
     #[error("{}", birchpad_i18n::t!("tools.spell.invalid-encoding", path = .path.display(), encoding = .encoding))]
     InvalidEncoding { path: PathBuf, encoding: String },
+    #[error("{}", birchpad_i18n::t!("tools.spell.unsupported-flags", path = .path.display(), encoding = .encoding))]
+    UnsupportedFlags { path: PathBuf, encoding: String },
 }
 
 /// Which words are left alone, as DSpellCheck's options say.
@@ -68,12 +70,70 @@ fn read_file(path: &Path) -> Result<Vec<u8>, SpellError> {
     })
 }
 
+/// The WHATWG labels for ASCII and ISO-8859-1 resolve to Windows-1252 in encoding_rs.
+/// Hunspell uses the actual named repertoire, so keep these two codecs distinct.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DictionaryEncoding {
+    Ascii,
+    Latin1,
+    Rs(&'static encoding_rs::Encoding),
+}
+
+impl DictionaryEncoding {
+    fn for_label(label: &[u8]) -> Option<Self> {
+        match label.to_ascii_lowercase().as_slice() {
+            b"ascii" | b"us-ascii" | b"ansi_x3.4-1968" | b"ansi_x3.4-1986" | b"iso-ir-6"
+            | b"iso646-us" | b"us" | b"ibm367" | b"cp367" | b"csascii" => Some(Self::Ascii),
+            b"iso-8859-1" | b"iso8859-1" | b"iso88591" | b"iso_8859-1" | b"iso_8859-1:1987"
+            | b"iso-ir-100" | b"latin1" | b"l1" | b"cp819" | b"ibm819" | b"csisolatin1" => {
+                Some(Self::Latin1)
+            }
+            _ => encoding_rs::Encoding::for_label_no_replacement(label)
+                .filter(|encoding| encoding.is_ascii_compatible())
+                .map(Self::Rs),
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Ascii => "US-ASCII",
+            Self::Latin1 => "ISO-8859-1",
+            Self::Rs(encoding) => encoding.name(),
+        }
+    }
+
+    fn is_utf8(self) -> bool {
+        self == Self::Rs(encoding_rs::UTF_8)
+    }
+
+    fn is_single_byte(self) -> bool {
+        match self {
+            Self::Ascii | Self::Latin1 => true,
+            Self::Rs(encoding) => encoding.is_single_byte(),
+        }
+    }
+
+    fn decode(self, bytes: &[u8]) -> Option<String> {
+        match self {
+            Self::Ascii => bytes
+                .is_ascii()
+                .then(|| String::from_utf8_lossy(bytes).into_owned()),
+            Self::Latin1 => Some(bytes.iter().copied().map(char::from).collect()),
+            Self::Rs(encoding) => encoding
+                .decode_without_bom_handling_and_without_replacement(bytes)
+                .map(|text| text.into_owned()),
+        }
+    }
+}
+
+fn ascii_fields(line: &[u8]) -> impl Iterator<Item = &[u8]> {
+    line.split(|byte| byte.is_ascii_whitespace())
+        .filter(|field| !field.is_empty())
+}
+
 /// Hunspell's SET directive names the shared encoding of the affix and word-list files.
 /// Its directive is ASCII even when the data is not; absent SET means UTF-8 as before.
-fn dictionary_encoding(
-    aff: &[u8],
-    path: &Path,
-) -> Result<&'static encoding_rs::Encoding, SpellError> {
+fn dictionary_encoding(aff: &[u8], path: &Path) -> Result<DictionaryEncoding, SpellError> {
     let mut encoding = None;
     if aff.starts_with(b"\xff\xfe") || aff.starts_with(b"\xfe\xff") {
         return Err(SpellError::UnsupportedEncoding {
@@ -83,19 +143,17 @@ fn dictionary_encoding(
     }
     let aff = aff.strip_prefix(b"\xef\xbb\xbf").unwrap_or(aff);
     for line in aff.split(|byte| *byte == b'\n') {
-        let mut fields = line
-            .split(|byte| byte.is_ascii_whitespace())
-            .filter(|field| !field.is_empty());
+        let mut fields = ascii_fields(line);
         if fields.next() != Some(b"SET".as_slice()) {
             continue;
         }
         let label = fields.next().unwrap_or_default();
-        let found = encoding_rs::Encoding::for_label_no_replacement(label)
-            .filter(|encoding| encoding.is_ascii_compatible())
-            .ok_or_else(|| SpellError::UnsupportedEncoding {
+        let found = DictionaryEncoding::for_label(label).ok_or_else(|| {
+            SpellError::UnsupportedEncoding {
                 path: path.to_owned(),
                 encoding: String::from_utf8_lossy(label).into_owned(),
-            })?;
+            }
+        })?;
         if encoding.is_some_and(|previous| previous != found) {
             return Err(SpellError::InvalidEncoding {
                 path: path.to_owned(),
@@ -104,41 +162,206 @@ fn dictionary_encoding(
         }
         encoding = Some(found);
     }
-    Ok(encoding.unwrap_or(encoding_rs::UTF_8))
+    Ok(encoding.unwrap_or(DictionaryEncoding::Rs(encoding_rs::UTF_8)))
 }
 
 fn decode_dictionary(
     bytes: &[u8],
     path: &Path,
-    encoding: &'static encoding_rs::Encoding,
+    encoding: DictionaryEncoding,
 ) -> Result<String, SpellError> {
-    if bytes.contains(&0) || (encoding != encoding_rs::UTF_8 && bytes.starts_with(b"\xef\xbb\xbf"))
-    {
-        return Err(SpellError::InvalidEncoding {
-            path: path.to_owned(),
-            encoding: encoding.name().to_owned(),
-        });
+    let invalid = || SpellError::InvalidEncoding {
+        path: path.to_owned(),
+        encoding: encoding.name().to_owned(),
+    };
+    if bytes.contains(&0) || (!encoding.is_utf8() && bytes.starts_with(b"\xef\xbb\xbf")) {
+        return Err(invalid());
     }
     // Strip a BOM only from UTF-8 data, never from a legacy dictionary.
-    let bytes = if encoding == encoding_rs::UTF_8 {
+    let bytes = if encoding.is_utf8() {
         bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes)
     } else {
         bytes
     };
-    encoding
-        .decode_without_bom_handling_and_without_replacement(bytes)
-        .map(|text| text.into_owned())
-        .ok_or_else(|| SpellError::InvalidEncoding {
-            path: path.to_owned(),
-            encoding: encoding.name().to_owned(),
-        })
+    encoding.decode(bytes).ok_or_else(invalid)
+}
+
+/// Every flag-bearing affix directive handled by spellbook. Text fields (TRY, REP, suffix
+/// text, conditions, etc.) are intentionally not treated as flags.
+fn slash_flag(field: &[u8]) -> Option<&[u8]> {
+    field
+        .iter()
+        .position(|byte| *byte == b'/')
+        .map(|idx| &field[idx + 1..])
+}
+
+fn aff_flags(line: &[u8], mut check: impl FnMut(&[u8]) -> bool) -> bool {
+    let mut fields = ascii_fields(line);
+    let Some(directive) = fields.next() else {
+        return true;
+    };
+    match directive {
+        b"PFX" | b"SFX" => {
+            fields.next().is_none_or(&mut check)
+                && fields.nth(1).and_then(slash_flag).is_none_or(&mut check)
+        }
+        b"CHECKCOMPOUNDPATTERN" => fields.take(2).filter_map(slash_flag).all(check),
+        b"FORBIDDENWORD"
+        | b"CIRCUMFIX"
+        | b"KEEPCASE"
+        | b"NEEDAFFIX"
+        | b"NOSUGGEST"
+        | b"SUBSTANDARD"
+        | b"WARN"
+        | b"COMPOUNDFLAG"
+        | b"COMPOUNDBEGIN"
+        | b"COMPOUNDMIDDLE"
+        | b"COMPOUNDEND"
+        | b"ONLYINCOMPOUND"
+        | b"COMPOUNDPERMITFLAG"
+        | b"COMPOUNDFORBIDFLAG"
+        | b"COMPOUNDROOT"
+        | b"FORCEUCASE"
+        | b"AF"
+        | b"COMPOUNDRULE" => fields.next().is_none_or(check),
+        _ => true,
+    }
+}
+
+/// The .dic flag set follows the first unescaped slash. Tabs and morphological fields end
+/// the word; leading slash lines are comments. Escaped slashes belong to the actual word.
+fn dic_flags(line: &[u8]) -> Option<&[u8]> {
+    if line.first() == Some(&b'/') {
+        return None;
+    }
+    for (idx, byte) in line.iter().copied().enumerate() {
+        match byte {
+            b'/' if idx > 0 && line[idx - 1] != b'\\' => {
+                return ascii_fields(&line[idx + 1..]).next();
+            }
+            b'\t' => return None,
+            b' ' if idx == 0 || line[idx - 1] != b' ' => {
+                if let Some(field) = ascii_fields(&line[idx + 1..]).next()
+                    && matches!(field, [a, b, b':', ..] if a.is_ascii_lowercase() && b.is_ascii_lowercase())
+                {
+                    return None;
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// A short flag in a legacy single-byte dictionary is one *byte*, not one UTF-8 byte.
+/// On transcoding, use Unicode flags (one BMP code point per original byte), preserving
+/// identities in all directives and aliases. Long byte-pair flags and multibyte short
+/// flags cannot in general be reinterpreted, so accept those only if flags are ASCII.
+fn normalize_legacy_flags(
+    aff: &mut String,
+    dic: &str,
+    aff_bytes: &[u8],
+    dic_bytes: &[u8],
+    aff_path: &Path,
+    dic_path: &Path,
+    encoding: DictionaryEncoding,
+) -> Result<(), SpellError> {
+    if encoding.is_utf8() || encoding == DictionaryEncoding::Ascii {
+        return Ok(());
+    }
+    let unsupported = |path: &Path| SpellError::UnsupportedFlags {
+        path: path.to_owned(),
+        encoding: encoding.name().to_owned(),
+    };
+    let mut mode = None;
+    let mut seen_rules = false;
+    for line in aff.lines() {
+        let mut fields = line.split_whitespace();
+        if fields.next() == Some("FLAG") {
+            // Spellbook interprets the declaration in order. Reject ambiguous late or
+            // repeated definitions instead of normalizing different flag grammars together.
+            if mode.is_some() || seen_rules {
+                return Err(unsupported(aff_path));
+            }
+            mode = Some(fields.next().ok_or_else(|| unsupported(aff_path))?);
+            if fields.next().is_some() {
+                return Err(unsupported(aff_path));
+            }
+        } else if !aff_flags(line.as_bytes(), |_| false) {
+            seen_rules = true;
+        }
+    }
+    // Legacy bytes can transcode into Unicode whitespace, which spellbook treats as a
+    // delimiter even though it was not an ASCII delimiter in the source. Refuse such
+    // ambiguous lines involving flags rather than silently dropping or splitting flags.
+    let non_ascii_space = |ch: char| ch.is_whitespace() && !ch.is_ascii();
+    for line in aff.lines().filter(|line| line.contains(non_ascii_space)) {
+        let normalized = line.replace(non_ascii_space, " ");
+        if !aff_flags(normalized.as_bytes(), |_| false) {
+            return Err(unsupported(aff_path));
+        }
+    }
+    if dic
+        .lines()
+        .any(|line| line.contains('/') && line.contains(non_ascii_space))
+    {
+        return Err(unsupported(dic_path));
+    }
+    let short = mode.is_none() || mode == Some("short");
+    let unicode_short = encoding.is_single_byte() && short;
+    // For one-byte encodings, non-ASCII flag bytes must still denote a single non-whitespace
+    // BMP scalar; validating before decoding also catches a byte that becomes Unicode space.
+    let valid_flag = |flag: &[u8]| {
+        flag.is_ascii()
+            || (unicode_short
+                && encoding
+                    .decode(flag)
+                    .is_some_and(|text| !text.chars().any(char::is_whitespace)))
+    };
+    let (aff_check, dic_check) = if unicode_short {
+        (aff_bytes, dic_bytes)
+    } else {
+        (aff.as_bytes(), dic.as_bytes())
+    };
+    for line in aff_check.split(|byte| *byte == b'\n') {
+        if !aff_flags(line, valid_flag) {
+            return Err(unsupported(aff_path));
+        }
+    }
+    for line in dic_check.split(|byte| *byte == b'\n') {
+        if dic_flags(line.trim_ascii_start()).is_some_and(|flags| !valid_flag(flags)) {
+            return Err(unsupported(dic_path));
+        }
+    }
+    if short && (unicode_short || mode == Some("short")) {
+        if mode == Some("short") {
+            // Explicit legacy short mode has the same meaning as the implicit default.
+            *aff = aff
+                .lines()
+                .filter(|line| line.split_whitespace().next() != Some("FLAG"))
+                .collect::<Vec<_>>()
+                .join("\n");
+        }
+        aff.insert_str(0, "FLAG UTF-8\n");
+    }
+    Ok(())
 }
 
 fn read_dictionary(aff: &Path, dic: &Path) -> Result<(String, String), SpellError> {
     let aff_bytes = read_file(aff)?;
     let encoding = dictionary_encoding(&aff_bytes, aff)?;
-    let aff_text = decode_dictionary(&aff_bytes, aff, encoding)?;
-    let dic_text = decode_dictionary(&read_file(dic)?, dic, encoding)?;
+    let mut aff_text = decode_dictionary(&aff_bytes, aff, encoding)?;
+    let dic_bytes = read_file(dic)?;
+    let dic_text = decode_dictionary(&dic_bytes, dic, encoding)?;
+    normalize_legacy_flags(
+        &mut aff_text,
+        &dic_text,
+        &aff_bytes,
+        &dic_bytes,
+        aff,
+        dic,
+        encoding,
+    )?;
     Ok((aff_text, dic_text))
 }
 

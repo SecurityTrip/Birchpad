@@ -304,3 +304,138 @@ fn utf8_dictionary_without_set_and_with_bom_is_accepted() {
     assert!(speller.check("Слово"));
     assert!(!speller.check("Слава"));
 }
+
+#[test]
+fn legacy_short_flags_keep_distinct_identities() {
+    let dir = tempfile::tempdir().unwrap();
+    let aff = dir.path().join("test.aff");
+    let dic = dir.path().join("test.dic");
+    // è and é have the same leading byte when transcoded to UTF-8; Hunspell's
+    // original short flags are distinct single bytes.
+    for mode in [b"".as_slice(), b"FLAG short\n".as_slice()] {
+        let mut rules = b"SET ISO8859-1\n".to_vec();
+        rules.extend_from_slice(mode);
+        rules.extend_from_slice(b"FORBIDDENWORD \xe9\nSFX \xe8 Y 1\nSFX \xe8 0 s .\n");
+        std::fs::write(&aff, rules).unwrap();
+        std::fs::write(&dic, b"2\ncat/\xe8\ndog/\xe9\n").unwrap();
+        let speller = Speller::open(&aff, &dic).unwrap();
+        assert!(speller.check("cat") && speller.check("cats"));
+        assert!(!speller.check("dog") && !speller.check("dogs"));
+    }
+}
+
+#[test]
+fn legacy_flags_work_in_aliases_continuations_and_compounds() {
+    let dir = tempfile::tempdir().unwrap();
+    let aff = dir.path().join("test.aff");
+    let dic = dir.path().join("test.dic");
+    std::fs::write(&aff, b"SET ISO8859-1\nFORBIDDENWORD \xe9\nAF 2\nAF \xe8\nAF \xe9\nSFX \xe8 Y 1\nSFX \xe8 0 s .\n").unwrap();
+    std::fs::write(&dic, b"2\ncat/1\ndog/2\n").unwrap();
+    let speller = Speller::open(&aff, &dic).unwrap();
+    assert!(speller.check("cat") && speller.check("cats"));
+    assert!(!speller.check("dog"));
+    std::fs::write(
+        &aff,
+        b"SET ISO8859-1\nSFX \xe8 Y 1\nSFX \xe8 le ilidad/\xe9 ble\nSFX \xe9 Y 1\nSFX \xe9 0 es d\n",
+    )
+    .unwrap();
+    std::fs::write(&dic, b"1\nperdurable/\xe8\n").unwrap();
+    let speller = Speller::open(&aff, &dic).unwrap();
+    assert!(speller.check("perdurabilidad") && speller.check("perdurabilidades"));
+    assert!(!speller.check("perdurables"));
+    std::fs::write(
+        &aff,
+        b"SET ISO8859-1\nCOMPOUNDMIN 3\nCOMPOUNDRULE 1\nCOMPOUNDRULE \xe8\xe9\n",
+    )
+    .unwrap();
+    std::fs::write(&dic, b"2\nsun/\xe8\nmoon/\xe9\n").unwrap();
+    let speller = Speller::open(&aff, &dic).unwrap();
+    assert!(speller.check("sunmoon"));
+    assert!(!speller.check("moonsun") && !speller.check("sunsun"));
+}
+
+#[test]
+fn ascii_and_latin1_are_not_windows_1252_aliases() {
+    let dir = tempfile::tempdir().unwrap();
+    let aff = dir.path().join("test.aff");
+    let dic = dir.path().join("test.dic");
+    for label in ["US-ASCII", "ASCII", "ansi_x3.4-1968"] {
+        std::fs::write(&aff, format!("SET {label}\n")).unwrap();
+        std::fs::write(&dic, b"1\ncat\n").unwrap();
+        assert!(Speller::open(&aff, &dic).unwrap().check("cat"));
+        std::fs::write(&dic, b"1\ncaf\xe9\n").unwrap();
+        assert!(
+            matches!(Speller::open(&aff, &dic), Err(SpellError::InvalidEncoding { path, .. }) if path == dic)
+        );
+        let mut invalid_aff = format!("SET {label}\nTRY ").into_bytes();
+        invalid_aff.push(0x80);
+        std::fs::write(&aff, invalid_aff).unwrap();
+        std::fs::write(&dic, b"1\ncat\n").unwrap();
+        assert!(
+            matches!(Speller::open(&aff, &dic), Err(SpellError::InvalidEncoding { path, .. }) if path == aff)
+        );
+    }
+    std::fs::write(&dic, b"1\na\x80b\n").unwrap();
+    std::fs::write(&aff, b"SET ISO8859-1\n").unwrap();
+    let latin1 = Speller::open(&aff, &dic).unwrap();
+    assert!(latin1.check("a\u{80}b"));
+    assert!(!latin1.check("a€b"));
+    std::fs::write(&aff, b"SET windows-1252\n").unwrap();
+    let windows = Speller::open(&aff, &dic).unwrap();
+    assert!(windows.check("a€b"));
+    assert!(!windows.check("a\u{80}b"));
+}
+
+#[test]
+fn unsupported_byte_flag_combinations_fail_instead_of_changing_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let aff = dir.path().join("test.aff");
+    let dic = dir.path().join("test.dic");
+    std::fs::write(&dic, b"1\ncaf\xe9/AB\n").unwrap();
+    // Non-ASCII word text remains valid with ASCII two-byte flags.
+    std::fs::write(
+        &aff,
+        b"SET ISO8859-1\nFLAG long\nSFX AB Y 1\nSFX AB 0 s .\n",
+    )
+    .unwrap();
+    assert!(Speller::open(&aff, &dic).unwrap().check("cafés"));
+    for directive in [
+        b"FORBIDDENWORD A\xe9\n".as_slice(),
+        b"SFX A\xe9 Y 1\nSFX A\xe9 0 s .\n",
+        b"SFX AB Y 1\nSFX AB 0 s/A\xe9 .\n",
+        b"AF 1\nAF A\xe9\n",
+        b"COMPOUNDRULE 1\nCOMPOUNDRULE (A\xe9)\n",
+        b"CHECKCOMPOUNDPATTERN 1\nCHECKCOMPOUNDPATTERN a/A\xe9 b/AB\n",
+    ] {
+        let mut rules = b"SET ISO8859-1\nFLAG long\n".to_vec();
+        rules.extend_from_slice(directive);
+        std::fs::write(&aff, rules).unwrap();
+        assert!(
+            matches!(Speller::open(&aff, &dic), Err(SpellError::UnsupportedFlags { path, .. }) if path == aff)
+        );
+    }
+    std::fs::write(&aff, b"SET ISO8859-1\nFLAG long\n").unwrap();
+    // Slash escaped in the word is not the flag delimiter; the following slash is.
+    std::fs::write(&dic, b"1\ncaf\xe9\\/bar/A\xe9\n").unwrap();
+    assert!(
+        matches!(Speller::open(&aff, &dic), Err(SpellError::UnsupportedFlags { path, .. }) if path == dic)
+    );
+    // Non-ASCII bytes in a flag that decode as whitespace cannot be represented safely.
+    std::fs::write(&aff, b"SET ISO8859-1\nSFX \xa0 Y 1\nSFX \xa0 0 s .\n").unwrap();
+    std::fs::write(&dic, b"1\ncat\n").unwrap();
+    assert!(
+        matches!(Speller::open(&aff, &dic), Err(SpellError::UnsupportedFlags { path, .. }) if path == aff)
+    );
+    // A multibyte codec can still carry non-ASCII text and ASCII short flags.
+    let (bytes, _, errors) = encoding_rs::SHIFT_JIS.encode("1\n猫/A\n");
+    assert!(!errors);
+    std::fs::write(&aff, b"SET Shift_JIS\nSFX A Y 1\nSFX A 0 s .\n").unwrap();
+    std::fs::write(&dic, bytes).unwrap();
+    assert!(Speller::open(&aff, &dic).unwrap().check("猫s"));
+    let (bytes, _, errors) = encoding_rs::SHIFT_JIS.encode("1\n猫/犬\n");
+    assert!(!errors);
+    std::fs::write(&dic, bytes).unwrap();
+    assert!(
+        matches!(Speller::open(&aff, &dic), Err(SpellError::UnsupportedFlags { path, .. }) if path == dic)
+    );
+}

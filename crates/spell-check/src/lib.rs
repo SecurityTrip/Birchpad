@@ -20,11 +20,11 @@ use std::rc::Rc;
 use anyhow::{Context as _, Result, anyhow, bail};
 use birchpad_commands::Invocation;
 use birchpad_config::{SpellScope, SpellSettings};
-use birchpad_core::{Edit, RevisionId, Rope, Transaction};
+use birchpad_core::{Edit, Rope, Transaction};
 use birchpad_tools::spell::{self, Rules, Speller};
 use gpui_kit::{App, Context, EntityId};
 
-use birchpad_buffer::Buffer;
+use birchpad_buffer::{Buffer, DocumentVersion};
 use birchpad_editor::EditorView;
 use birchpad_ui::AppState;
 use birchpad_ui::CommandRegistry;
@@ -53,7 +53,7 @@ struct Spelling {
 }
 
 struct Cached {
-    revision: RevisionId,
+    version: DocumentVersion,
     /// The syntax tree's version: comments and strings move as it is parsed.
     syntax: Option<u64>,
     range: Range<usize>,
@@ -287,13 +287,21 @@ pub fn underlined(
     let Ok(speller) = speller(cx) else {
         return Rc::default();
     };
-    let revision = buffer.doc().revision();
+    let version = buffer.document_version();
+    let text = buffer.doc().text();
+    if range.start > range.end
+        || range.end > text.len()
+        || !text.is_char_boundary(range.start)
+        || !text.is_char_boundary(range.end)
+    {
+        return Rc::default();
+    }
     let syntax = buffer.syntax().map(|syntax| syntax.version());
     let generation = SPELLING.with(|spelling| spelling.borrow().generation);
     let settings = AppState::global(cx).settings.spell.clone();
     let cached = SPELLING.with(|spelling| {
         spelling.borrow().cache.get(&id).and_then(|cached| {
-            (cached.revision == revision
+            (cached.version == version
                 && cached.syntax == syntax
                 && cached.range == range
                 && cached.generation == generation
@@ -315,7 +323,7 @@ pub fn underlined(
         spelling.borrow_mut().cache.insert(
             id,
             Cached {
-                revision,
+                version,
                 syntax,
                 range,
                 generation,
@@ -389,26 +397,36 @@ fn add_word(word: &str, cx: &mut App) -> Result<()> {
     Ok(())
 }
 
-/// A word from the right-click menu, tied to its exact buffer revision and byte range.
+fn valid_word_range(text: &Rope, range: &Range<usize>) -> bool {
+    range.start < range.end
+        && range.end <= text.len()
+        && text.is_char_boundary(range.start)
+        && text.is_char_boundary(range.end)
+}
+
+/// A word from the right-click menu, tied to its exact document version and byte range.
 #[derive(Clone)]
 pub struct ContextWord {
     buffer: EntityId,
-    revision: RevisionId,
+    version: DocumentVersion,
     range: Range<usize>,
     word: String,
 }
 
 impl ContextWord {
     pub fn at_click(view: &EditorView, cx: &App) -> Option<Self> {
-        let (revision, range) = view.spell_context_word.clone()?;
+        let (id, version, range) = view.spell_context_word.clone()?;
         let buffer = view.buffer.read(cx);
         let doc = buffer.doc();
-        if doc.revision() != revision || range.end > doc.text().len() {
+        if view.buffer.entity_id() != id
+            || buffer.document_version() != version
+            || !valid_word_range(doc.text(), &range)
+        {
             return None;
         }
         let word = Self {
             buffer: view.buffer.entity_id(),
-            revision,
+            version,
             word: doc.text().slice(range.clone()).to_string(),
             range,
         };
@@ -419,7 +437,15 @@ impl ContextWord {
     fn is_current(&self, view: &EditorView, cx: &App) -> bool {
         let buffer = view.buffer.read(cx);
         let doc = buffer.doc();
-        if view.buffer.entity_id() != self.buffer || doc.revision() != self.revision {
+        if view.buffer.entity_id() != self.buffer
+            || buffer.document_version() != self.version
+            || !valid_word_range(doc.text(), &self.range)
+            || !doc
+                .text()
+                .slice(self.range.clone())
+                .chars()
+                .eq(self.word.chars())
+        {
             return false;
         }
         let line = birchpad_core::motion::line_of(doc.text(), self.range.start);

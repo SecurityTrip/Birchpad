@@ -1909,6 +1909,7 @@ tools:
     does-not-read: "the dictionary does not read: {reason}"
     unsupported-encoding: "unsupported dictionary encoding {encoding} in {path}"
     invalid-encoding: "invalid {encoding} dictionary data in {path}"
+    unsupported-flags: "unsupported flag representation in {encoding} dictionary {path}"
   treat-each-line-as-a-separate-string: "Treat each line as a separate string"
   xml:
     no-root: "the document does not have a root node"

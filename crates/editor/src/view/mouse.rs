@@ -2,7 +2,7 @@
 
 use std::ops::Range as ByteRange;
 
-use birchpad_core::motion::{self, line_of, line_range, line_range_with_break};
+use birchpad_core::motion::{self, line_count, line_of, line_range, line_range_with_break};
 use birchpad_core::{Edit, Range, Rope, Selection, Transaction};
 use birchpad_ui::AppState;
 use birchpad_view::{Block, BlockPoint};
@@ -153,14 +153,21 @@ impl EditorView {
         self.call_tip = None;
         self.git_context_lines = None;
         self.spell_context_word = None;
-        if let Some(layout) = &self.layout
-            && layout.text_bounds.contains(&event.position)
+        let buffer = self.buffer.read(cx);
+        let Some(layout) = self.layout.as_ref().filter(|layout| {
+            layout.buffer == self.buffer.entity_id()
+                && layout.document_version == buffer.document_version()
+        }) else {
+            // Edits/reloads can arrive between frames. The old row/byte ranges are unsafe
+            // even when spelling is disabled. Leave caret and contextual actions alone.
+            return;
+        };
+        if layout.text_bounds.contains(&event.position)
             && layout.sticky_at(event.position.y).is_none()
             && let Some(row) = layout
                 .row_at_y(event.position.y)
-                .filter(|row| !row.row.padding)
+                .filter(|row| !row.row.padding && row.row.line < line_count(buffer.doc().text()))
         {
-            let buffer = self.buffer.read(cx);
             let text = buffer.doc().text();
             let line = line_range(text, row.row.line);
             let words =
@@ -186,7 +193,13 @@ impl EditorView {
                     let (a, b) = (row.x_for(from)?, row.x_for(to)?);
                     a.min(b) <= event.position.x && event.position.x < a.max(b)
                 };
-                hit.then(|| (buffer.doc().revision(), word.clone()))
+                hit.then(|| {
+                    (
+                        self.buffer.entity_id(),
+                        buffer.document_version(),
+                        word.clone(),
+                    )
+                })
             });
         }
         let actual_line = self
@@ -194,11 +207,15 @@ impl EditorView {
             .as_ref()
             .filter(|layout| layout.sticky_at(event.position.y).is_none())
             .and_then(|layout| layout.row_at_y(event.position.y))
-            .filter(|row| !row.row.padding)
+            .filter(|row| !row.row.padding && row.row.line < line_count(buffer.doc().text()))
             .map(|row| row.row.line);
         let Some(pos) = self.position_for_point(event.position, cx) else {
             return;
         };
+        let text = self.text(cx);
+        if pos > text.len() || !text.is_char_boundary(pos) {
+            return;
+        }
         let selected = self
             .selection
             .iter()
