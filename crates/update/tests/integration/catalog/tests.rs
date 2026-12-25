@@ -281,3 +281,38 @@ fn fetches_a_dictionary_whole_or_not_at_all() {
         .collect();
     assert!(left.iter().all(|name| !name.ends_with(".part")), "{left:?}");
 }
+
+#[test]
+fn failed_validation_or_second_rename_preserves_the_dictionary_pair() {
+    let dir = tempfile::tempdir().unwrap();
+    let old_aff = dir.path().join("xx.aff");
+    let old_dic = dir.path().join("xx.dic");
+    std::fs::write(&old_aff, "first").unwrap();
+    std::fs::write(&old_dic, "second").unwrap();
+    let entry = CatalogDictionary {
+        language: "xx".into(),
+        name: "Test".into(),
+        aff: pinned("https://x.org/xx.aff", b"new"),
+        dic: pinned("https://x.org/xx.dic", b"broken"),
+    };
+    let serve = Serve(HashMap::from([
+        (entry.aff.url.clone(), b"new".to_vec()),
+        (entry.dic.url.clone(), b"broken".to_vec()),
+    ]));
+    for validation in [true, false] {
+        let result = fetch_dictionary_checked(&serve, &entry, dir.path(), &|_| {}, |aff, dic| {
+            assert_eq!(aff.extension().unwrap(), "aff");
+            assert_eq!(dic.extension().unwrap(), "dic");
+            assert_eq!(std::fs::read(&old_aff).unwrap(), b"first");
+            if validation {
+                return Err("invalid pair".into());
+            }
+            // Simulate the second publication failing after a valid download.
+            std::fs::remove_file(dic).unwrap();
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&old_aff).unwrap(), b"first");
+        assert_eq!(std::fs::read(&old_dic).unwrap(), b"second");
+    }
+}

@@ -163,6 +163,8 @@ fn install_plugin(id: &str, window: &mut Window, cx: &mut Context<Workspace>) ->
         return Ok(());
     }
     state(cx).busy.push(busy.clone());
+    let version = entry.version.clone();
+    let api = entry.api.clone();
     let work = dir.join(format!(".{id}.download"));
     let fetching = {
         let work = work.clone();
@@ -178,12 +180,12 @@ fn install_plugin(id: &str, window: &mut Window, cx: &mut Context<Workspace>) ->
             let result = fetched
                 .map_err(|error| anyhow!(error))
                 .and_then(|manifest| {
-                    let installed = birchpad_plugin::manager::install(&manifest, &dir, &settings)?;
-                    if installed.manifest.id != id {
-                        birchpad_plugin::manager::uninstall(&dir, &installed.manifest.id).ok();
-                        bail!("{}", t!("online.not-the-plugin-listed", id = id));
-                    }
-                    Ok(installed)
+                    birchpad_plugin::manager::install_checked(
+                        &manifest,
+                        &dir,
+                        &settings,
+                        Some((&id, &version, &api)),
+                    )
                 });
             std::fs::remove_dir_all(&work).ok();
             this.load_plugins(window, cx);
@@ -237,14 +239,18 @@ fn download_dictionary(
     }
     state(cx).busy.push(busy.clone());
     let fetching = cx.background_spawn(async move {
-        let (aff, dic) = catalog::fetch_dictionary(transport.as_ref(), &entry, &folder, &|_| {})?;
-        // A dictionary that does not read is not kept.
-        if let Err(error) = birchpad_tools::spell::Speller::open(&aff, &dic) {
-            std::fs::remove_file(&aff).ok();
-            std::fs::remove_file(&dic).ok();
-            return Err(error.to_string());
-        }
-        Ok(entry.name)
+        catalog::fetch_dictionary_checked(
+            transport.as_ref(),
+            &entry,
+            &folder,
+            &|_| {},
+            |aff, dic| {
+                birchpad_tools::spell::Speller::open(aff, dic)
+                    .map(|_| ())
+                    .map_err(|error| error.to_string())
+            },
+        )?;
+        Ok::<_, String>(entry.name)
     });
     cx.spawn_in(window, async move |this, cx| {
         let fetched = fetching.await;

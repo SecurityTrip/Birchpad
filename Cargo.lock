@@ -1111,6 +1111,7 @@ dependencies = [
  "birchpad-config",
  "birchpad-core",
  "birchpad-i18n",
+ "birchpad-plugin",
  "rhai",
  "serde",
  "serde_json",
