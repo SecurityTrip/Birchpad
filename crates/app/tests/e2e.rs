@@ -508,6 +508,7 @@ fn indexed_log_navigation_handles_small_and_multigigabyte_sources() {
         &["huge.log"],
         r#"
         [[step]]
+        wait_for_log_index = true
         log_line = 3
         [[step]]
         report = "distant.json"

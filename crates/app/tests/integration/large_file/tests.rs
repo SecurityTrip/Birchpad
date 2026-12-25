@@ -154,16 +154,18 @@ fn the_index_preserves_the_reading_anchor_and_rejects_late_progress(cx: &mut Tes
         (viewer, workspace.active_view(cx).unwrap(), release)
     });
     cx.run_until_parked();
-    let count = |cx: &mut gpui_kit::VisualTestContext| {
-        view.read_with(cx, |view, cx| {
-            view.buffer.read(cx).log_window().unwrap().available
-        })
+    let window = |cx: &mut gpui_kit::VisualTestContext| {
+        view.read_with(cx, |view, cx| view.buffer.read(cx).log_window().unwrap())
     };
-    assert_eq!(count(cx), 8193);
-    cx.simulate_keystrokes(&secondary("g"));
-    cx.simulate_input("9000");
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
+    assert_eq!(window(cx).available, 8193);
+    let jump = |cx: &mut gpui_kit::VisualTestContext| {
+        cx.simulate_keystrokes(&secondary("g"));
+        cx.simulate_input("9000");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+    };
+    jump(cx);
+    assert_eq!(window(cx).first_line, Some(1));
     viewer.read_with(cx, |v, _| {
         assert_eq!(
             v.notice(),
@@ -184,8 +186,10 @@ fn the_index_preserves_the_reading_anchor_and_rejects_late_progress(cx: &mut Tes
     assert_eq!(before.1.from(), 10240);
     release.send(()).unwrap();
     cx.run_until_parked();
-    assert_eq!(count(cx), 9001);
+    assert_eq!(window(cx).available, 9001);
     assert_eq!(anchor(cx), before);
+    jump(cx);
+    assert_eq!(window(cx).first_line, Some(9000));
     for cancel in [true, false] {
         let gate = workspace.update_in(cx, |workspace, window, cx| {
             workspace
@@ -194,7 +198,7 @@ fn the_index_preserves_the_reading_anchor_and_rejects_late_progress(cx: &mut Tes
             viewer.update(cx, |viewer, _| viewer.pause_after_index_prefix())
         });
         cx.run_until_parked();
-        assert_eq!(count(cx), 8193);
+        assert_eq!(window(cx).available, 8193);
         if cancel {
             viewer.update(cx, |viewer, cx| viewer.cancel_index(cx));
         } else {
@@ -207,7 +211,7 @@ fn the_index_preserves_the_reading_anchor_and_rejects_late_progress(cx: &mut Tes
         }
         gate.send(()).unwrap();
         cx.run_until_parked();
-        assert_eq!(count(cx), if cancel { 8193 } else { 1 });
+        assert_eq!(window(cx).available, if cancel { 8193 } else { 1 });
     }
     assert_eq!(active_text(&workspace, cx), "fresh");
 }

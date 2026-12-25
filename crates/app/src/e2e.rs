@@ -10,6 +10,9 @@
 //! [[step]]
 //! command = "file.save"          # a command of the registry, with optional args
 //! [[step]]
+//! wait_for_log_index = true     # require a complete active log index before this step
+//! log_line = 3
+//! [[step]]
 //! wait = 2000                    # milliseconds, for what happens outside: another launch
 //! [[step]]
 //! files = { pattern = "x", folder = ".", filters = "*.txt" }       # Find in Files
@@ -63,6 +66,7 @@ struct Step {
     wait: Option<u64>,
     wait_for_file: Option<PathBuf>,
     log_offset: Option<u64>,
+    wait_for_log_index: bool,
     log_line: Option<u64>,
     files: Option<FilesStep>,
     find_all: Option<String>,
@@ -141,7 +145,16 @@ async fn run(
     let dir = path.parent().unwrap_or(Path::new("."));
     let mut errors = Vec::new();
     for (index, step) in script.step.into_iter().enumerate() {
-        settle(window, workspace, cx).await;
+        if step.wait_for_log_index {
+            if let Err(error) = wait_for_log_index(window, workspace, cx).await {
+                let message = format!("step {}: {error:#}", index + 1);
+                eprintln!("e2e: {message}");
+                errors.push(message);
+                continue;
+            }
+        } else {
+            settle(window, workspace, cx).await;
+        }
         if let Some(marker) = &step.wait_for_file {
             let marker = dir.join(marker);
             for _ in 0..400 {
@@ -183,6 +196,38 @@ async fn run(
         }
     }
     Ok(())
+}
+
+/// A distant jump needs the whole index. A cancelled index is idle but incomplete.
+async fn wait_for_log_index(
+    window: AnyWindowHandle,
+    workspace: &Entity<Workspace>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(45);
+    cx.background_executor().timer(SETTLE).await;
+    loop {
+        let (busy, progress) = cx.update_window(window, |_, _, cx| {
+            let log = workspace.read(cx).active_log(cx).context("no active log")?;
+            let log = log.read(cx);
+            Ok::<_, anyhow::Error>((log.busy(), log.indexed_bytes()))
+        })??;
+        let timed_out = std::time::Instant::now() >= deadline;
+        if !busy || timed_out {
+            if !busy && progress.is_some_and(|(scanned, total)| scanned == total) {
+                return Ok(());
+            }
+            let state = if busy { "timed out" } else { "stopped" };
+            let detail = match progress {
+                Some((scanned, total)) => format!("{scanned}/{total} bytes indexed"),
+                None => "no source loaded".to_owned(),
+            };
+            bail!("log index {state}: {detail}");
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(50))
+            .await;
+    }
 }
 
 /// Waits for a frame or two, then for document I/O and background searches to settle

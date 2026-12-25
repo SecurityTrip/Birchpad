@@ -330,6 +330,11 @@ impl LargeFileViewer {
         self.busy || self.index.running
     }
 
+    #[cfg(feature = "e2e")]
+    pub(crate) fn indexed_bytes(&self) -> Option<(u64, u64)> {
+        Some((self.index.lines.scanned(), self.file.as_ref()?.len()))
+    }
+
     #[cfg(feature = "test-support")]
     pub fn preview_text(&self) -> Option<&str> {
         self.page.as_ref().map(|page| page.text.as_str())
