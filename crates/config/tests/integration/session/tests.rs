@@ -171,26 +171,28 @@ fn private_files_replace_atomically() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+fn save_draft(slot: &SessionSlot, path: Option<&Path>, text: &str) {
+    let mut state = Session::new();
+    state.documents.push(SessionDocument {
+        backup: Some("draft".into()),
+        modified: true,
+        untitled: path.is_none().then_some(1),
+        path: path.map(Path::to_owned),
+        ..Default::default()
+    });
+    state.main_view.tabs.push(SessionTab::default());
+    write_private(&slot.directory().join("backup/draft"), text.as_bytes()).unwrap();
+    state.save(&slot.directory().join("session.toml")).unwrap();
+}
+
 #[test]
 fn concurrent_instances_preserve_both_drafts_and_only_adopt_closed_slots() {
     let data = tempfile::tempdir().unwrap();
-    let save = |slot: &SessionSlot, text: &str| {
-        let mut state = Session::new();
-        state.documents.push(SessionDocument {
-            backup: Some("draft".into()),
-            modified: true,
-            untitled: Some(1),
-            ..Default::default()
-        });
-        state.main_view.tabs.push(SessionTab::default());
-        write_private(&slot.directory().join("backup/draft"), text.as_bytes()).unwrap();
-        state.save(&slot.directory().join("session.toml")).unwrap();
-    };
     let a = SessionSlot::acquire(data.path()).unwrap();
     let b = SessionSlot::acquire(data.path()).unwrap();
     assert_ne!(a.directory(), b.directory());
-    save(&a, "one");
-    save(&b, "two");
+    save_draft(&a, None, "one");
+    save_draft(&b, None, "two");
     drop(a);
     let a = SessionSlot::acquire(data.path()).unwrap();
     assert_eq!(
@@ -213,6 +215,68 @@ fn concurrent_instances_preserve_both_drafts_and_only_adopt_closed_slots() {
         assert_eq!(restored.main_view.tabs[1].document, 1);
     }
 }
+
+#[test]
+fn independent_edits_of_the_same_file_recover_as_two_distinct_documents() {
+    let data = tempfile::tempdir().unwrap();
+    let file = data.path().join("shared.txt");
+    fs::write(&file, "original").unwrap();
+    let primary = SessionSlot::acquire(data.path()).unwrap();
+    let secondary = SessionSlot::acquire(data.path()).unwrap();
+    save_draft(&primary, Some(&file), "first edit");
+    save_draft(&secondary, Some(&file), "second edit");
+    drop((primary, secondary));
+
+    let owner = SessionSlot::acquire(data.path()).unwrap();
+    let restored = Session::read(&owner.directory().join("session.toml")).unwrap();
+    assert_eq!(restored.documents.len(), 2);
+    let first = &restored.documents[0];
+    let second = &restored.documents[1];
+    assert_eq!(first.path.as_ref(), Some(&file));
+    assert_eq!(second.path, None);
+    assert_eq!(second.title, Some(file.display().to_string()));
+    assert!(first.modified && second.modified);
+    assert_ne!(first.backup, second.backup);
+    for (doc, expected) in [(first, "first edit"), (second, "second edit")] {
+        let backup = owner
+            .directory()
+            .join("backup")
+            .join(doc.backup.as_ref().unwrap());
+        assert_eq!(fs::read_to_string(backup).unwrap(), expected);
+    }
+    assert_eq!(fs::read_to_string(file).unwrap(), "original");
+}
+
+#[test]
+fn failed_adoption_preserves_the_secondary_until_the_primary_can_recover() {
+    let data = tempfile::tempdir().unwrap();
+    let primary = SessionSlot::acquire(data.path()).unwrap();
+    let secondary = SessionSlot::acquire(data.path()).unwrap();
+    save_draft(&secondary, None, "only copy");
+    let source = secondary.directory().to_owned();
+    let target = primary.directory().join("session.toml");
+    drop((primary, secondary));
+
+    fs::write(&target, "unreadable = [").unwrap();
+    assert!(SessionSlot::acquire(data.path()).is_err());
+    assert_eq!(fs::read_to_string(&target).unwrap(), "unreadable = [");
+    assert!(source.join("session.toml").is_file());
+    assert_eq!(
+        fs::read_to_string(source.join("backup/draft")).unwrap(),
+        "only copy"
+    );
+
+    fs::remove_file(&target).unwrap();
+    let primary = SessionSlot::acquire(data.path()).unwrap();
+    let restored = Session::read(&target).unwrap();
+    let copy = primary
+        .directory()
+        .join("backup")
+        .join(restored.backup_names().next().unwrap());
+    assert_eq!(fs::read_to_string(copy).unwrap(), "only copy");
+    assert!(!source.join("session.toml").exists());
+}
+
 #[test]
 fn long_draft_names_leave_space_for_temporary_suffixes() {
     let dir = tempfile::tempdir().unwrap();
