@@ -346,3 +346,30 @@ fn nameless_paths_and_moves_into_a_file_are_refused() {
     assert!(move_into(&root.join("source.txt"), &root.join("not-a-directory")).is_err());
     assert_eq!(fs::read(root.join("source.txt")).unwrap(), b"source.txt");
 }
+
+#[test]
+fn cross_volume_copy_never_publishes_a_partial_tree() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("src");
+    let target = dir.path().join("dest");
+    fs::create_dir(&source).unwrap();
+    fs::write(source.join("kept"), "here").unwrap();
+    let link = source.join("link");
+    #[cfg(unix)]
+    let linked = std::os::unix::fs::symlink(dir.path(), &link).is_ok();
+    #[cfg(windows)]
+    let linked = std::os::windows::fs::symlink_dir(dir.path(), &link).is_ok();
+    if linked {
+        assert!(copy_for_move(&source, &target).is_err());
+        assert!(!target.exists());
+        assert!(link.is_symlink());
+        #[cfg(windows)]
+        fs::remove_dir(&link).unwrap();
+        #[cfg(unix)]
+        fs::remove_file(&link).unwrap();
+    }
+    copy_for_move(&source, &target).unwrap();
+    assert_eq!(fs::read(target.join("kept")).unwrap(), b"here");
+    assert!(copy_for_move(&source, &target).is_err());
+    assert!(source.join("kept").is_file());
+}

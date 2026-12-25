@@ -13,6 +13,8 @@ mod policy;
 mod project;
 mod session;
 mod session_names;
+mod session_slot;
+pub use session_slot::SessionSlot;
 mod settings;
 mod state;
 mod write;

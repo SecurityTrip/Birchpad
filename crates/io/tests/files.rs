@@ -489,3 +489,14 @@ fn large_file_loads_quickly() {
         std::time::Duration::from_secs(4),
     );
 }
+
+#[test]
+fn recovery_names_are_bounded_independently_of_the_leaf() {
+    let dir = temp_dir();
+    let file = dir.path().join("x".repeat(240));
+    fs::write(&file, "old").unwrap();
+    let recovery = dir.path().join("recovery");
+    save(&file, b"new", Some(&recovery)).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), b"new");
+    assert!(pending_recoveries(&recovery).is_empty());
+}

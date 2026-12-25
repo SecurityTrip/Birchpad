@@ -353,6 +353,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         let buffer = view.read(cx).buffer.clone();
+        crate::file_ops::ensure_writable_snapshot(&buffer, crate::file_ops::SaveMode::SaveAs, cx)?;
         if buffer.read(cx).path() == Some(target) {
             self.save(view.clone(), crate::file_ops::SaveMode::Save, window, cx)
                 .detach();
@@ -367,12 +368,26 @@ impl Workspace {
                 )
             );
         }
+        let lease = self.saves.reserve(target)?;
         let doc = buffer.read(cx).doc();
-        let format = doc.format();
-        let bytes = birchpad_io::encode_document(doc.text(), format)
-            .map_err(|problem| anyhow!("{problem}"))?;
+        let (text, format) = (doc.text().clone(), doc.format());
         let recovery = AppState::global(cx).recovery_dir();
-        birchpad_io::save(target, &bytes, recovery.as_deref()).map_err(|error| anyhow!(error))?;
+        let target = target.to_owned();
+        cx.spawn_in(window, async move |_, cx| {
+            let _lease = lease;
+            let result = cx
+                .background_spawn(async move {
+                    let bytes = birchpad_io::encode_document(&text, format)?;
+                    birchpad_io::save(&target, &bytes, recovery.as_deref())?;
+                    Ok::<_, anyhow::Error>(())
+                })
+                .await;
+            if let Err(error) = result {
+                cx.update(|window, cx| report_error(&error, window, cx))
+                    .ok();
+            }
+        })
+        .detach();
         Ok(())
     }
 
@@ -395,17 +410,10 @@ impl Workspace {
         if target == path {
             return Ok(());
         }
-        // A new name that differs only in case is the same file on Windows and macOS.
-        let same_file = target
-            .to_string_lossy()
-            .eq_ignore_ascii_case(&path.to_string_lossy());
-        if target.exists() && !same_file {
-            bail!(
-                "{}",
-                t!("file-commands.already-exists", path = target.display())
-            );
-        }
-        if self.view_for_path(&target, cx).is_some() {
+        if self
+            .view_for_path(&target, cx)
+            .is_some_and(|other| other.read(cx).buffer != buffer)
+        {
             bail!(
                 "{}",
                 t!(
@@ -414,16 +422,7 @@ impl Workspace {
                 )
             );
         }
-        std::fs::rename(&path, &target).map_err(|error| {
-            anyhow!(
-                "{}",
-                t!(
-                    "file-commands.cannot-rename",
-                    path = path.display(),
-                    error = error
-                )
-            )
-        })?;
+        let target = birchpad_io::rename(&path, name)?;
         buffer.update(cx, |buffer, cx| buffer.renamed(target, cx));
         self.sync_watches(cx);
         self.refresh_menus(cx);
@@ -467,16 +466,20 @@ impl Workspace {
             let Some(path) = buffer.path().map(Path::to_owned) else {
                 continue;
             };
-            if path.starts_with(removed) && !buffer.is_modified() {
-                self.close_view(&view, window, cx);
-                AppState::remove_recent(&path, cx);
+            if path.starts_with(removed) {
+                if buffer.is_modified() {
+                    let entity = view.read(cx).buffer.clone();
+                    entity.update(cx, |buffer, cx| buffer.keep_deleted(cx));
+                } else {
+                    self.close_view(&view, window, cx);
+                    AppState::remove_recent(&path, cx);
+                }
             }
         }
         self.refresh_menus(cx);
     }
 
-    /// File > Move to Recycle Bin: after asking, the file goes to the recycle bin and its tabs
-    /// close.
+    /// Move the file to the recycle bin after confirmation. Dirty tabs keep their text.
     pub fn move_to_recycle_bin(
         &mut self,
         view: &Entity<EditorView>,
@@ -520,16 +523,7 @@ impl Workspace {
                 )
             });
             this.update_in(cx, |this, window, cx| match result {
-                Ok(()) => {
-                    for view in this.all_views(cx) {
-                        if view.read(cx).buffer == buffer {
-                            this.close_view(&view, window, cx);
-                        }
-                    }
-                    // A file in the recycle bin is not a recent file.
-                    AppState::remove_recent(&path, cx);
-                    this.refresh_menus(cx);
-                }
+                Ok(()) => this.close_removed(&path, window, cx),
                 Err(error) => report_error(&error, window, cx),
             })
             .ok();

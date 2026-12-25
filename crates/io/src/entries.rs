@@ -80,11 +80,102 @@ pub fn create_folder(folder: &Path, name: &str) -> Result<PathBuf, EntryError> {
     Ok(path)
 }
 
-/// Whether `a` and `b` name the same entry on a system whose names ignore case (Windows and
-/// macOS): the same path but for case.
-fn same_but_case(a: &Path, b: &Path) -> bool {
-    (cfg!(windows) || cfg!(target_os = "macos"))
-        && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+/// Physical identity, without retaining one file handle per search hit.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum FileKey {
+    File(u64, u64),
+    Path(PathBuf),
+}
+
+pub fn file_key(path: &Path) -> FileKey {
+    #[cfg(unix)]
+    if let Ok(meta) = std::fs::metadata(path) {
+        use std::os::unix::fs::MetadataExt as _;
+        return FileKey::File(meta.dev(), meta.ino());
+    }
+    #[cfg(windows)]
+    if let Ok(handle) = winapi_util::Handle::from_path_any(path)
+        && let Ok(info) = winapi_util::file::information(&handle)
+        && info.file_index() != 0
+    {
+        return FileKey::File(info.volume_serial_number(), info.file_index());
+    }
+    let path = path
+        .canonicalize()
+        .ok()
+        .or_else(|| Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?)))
+        .unwrap_or_else(|| path.to_owned());
+    #[cfg(windows)]
+    let path = path
+        .to_str()
+        .map(|s| PathBuf::from(s.to_lowercase()))
+        .unwrap_or(path);
+    FileKey::Path(path)
+}
+
+fn case_change(source: &Path, target: &Path) -> bool {
+    let (Some(a), Some(b)) = (source.file_name(), target.file_name()) else {
+        return false;
+    };
+    if a.to_string_lossy().to_lowercase() != b.to_string_lossy().to_lowercase()
+        || file_key(source) != file_key(target)
+    {
+        return false;
+    }
+    // On a case-sensitive volume even two links to one inode are distinct entries.
+    let parent = source
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    std::fs::read_dir(parent)
+        .is_ok_and(|mut entries| entries.all(|e| e.is_ok_and(|entry| entry.file_name() != b)))
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn rename_unused(source: &Path, target: &Path) -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    Ok(renameat_with(
+        CWD,
+        source,
+        CWD,
+        target,
+        RenameFlags::NOREPLACE,
+    )?)
+}
+
+#[cfg(windows)]
+#[allow(
+    unsafe_code,
+    reason = "MoveFileExW refuses replacement, unlike std::fs::rename"
+)]
+fn rename_unused(source: &Path, target: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt as _;
+    let wide = |path: &Path| -> io::Result<Vec<u16>> {
+        let mut units: Vec<_> = path.as_os_str().encode_wide().collect();
+        if units.contains(&0) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        units.push(0);
+        Ok(units)
+    };
+    let from = wide(source)?;
+    let to = wide(target)?;
+    // SAFETY: both strings are NUL-terminated and live for the call.
+    if unsafe {
+        windows_sys::Win32::Storage::FileSystem::MoveFileExW(from.as_ptr(), to.as_ptr(), 0)
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+fn rename_unused(source: &Path, target: &Path) -> io::Result<()> {
+    if std::fs::symlink_metadata(target).is_ok() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    std::fs::rename(source, target)
 }
 
 /// Gives the file or folder `path` the name `name` in its folder; the new path. A name another
@@ -96,10 +187,14 @@ pub fn rename(path: &Path, name: &str) -> Result<PathBuf, EntryError> {
         return Ok(target);
     }
     std::fs::symlink_metadata(path).map_err(EntryError::io(path))?;
-    if std::fs::symlink_metadata(&target).is_ok() && !same_but_case(path, &target) {
-        return Err(EntryError::AlreadyExists(target));
+    if std::fs::symlink_metadata(&target).is_ok() {
+        if !case_change(path, &target) {
+            return Err(EntryError::AlreadyExists(target));
+        }
+        std::fs::rename(path, &target).map_err(EntryError::io(path))?;
+    } else {
+        rename_unused(path, &target).map_err(EntryError::io(&target))?;
     }
-    std::fs::rename(path, &target).map_err(EntryError::io(path))?;
     Ok(target)
 }
 
@@ -126,7 +221,10 @@ pub fn free_name(folder: &Path, name: &str) -> PathBuf {
 
 /// Refuses to put the folder `source` in `folder` when `folder` is it or inside it.
 fn check_not_into_itself(source: &Path, folder: &Path) -> Result<(), EntryError> {
-    if source.is_dir() && folder.starts_with(source) {
+    if source.is_dir()
+        && (folder.starts_with(source)
+            || matches!((source.canonicalize(),folder.canonicalize()),(Ok(from),Ok(to)) if to.starts_with(&from)))
+    {
         return Err(EntryError::IntoItself(source.to_owned()));
     }
     Ok(())
@@ -169,6 +267,54 @@ fn copy_entry(source: &Path, target: &Path) -> Result<(), EntryError> {
     Ok(())
 }
 
+/// A cross-device move may only remove its source after *all* entries
+/// have been transferred. Copies for duplication deliberately skip links.
+pub fn copy_for_move(source: &Path, target: &Path) -> Result<(), EntryError> {
+    fn copy(from: &Path, to: &Path) -> io::Result<()> {
+        let metadata = std::fs::symlink_metadata(from)?;
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt as _;
+            if metadata.file_attributes()
+                & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT
+                != 0
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    format!(
+                        "cannot move reparse point across volumes: {}",
+                        from.display()
+                    ),
+                ));
+            }
+        }
+        let ty = metadata.file_type();
+        if ty.is_file() {
+            std::fs::copy(from, to)?;
+        } else if ty.is_dir() {
+            std::fs::create_dir(to)?;
+            for entry in std::fs::read_dir(from)? {
+                let entry = entry?;
+                copy(&entry.path(), &to.join(entry.file_name()))?;
+            }
+        } else {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                format!(
+                    "cannot move link or special file across volumes: {}",
+                    from.display()
+                ),
+            ));
+        }
+        Ok(())
+    }
+    let parent = target.parent().unwrap_or(Path::new("."));
+    let work = tempfile::tempdir_in(parent).map_err(EntryError::io(parent))?;
+    let staged = work.path().join("copy");
+    copy(source, &staged).map_err(EntryError::io(source))?;
+    rename_unused(&staged, target).map_err(EntryError::io(target))
+}
+
 /// Moves the file or folder `source` into `folder`, under its own name; the new path. A name
 /// taken there is refused; `source` already in `folder` stays where it is. Between drives,
 /// it is copied and then removed.
@@ -185,10 +331,10 @@ pub fn move_into(source: &Path, folder: &Path) -> Result<PathBuf, EntryError> {
     if std::fs::symlink_metadata(&target).is_ok() {
         return Err(EntryError::AlreadyExists(target));
     }
-    match std::fs::rename(source, &target) {
+    match rename_unused(source, &target) {
         Ok(()) => Ok(target),
         Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
-            copy_entry(source, &target)?;
+            copy_for_move(source, &target)?;
             let removed = if source.is_dir() {
                 std::fs::remove_dir_all(source)
             } else {

@@ -4,7 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 use birchpad_core::{Encoding, Format, LineEnding, Rope};
 
@@ -373,15 +373,8 @@ pub struct Recovery {
 
 fn write_recovery(dir: &Path, target: &Path, bytes: &[u8]) -> io::Result<Recovery> {
     fs::create_dir_all(dir)?;
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or_default();
-    let name = target
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let id = format!("{stamp}-{}-{name}", std::process::id());
+    // The original name is in the sidecar. A prefix on a valid 255-byte leaf can exceed NAME_MAX.
+    let id = uuid::Uuid::new_v4();
     let data = dir.join(format!("{id}.data"));
     let path_file = dir.join(format!("{id}.path"));
     let mut file = File::create(&data)?;

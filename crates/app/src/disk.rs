@@ -386,7 +386,7 @@ async fn tail(buffer: &Entity<Buffer>, path: &Path, now: DiskStamp, cx: &mut Asy
     });
     let path = path.to_owned();
     let appended = match (disk, head) {
-        (Some(disk), Some(head)) if now.len >= disk.len => {
+        (Some(disk), Some(head)) if now.len > disk.len => {
             cx.background_spawn(async move {
                 if !head.matches(&path).ok()? {
                     return None;
@@ -397,14 +397,15 @@ async fn tail(buffer: &Entity<Buffer>, path: &Path, now: DiskStamp, cx: &mut Asy
                     len: disk.len + used as u64,
                     modified: now.modified,
                 };
-                Some((text, read))
+                let updated = head.extended(&path, read.len).ok()?;
+                Some((text, read, updated))
             })
             .await
         }
         _ => None,
     };
     buffer.update(cx, |buffer, cx| match appended {
-        Some((text, read)) => buffer.append_from_disk(&text, read, true, cx),
+        Some((text, read, updated)) => buffer.append_from_disk(&text, read, updated, true, cx),
         None => buffer.reload(true, cx),
     });
 }

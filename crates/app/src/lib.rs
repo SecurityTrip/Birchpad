@@ -377,9 +377,9 @@ pub fn run() {
                 // backups, the unsaved changes too) is saved.
                 let quitting = workspace.downgrade();
                 cx.on_app_quit(move |cx| {
-                    quitting
-                        .update(cx, |workspace, cx| workspace.save_session_for_quit(cx))
-                        .ok();
+                    if let Ok(Err(error))=quitting.update(cx, |workspace,cx| workspace.save_session_for_quit(cx)){
+                        eprintln!("session: {error:#}");
+                    }
                     // Language servers are processes of their own: they stop with Birchpad.
                     language_servers::stop_all_now(cx);
                     async {}

@@ -31,8 +31,8 @@ pub use encoding::{
     CHARACTER_SETS, display_name, encoding_name, from_code_page, parse_encoding, system_ansi,
 };
 pub use entries::{
-    EntryError, check_name, copy_into, create_file, create_folder, duplicate, free_name, move_into,
-    relocated, rename,
+    EntryError, FileKey, check_name, copy_for_move, copy_into, create_file, create_folder,
+    duplicate, file_key, free_name, move_into, relocated, rename,
 };
 pub use file::{
     FileInfo, LoadOptions, LoadedFile, MAX_FILE_SIZE, ReadError, Recovery, SaveError, decode_file,

@@ -170,3 +170,76 @@ fn private_files_replace_atomically() {
     }
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn concurrent_instances_preserve_both_drafts_and_only_adopt_closed_slots() {
+    let data = tempfile::tempdir().unwrap();
+    let save = |slot: &SessionSlot, text: &str| {
+        let mut state = Session::new();
+        state.documents.push(SessionDocument {
+            backup: Some("draft".into()),
+            modified: true,
+            untitled: Some(1),
+            ..Default::default()
+        });
+        state.main_view.tabs.push(SessionTab::default());
+        write_private(&slot.directory().join("backup/draft"), text.as_bytes()).unwrap();
+        state.save(&slot.directory().join("session.toml")).unwrap();
+    };
+    let a = SessionSlot::acquire(data.path()).unwrap();
+    let b = SessionSlot::acquire(data.path()).unwrap();
+    assert_ne!(a.directory(), b.directory());
+    save(&a, "one");
+    save(&b, "two");
+    drop(a);
+    let a = SessionSlot::acquire(data.path()).unwrap();
+    assert_eq!(
+        Session::load(&a.directory().join("session.toml"))
+            .unwrap()
+            .documents
+            .len(),
+        1
+    );
+    drop(b);
+    drop(a);
+    for _ in 0..2 {
+        let owner = SessionSlot::acquire(data.path()).unwrap();
+        let restored = Session::load(&owner.directory().join("session.toml")).unwrap();
+        let texts: Vec<_> = restored
+            .backup_names()
+            .map(|name| fs::read_to_string(owner.directory().join("backup").join(name)).unwrap())
+            .collect();
+        assert_eq!(texts, ["one", "two"]);
+        assert_eq!(restored.main_view.tabs[1].document, 1);
+    }
+}
+#[test]
+fn long_draft_names_leave_space_for_temporary_suffixes() {
+    let dir = tempfile::tempdir().unwrap();
+    for display in ["n".repeat(250), "界".repeat(90), "📝".repeat(100)] {
+        let name = backup_name(&display);
+        assert!(name.len() + 4 <= 255);
+        write_private(&dir.path().join(&name), b"ok").unwrap();
+        assert_eq!(fs::read(dir.path().join(name)).unwrap(), b"ok");
+    }
+}
+
+#[test]
+fn managed_session_only_retires_its_own_superseded_backups() {
+    let temp = tempfile::tempdir().unwrap();
+    let manifest = temp.path().join("session.toml");
+    let backups = temp.path().join("backup");
+    let mut one = Session::new();
+    one.documents.push(SessionDocument {
+        backup: Some("old".into()),
+        ..Default::default()
+    });
+    write_private(&backups.join("old"), b"older").unwrap();
+    write_private(&backups.join("unrelated"), b"other").unwrap();
+    one.save_managed(&manifest, &backups).unwrap();
+    Session::new().save_managed(&manifest, &backups).unwrap();
+    assert!(backups.join("old").exists());
+    Session::new().save_managed(&manifest, &backups).unwrap();
+    assert!(!backups.join("old").exists());
+    assert_eq!(fs::read(backups.join("unrelated")).unwrap(), b"other");
+}

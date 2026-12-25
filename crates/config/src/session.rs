@@ -184,6 +184,30 @@ impl Session {
         fs::rename(&temporary, path)
     }
 
+    /// Rotate a managed session and retire only backups owned by the
+    /// displaced fallback. Never sweep files a different writer may own.
+    pub fn save_managed(&self, path: &Path, backups: &Path) -> io::Result<()> {
+        let retiring = path
+            .is_file()
+            .then(|| Self::read(&previous(path)).ok())
+            .flatten();
+        self.save(path)?;
+        if let Some(retiring) = retiring
+            && let Ok(fallback) = Self::read(&previous(path))
+        {
+            let keep: std::collections::HashSet<_> =
+                self.backup_names().chain(fallback.backup_names()).collect();
+            for name in retiring.backup_names() {
+                if !keep.contains(name)
+                    && Path::new(name).file_name() == Some(std::ffi::OsStr::new(name))
+                {
+                    let _ = fs::remove_file(backups.join(name));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Names in the backup folder this session uses.
     pub fn backup_names(&self) -> impl Iterator<Item = &str> {
         self.documents

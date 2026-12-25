@@ -6,18 +6,19 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use birchpad_config::{
     LanguageName, Session, SessionDocument, SessionTab, SessionView, write_private,
 };
-use birchpad_core::{Document, Encoding, Format, Range, RevisionId, Rope, Selection};
+use birchpad_core::{Document, Format, Range, Rope, Selection};
 use birchpad_io::LoadOptions;
 use gpui_kit::{App, AppContext as _, Context, Entity, Task, Window, px};
 
 use crate::app_state::{AppState, SessionPaths};
-use crate::buffer::{Backup, Buffer, ReadOnly};
+use crate::buffer::{Backup, Buffer, DocumentVersion, ReadOnly};
 use crate::commands::{CommandRegistry, Register as _};
 use crate::editor::{EditorView, ViewState};
 use crate::pane::TabMarks;
@@ -65,15 +66,10 @@ pub fn register_commands(registry: &mut CommandRegistry) {
 pub struct SessionState {
     /// The session last written, to skip writing it again unchanged.
     written: Option<String>,
-    /// Backup copies the last written session uses: kept until the next one is written, as the
-    /// previous session still names them.
-    names: HashSet<String>,
-    writing: bool,
-    /// Backup copies only the previous session used are still on disk.
-    stale_backups: bool,
-    /// The session was saved for quitting; quitting again does not save it again.
-    saved_for_quit: bool,
+    pending: Option<(Arc<Snapshot>, Written)>,
     timer: Option<Task<()>>,
+    interval: Option<Duration>,
+    settings_observer: Option<gpui_kit::Subscription>,
     /// Files of the restored session that could not be read (Remember inaccessible files):
     /// they stay in the sessions written, to open once they can be.
     pub inaccessible: Vec<SessionDocument>,
@@ -81,21 +77,28 @@ pub struct SessionState {
 
 /// What a snapshot writes: backup copies of unsaved text, then the session.
 pub struct Snapshot {
+    result: OnceLock<Result<(), String>>,
     paths: SessionPaths,
     backups: Vec<(PathBuf, Rope)>,
     session: Option<Session>,
-    /// Backup copies to keep; any other file in the backup folder is removed.
-    keep: HashSet<String>,
 }
 
 /// What the workspace records once a snapshot is written.
 pub struct Written {
-    backups: Vec<(Entity<Buffer>, String, RevisionId)>,
+    backups: Vec<(Entity<Buffer>, String, DocumentVersion)>,
     session: Option<String>,
-    names: HashSet<String>,
 }
 
 impl Snapshot {
+    /// The final flush and the periodic task can both drive the same operation.
+    /// No GUI work is needed to finish it, even during an OS shutdown.
+    pub(crate) fn run(&self) -> Result<()> {
+        self.result
+            .get_or_init(|| self.write().map_err(|e| format!("{e:#}")))
+            .clone()
+            .map_err(anyhow::Error::msg)
+    }
+
     /// Writes the backup copies, then the session, then removes backup copies neither the
     /// session nor the previous one uses.
     fn write(&self) -> Result<()> {
@@ -105,17 +108,8 @@ impl Snapshot {
         }
         if let Some(session) = &self.session {
             session
-                .save(&self.paths.file)
+                .save_managed(&self.paths.file, &self.paths.backups)
                 .with_context(|| format!("cannot save {}", self.paths.file.display()))?;
-        }
-        if let Ok(entries) = std::fs::read_dir(&self.paths.backups) {
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                let is_file = entry.file_type().is_ok_and(|kind| kind.is_file());
-                if is_file && !self.keep.contains(&name) {
-                    std::fs::remove_file(entry.path()).ok();
-                }
-            }
         }
         Ok(())
     }
@@ -217,7 +211,14 @@ impl Workspace {
 
     /// Gives every buffer with unsaved text a backup copy, and plans writing those that changed
     /// and the session if it changed. `None` when there is nothing to write.
-    fn plan_snapshot(&mut self, cx: &mut Context<Self>) -> Option<(Snapshot, Written)> {
+    fn plan_snapshot(
+        &mut self,
+        final_flush: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<(Snapshot, Written)> {
+        if !AppState::global(cx).backs_up_unsaved() {
+            return None;
+        }
         let paths = AppState::global(cx).session_paths()?;
         let mut backups = Vec::new();
         let mut written = Vec::new();
@@ -237,12 +238,14 @@ impl Workspace {
                     return;
                 }
                 let display_name = buffer.display_name();
-                let revision = buffer.doc().revision();
+                let revision = buffer.document_version();
                 let backup = buffer.backup.get_or_insert_with(|| Backup {
                     name: birchpad_config::backup_name(&display_name),
                     revision: None,
                 });
-                if backup.revision != Some(revision) {
+                if backup.revision != Some(revision)
+                    || (final_flush && !paths.backups.join(&backup.name).is_file())
+                {
                     let name = backup.name.clone();
                     backups.push((paths.backups.join(&name), buffer.doc().text().clone()));
                     written.push((entity.clone(), name, revision));
@@ -251,38 +254,26 @@ impl Workspace {
         }
         let session = self.session(true, cx);
         let toml = session.to_toml();
-        let changed = self.session_state.written.as_deref() != Some(toml.as_str());
-        if backups.is_empty() && !changed && !self.session_state.stale_backups {
+        let changed = self.session_state.written.as_deref() != Some(toml.as_str())
+            || (final_flush && !paths.file.is_file());
+        if backups.is_empty() && !changed {
             return None;
         }
-        let names: HashSet<String> = session.backup_names().map(str::to_owned).collect();
-        // While the previous session is the fallback, its copies stay; the next snapshot
-        // removes them.
-        let keep: HashSet<String> = if changed {
-            names.union(&self.session_state.names).cloned().collect()
-        } else {
-            names.clone()
-        };
         Some((
             Snapshot {
+                result: OnceLock::new(),
                 paths,
                 backups,
                 session: changed.then_some(session),
-                keep,
             },
             Written {
                 backups: written,
                 session: changed.then_some(toml),
-                names,
             },
         ))
     }
 
-    fn finish_snapshot(&mut self, written: Written, result: Result<()>, cx: &mut Context<Self>) {
-        if let Err(error) = result {
-            eprintln!("session: {error:#}");
-            return;
-        }
+    fn finish_snapshot(&mut self, written: Written, cx: &mut Context<Self>) {
         for (buffer, name, revision) in written.backups {
             buffer.update(cx, |buffer, _| {
                 if let Some(backup) = &mut buffer.backup
@@ -293,16 +284,16 @@ impl Workspace {
             });
         }
         if written.session.is_some() {
-            self.session_state.stale_backups = !self.session_state.names.is_subset(&written.names);
             self.session_state.written = written.session;
-            self.session_state.names = written.names;
-        } else {
-            self.session_state.stale_backups = false;
         }
     }
 
     /// At startup: the documents of the last session, or an empty "new 1".
     pub fn restore_last_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Err(error) = cx.global_mut::<AppState>().claim_session() {
+            cx.global_mut::<AppState>().no_session = true;
+            report_error(&error.into(), window, cx);
+        }
         let restored = AppState::global(cx)
             .session_paths()
             .and_then(|paths| {
@@ -315,75 +306,146 @@ impl Workspace {
         }
     }
 
-    /// Writes the snapshot now, on this thread (quitting).
-    pub fn write_snapshot_now(&mut self, cx: &mut Context<Self>) {
-        if let Some((snapshot, written)) = self.plan_snapshot(cx) {
-            let result = snapshot.write();
-            self.finish_snapshot(written, result, cx);
+    pub(crate) fn finish_pending(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        if let Some((snapshot, written)) = self.session_state.pending.take() {
+            snapshot.run()?;
+            self.finish_snapshot(written, cx);
         }
+        Ok(())
     }
 
-    /// Writes the snapshot in the background, unless a write is still running.
+    pub(crate) fn pending_snapshot(&self) -> Option<Arc<Snapshot>> {
+        self.session_state
+            .pending
+            .as_ref()
+            .map(|(job, _)| job.clone())
+    }
+
+    /// Complete any previous write before comparing revisions, even after undo.
+    pub fn write_snapshot_now(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        self.finish_pending(cx)?;
+        if let Some((snapshot, written)) = self.plan_snapshot(true, cx) {
+            snapshot.write()?;
+            self.finish_snapshot(written, cx);
+        }
+        Ok(())
+    }
+
     pub fn write_snapshot_later(&mut self, cx: &mut Context<Self>) -> Task<()> {
-        if self.session_state.writing {
+        if self.session_state.pending.is_some() {
             return Task::ready(());
         }
-        let Some((snapshot, written)) = self.plan_snapshot(cx) else {
+        let Some((snapshot, written)) = self.plan_snapshot(false, cx) else {
             return Task::ready(());
         };
-        self.session_state.writing = true;
+        let job = Arc::new(snapshot);
+        self.session_state.pending = Some((job.clone(), written));
+        let window = self.window;
         cx.spawn(async move |this, cx| {
-            let result = cx.background_spawn(async move { snapshot.write() }).await;
-            this.update(cx, |this, cx| {
-                this.session_state.writing = false;
-                this.finish_snapshot(written, result, cx);
+            let worker = job.clone();
+            cx.background_spawn(async move {
+                let _ = worker.run();
             })
-            .ok();
+            .await;
+            let result = this.update(cx, |this, cx| {
+                if this
+                    .pending_snapshot()
+                    .is_some_and(|current| Arc::ptr_eq(&current, &job))
+                {
+                    this.finish_pending(cx)?;
+                }
+                Ok::<_, anyhow::Error>(())
+            });
+            if let Ok(Err(error)) = result
+                && let Some(window) = window
+            {
+                cx.update_window(window, |_, window, cx| report_error(&error, window, cx))
+                    .ok();
+            }
         })
     }
 
-    /// Backs up unsaved changes every `session.backup-interval-seconds`, if they are backed up.
     pub fn start_backups(&mut self, cx: &mut Context<Self>) {
+        if self.session_state.settings_observer.is_none() {
+            self.session_state.settings_observer =
+                Some(cx.observe_global::<AppState>(Self::configure_backups));
+        }
+        self.configure_backups(cx);
+    }
+
+    fn configure_backups(&mut self, cx: &mut Context<Self>) {
         let state = AppState::global(cx);
-        if !state.backs_up_unsaved() {
+        let interval = state.backs_up_unsaved().then(|| {
+            Duration::from_secs(u64::from(
+                state.settings.session.backup_interval_seconds.max(1),
+            ))
+        });
+        if interval == self.session_state.interval {
             return;
         }
-        let seconds = state.settings.session.backup_interval_seconds.max(1);
-        let interval = Duration::from_secs(u64::from(seconds));
+        self.session_state.interval = interval;
+        self.session_state.timer = None;
+        let Some(interval) = interval else { return };
+        if let Err(error) = cx.global_mut::<AppState>().claim_session() {
+            cx.global_mut::<AppState>().no_session = true;
+            if let Some(handle) = self.window {
+                cx.defer(move |cx| {
+                    cx.update_window(handle, |_, win, cx| report_error(&error.into(), win, cx))
+                        .ok();
+                });
+            }
+            return;
+        }
         self.session_state.timer = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(interval).await;
                 let Ok(writing) = this.update(cx, |this, cx| this.write_snapshot_later(cx)) else {
                     break;
                 };
-                writing.await;
+                // A settings change may cancel this timer but never the writer.
+                writing.detach();
             }
         }));
     }
 
-    /// Saves what the next launch restores, once, when quitting: with backups everything,
-    /// unsaved text included; otherwise the files (after the user answered about unsaved
-    /// changes, or, when quitting cannot be asked about, without them).
-    pub fn save_session_for_quit(&mut self, cx: &mut Context<Self>) {
-        if std::mem::replace(&mut self.session_state.saved_for_quit, true) {
-            return;
+    pub(crate) fn try_save_for_quit(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if let Err(error) = self.save_session_for_quit(cx) {
+            report_error(&error, window, cx);
+            return false;
         }
+        true
+    }
+
+    /// Re-check the current snapshot on every attempt. A failed installer, for
+    /// example, leaves the window live after a successful flush.
+    pub fn save_session_for_quit(&mut self, cx: &mut Context<Self>) -> Result<()> {
         if let Some(placement) = self.window_placement
             && AppState::global(cx).state.main_window != Some(placement)
         {
             AppState::update_state(cx, |state, _| state.main_window = Some(placement));
         }
+        self.finish_pending(cx)?;
+        cx.global_mut::<AppState>().claim_session()?;
         let state = AppState::global(cx);
         if state.backs_up_unsaved() {
-            self.write_snapshot_now(cx);
+            self.write_snapshot_now(cx)?;
         } else if let Some(paths) = state.session_paths() {
-            if let Err(error) = self.session(false, cx).save(&paths.file) {
-                eprintln!("session: cannot save {}: {error}", paths.file.display());
+            let session = self.session(false, cx);
+            let toml = session.to_toml();
+            if self.session_state.written.as_ref() != Some(&toml) || !paths.file.is_file() {
+                session
+                    .save_managed(&paths.file, &paths.backups)
+                    .with_context(|| format!("cannot save {}", paths.file.display()))?;
+                self.session_state.written = Some(toml);
             }
         } else {
-            // Nothing remembers the open files: they become recent files, as in Notepad++.
             self.remember_open_files(cx);
         }
+        Ok(())
     }
 
     /// Opens a session file (Birchpad's or Notepad++'s) in addition to what is open.
@@ -437,11 +499,6 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
-        if backups.is_some() {
-            // The session being restored is the fallback until the next one is written.
-            let names = session.backup_names().map(str::to_owned);
-            self.session_state.names.extend(names);
-        }
         let mut numbers: HashSet<usize> = self
             .all_views(cx)
             .iter()
@@ -555,13 +612,21 @@ impl Workspace {
                 } else {
                     PathBuf::from(name)
                 };
-                // Birchpad's copies are UTF-8; Notepad++'s are in the document's encoding.
-                let options = LoadOptions {
-                    encoding: own.then_some(Encoding::Utf8),
-                    ..LoadOptions::new(ansi)
-                };
-                let file = birchpad_io::load(&path, options, &AtomicU64::new(0)).ok()?;
-                Some((own.then(|| name.to_owned()), file.text))
+                let progress = AtomicU64::new(0);
+                if own {
+                    // A leading U+FEFF here is document content. The BOM flag is in the manifest.
+                    if Path::new(name).file_name() != Some(std::ffi::OsStr::new(name)) {
+                        return None;
+                    }
+                    let (bytes, _) = birchpad_io::read_file(&path, &progress).ok()?;
+                    Some((
+                        Some(name.to_owned()),
+                        Rope::from_str(std::str::from_utf8(&bytes).ok()?),
+                    ))
+                } else {
+                    let file = birchpad_io::load(&path, LoadOptions::new(ansi), &progress).ok()?;
+                    Some((None, file.text))
+                }
             })
         };
         let buffer = match (document.path.clone(), backup) {
@@ -598,7 +663,7 @@ impl Workspace {
                 cx.new(|cx| {
                     let mut buffer = Buffer::restored(path, untitled, doc, modified, read_only, cx);
                     buffer.assume_disk(disk);
-                    let revision = buffer.doc().revision();
+                    let revision = buffer.document_version();
                     buffer.backup = name.map(|name| Backup {
                         name,
                         revision: Some(revision),
@@ -699,7 +764,7 @@ fn document_with_text(
                     .write()
             }),
         },
-        read_only: buffer.requested_read_only(),
+        read_only: buffer.session_read_only(),
         bookmarks: buffer.bookmark_lines(),
         file_len: buffer.disk().filter(|_| keep_stamp).map(|disk| disk.len),
         file_modified: buffer

@@ -263,3 +263,32 @@ fn full_read_only_keeps_every_document_read_only(cx: &mut TestAppContext) {
     });
     assert!(run("edit.toggle-read-only", cx).is_ok());
 }
+
+#[gpui_kit::test]
+fn full_read_only_covers_late_tabs_without_persisting_the_flag(cx: &mut TestAppContext) {
+    use birchpad::app_state::AppState;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("file.txt");
+    std::fs::write(&path, "original").unwrap();
+    let (w, cx) = open_workspace(cx);
+    cx.update(|_, cx| cx.global_mut::<AppState>().full_read_only = true);
+    w.update_in(cx, |w, window, cx| w.new_file(window, cx));
+    cx.simulate_input("edit");
+    w.read_with(cx, |w, cx| {
+        let view = w.active_view(cx).unwrap();
+        assert!(!view.read(cx).is_editable(cx));
+        assert_eq!(view.read(cx).text(cx).len(), 0);
+    });
+    let mut s = birchpad_config::Session::new();
+    s.documents.push(birchpad_config::SessionDocument {
+        path: Some(path),
+        ..Default::default()
+    });
+    s.main_view.tabs.push(Default::default());
+    w.update_in(cx, |w, window, cx| w.restore_session(&s, None, window, cx));
+    cx.run_until_parked();
+    w.read_with(cx, |w, cx| {
+        assert!(!w.active_view(cx).unwrap().read(cx).is_editable(cx));
+        assert!(!w.session(false, cx).documents[0].read_only);
+    });
+}

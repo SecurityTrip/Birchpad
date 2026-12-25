@@ -471,3 +471,110 @@ fn backups_are_written_on_their_interval(cx: &mut TestAppContext) {
     second.run_until_parked();
     assert!(backup_files(other.path()).is_empty());
 }
+
+#[gpui_kit::test]
+fn a_failed_final_backup_blocks_exit_and_can_be_retried(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().unwrap();
+    set_up(cx, data.path(), |_| {});
+    let (workspace, ctx) = launch(cx);
+    ctx.simulate_input("must survive");
+    let blocker = data.path().join("backup");
+    fs::write(&blocker, "file").unwrap();
+    let attempt = |ctx: &mut VisualTestContext| {
+        let ready = workspace.update_in(ctx, |w, window, cx| w.prepare_to_quit(window, cx));
+        ctx.run_until_parked();
+        ctx.cx.foreground_executor().block_test(ready)
+    };
+    assert!(!attempt(ctx));
+    assert!(!birchpad_ui::take_errors().is_empty());
+    assert_eq!(active_text(&workspace, ctx), "must survive");
+    fs::remove_file(blocker).unwrap();
+    let temporary = data.path().join("session.toml.tmp");
+    fs::create_dir(&temporary).unwrap();
+    assert!(!attempt(ctx));
+    assert!(!data.path().join("session.toml").exists());
+    fs::remove_dir(temporary).unwrap();
+    assert!(attempt(ctx));
+    assert_eq!(backup_files(data.path()).len(), 1);
+}
+
+#[gpui_kit::test]
+fn final_flush_orders_a_pending_write_before_new_edits(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().unwrap();
+    set_up(cx, data.path(), |_| {});
+    let (w, ctx) = launch(cx);
+    ctx.simulate_input("A");
+    // Keep the worker from running until the final synchronous flush has
+    // completed. The pending snapshot must never publish A after AB.
+    let pending = w.update_in(ctx, |w, window, cx| {
+        let pending = w.write_snapshot_later(cx);
+        w.dispatch(
+            &Invocation::with_args("edit.insert-text", json!({"text":"B"})),
+            window,
+            cx,
+        )
+        .unwrap();
+        w.save_session_for_quit(cx).unwrap();
+        pending
+    });
+    ctx.run_until_parked();
+    drop(pending);
+    let files = backup_files(data.path());
+    assert_eq!(files.len(), 1);
+    assert_eq!(
+        fs::read_to_string(data.path().join("backup").join(&files[0])).unwrap(),
+        "AB"
+    );
+}
+
+#[gpui_kit::test]
+fn continued_work_after_a_prepared_restart_is_saved_again(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().unwrap();
+    set_up(cx, data.path(), |_| {});
+    let (w, ctx) = launch(cx);
+    ctx.simulate_input("before");
+    w.update(ctx, |w, cx| w.save_session_for_quit(cx).unwrap());
+    ctx.simulate_input(" after");
+    w.update(ctx, |w, cx| w.save_session_for_quit(cx).unwrap());
+    let (next, ctx) = launch(cx);
+    assert_eq!(active_text(&next, ctx), "before after");
+}
+
+#[gpui_kit::test]
+fn internal_backups_keep_leading_feff_as_content(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().unwrap();
+    set_up(cx, data.path(), |_| {});
+    let (w, ctx) = launch(cx);
+    ctx.simulate_input("\u{feff}\u{feff}note");
+    w.update(ctx, |w, cx| w.save_session_for_quit(cx).unwrap());
+    let (next, ctx) = launch(cx);
+    assert_eq!(active_text(&next, ctx), "\u{feff}\u{feff}note");
+}
+
+#[gpui_kit::test]
+fn backup_preferences_reschedule_the_live_timer(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().unwrap();
+    set_up(cx, data.path(), |s| s.session.backup_interval_seconds = 60);
+    let (w, ctx) = launch(cx);
+    w.update(ctx, |w, cx| w.start_backups(cx));
+    ctx.simulate_input("draft");
+    let change = |ctx: &mut VisualTestContext, on: bool, seconds: u32| {
+        ctx.update(|_, cx| {
+            let session = &mut cx.global_mut::<AppState>().settings.session;
+            session.backup_unsaved = on;
+            session.backup_interval_seconds = seconds;
+        });
+        ctx.run_until_parked();
+    };
+    change(ctx, false, 60);
+    ctx.executor()
+        .advance_clock(std::time::Duration::from_secs(61));
+    ctx.run_until_parked();
+    assert!(backup_files(data.path()).is_empty());
+    change(ctx, true, 60);
+    change(ctx, true, 1);
+    ctx.executor()
+        .advance_clock(std::time::Duration::from_secs(2));
+    ctx.run_until_parked();
+    assert_eq!(backup_files(data.path()).len(), 1);
+}

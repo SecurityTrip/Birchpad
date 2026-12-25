@@ -9,6 +9,7 @@ use birchpad_io::LoadOptions;
 use gpui_kit::{App, Global};
 
 pub struct AppState {
+    session_slot: Option<birchpad_config::SessionSlot>,
     pub settings: Settings,
     pub paths: ConfigPaths,
     /// The legacy encoding used for "ANSI" files.
@@ -61,6 +62,7 @@ impl AppState {
             .map(|dir| UserState::load(&dir.join("state.toml")))
             .unwrap_or_default();
         Self {
+            session_slot: None,
             settings,
             paths,
             ansi,
@@ -72,13 +74,29 @@ impl AppState {
         }
     }
 
+    /// Keep the lock until this process releases its application state.
+    pub fn claim_session(&mut self) -> std::io::Result<()> {
+        if self.session_slot.is_none()
+            && !self.no_session
+            && self.settings.session.remember
+            && let Some(dir) = self.paths.user_data.as_deref()
+        {
+            self.session_slot = Some(birchpad_config::SessionSlot::acquire(dir)?);
+        }
+        Ok(())
+    }
+
     /// Where the session lives, if the documents of this run are remembered for the next one
     /// (`session.remember`, not `-nosession`, and a data folder to keep it in).
     pub fn session_paths(&self) -> Option<SessionPaths> {
         if !self.settings.session.remember || self.no_session {
             return None;
         }
-        let data = self.paths.user_data.as_ref()?;
+        let data = self
+            .session_slot
+            .as_ref()
+            .map(|slot| slot.directory())
+            .or(self.paths.user_data.as_deref())?;
         Some(SessionPaths {
             file: data.join("session.toml"),
             backups: data.join("backup"),

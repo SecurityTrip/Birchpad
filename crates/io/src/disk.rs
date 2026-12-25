@@ -65,6 +65,19 @@ impl Head {
     }
 
     /// Whether the file at `path` still starts with the bytes this fingerprint was taken of.
+    pub fn extended(self, path: &Path, len: u64) -> io::Result<Self> {
+        let length = len.min(HEAD_LEN as u64) as usize;
+        if length <= self.len {
+            return Ok(self);
+        }
+        let mut bytes = vec![0; length];
+        File::open(path)?.read_exact(&mut bytes)?;
+        if Self::of(&bytes[..self.len]) != self {
+            return Err(io::Error::other("file changed while monitoring"));
+        }
+        Ok(Self::of(&bytes))
+    }
+
     pub fn matches(&self, path: &Path) -> io::Result<bool> {
         let mut bytes = Vec::with_capacity(self.len);
         File::open(path)?

@@ -33,6 +33,7 @@ impl Buffer {
             decode_changes: ByteChanges::default(),
             file_read_only: false,
             requested_read_only: read_only,
+            forced_read_only: false,
             chosen_encoding: None,
             loading: None,
             marks: DocumentMarks::default(),
@@ -180,7 +181,17 @@ impl Buffer {
 impl Buffer {
     /// Opened read-only on purpose (`-ro`).
     pub fn requested_read_only(&self) -> bool {
+        self.requested_read_only || self.forced_read_only
+    }
+
+    pub fn session_read_only(&self) -> bool {
         self.requested_read_only
+    }
+
+    pub fn force_read_only(&mut self, cx: &mut Context<Self>) {
+        self.forced_read_only = true;
+        cx.emit(BufferEvent::StateChanged);
+        cx.notify();
     }
 
     /// Edit > Set Read-Only: the document cannot be edited, whatever its file allows.
@@ -318,10 +329,12 @@ impl Buffer {
         &mut self,
         text: &str,
         stamp: DiskStamp,
+        head: Head,
         follow_end: bool,
         cx: &mut Context<Self>,
     ) {
         self.disk = Some(stamp);
+        self.head = Some(head);
         if !text.is_empty() {
             let old_text = self.doc.text().clone();
             let transaction =
@@ -440,7 +453,7 @@ impl Buffer {
             Some(ReadOnly::Monitoring)
         } else if self.file_read_only {
             Some(ReadOnly::File)
-        } else if self.requested_read_only {
+        } else if self.requested_read_only() {
             Some(ReadOnly::Requested)
         } else {
             None
