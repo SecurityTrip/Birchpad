@@ -17,10 +17,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::buffer::DocumentVersion;
 use anyhow::bail;
 use birchpad_commands::Invocation;
 use birchpad_config::{DiagramBackground, PreviewMode};
-use birchpad_core::RevisionId;
 use gpui_kit::base::text::{TextView, TextViewState};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
@@ -321,7 +321,7 @@ pub struct Preview {
     pub mode: PreviewMode,
     content: Content,
     /// The state of the text the preview shows.
-    shown: Option<(RevisionId, usize)>,
+    shown: Option<(DocumentVersion, Option<PathBuf>)>,
     /// Family and size currently chosen for this preview.
     font: (String, u32),
     _subscription: Subscription,
@@ -378,8 +378,15 @@ impl Preview {
 
     fn update_text(&mut self, buffer: &Entity<Buffer>, cx: &mut Context<Self>) {
         let doc = buffer.read(cx).doc();
-        let state = (doc.revision(), doc.text().len());
-        if self.shown == Some(state) {
+        let state = (
+            buffer.read(cx).document_version(),
+            buffer
+                .read(cx)
+                .path()
+                .and_then(Path::parent)
+                .map(Path::to_owned),
+        );
+        if self.shown.as_ref() == Some(&state) {
             return;
         }
         let first = self.shown.is_none();

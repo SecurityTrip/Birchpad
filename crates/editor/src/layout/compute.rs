@@ -389,11 +389,11 @@ impl EditorView {
             self.wrap_job = None;
             return;
         }
-        let revision = self.buffer.read(cx).doc().revision();
+        let version = self.buffer.read(cx).document_version();
         if self
             .wrap_job
             .as_ref()
-            .is_some_and(|job| job.config == config && job.revision == revision)
+            .is_some_and(|job| job.matches(config, version))
         {
             return;
         }
@@ -403,11 +403,11 @@ impl EditorView {
                 .background_spawn(async move { DisplayMap::compute_rows(&snapshot, config) })
                 .await;
             this.update(cx, |view, cx| {
-                let current = view.buffer.read(cx).doc().revision();
+                let current = view.buffer.read(cx).document_version();
                 if view
                     .wrap_job
                     .as_ref()
-                    .is_some_and(|job| job.config == config && job.revision == current)
+                    .is_some_and(|job| job.matches(config, version) && current == version)
                 {
                     view.display.install(config, rows);
                     view.autoscroll = true;
@@ -420,7 +420,7 @@ impl EditorView {
         });
         self.wrap_job = Some(crate::view::WrapJob {
             config,
-            revision,
+            version,
             _task: task,
         });
     }

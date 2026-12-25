@@ -17,7 +17,8 @@ use std::rc::Rc;
 
 use anyhow::{Result, anyhow, bail};
 use birchpad_core::Encoding;
-use birchpad_core::{Format, Range as Span, RevisionId, Rope, Selection};
+use birchpad_core::{Format, Range as Span, Rope, Selection};
+use birchpad_editor::buffer::DocumentVersion;
 use birchpad_tools::hex;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
@@ -40,7 +41,7 @@ const ROW_HEIGHT: f32 = 20.;
 
 /// The bytes of one state of a document, and how they map to its text.
 pub struct Bytes {
-    revision: RevisionId,
+    version: DocumentVersion,
     format: Format,
     pub bytes: Rc<Vec<u8>>,
     /// The byte order mark's length, at the start.
@@ -55,7 +56,7 @@ fn encoded_len(text: &str, encoding: Encoding) -> usize {
 }
 
 impl Bytes {
-    fn of(text: &Rope, format: Format, revision: RevisionId) -> Result<Self> {
+    fn of(text: &Rope, format: Format, version: DocumentVersion) -> Result<Self> {
         let bytes =
             birchpad_io::encode_document(text, format).map_err(|error| anyhow!("{error}"))?;
         if bytes.len() > MAX_BYTES {
@@ -91,7 +92,7 @@ impl Bytes {
             checkpoints.push((pos, byte));
         }
         Ok(Self {
-            revision,
+            version,
             format,
             bytes: Rc::new(bytes),
             bom,
@@ -121,10 +122,7 @@ impl Bytes {
         }
         let index = self.checkpoints.partition_point(|(_, at)| *at <= byte);
         let (mut pos, mut at) = self.checkpoints[index.saturating_sub(1)];
-        let rest = text
-            .slice(pos..text.len().min(pos + CHECKPOINT * 4))
-            .to_string();
-        for c in rest.chars() {
+        for c in text.chars_at(pos).take(CHECKPOINT) {
             let width = encoded_len(c.encode_utf8(&mut [0; 4]), self.format.encoding);
             if at + width > byte {
                 break;
@@ -214,20 +212,27 @@ impl HexEditor {
 
     /// Reads the document's bytes again if it changed.
     pub fn refresh(&mut self, cx: &App) -> Result<()> {
-        let doc = self.view.read(cx).buffer.read(cx).doc();
-        let (revision, format) = (doc.revision(), doc.format());
+        let view = self.view.read(cx);
+        let buffer = view.buffer.read(cx);
+        let version = buffer.document_version();
+        let doc = buffer.doc();
+        let format = doc.format();
         if self
             .bytes
             .as_ref()
-            .is_some_and(|bytes| bytes.revision == revision && bytes.format == format)
+            .is_some_and(|bytes| bytes.version == version && bytes.format == format)
         {
             return Ok(());
         }
-        let text = doc.text().clone();
-        self.bytes = Some(Bytes::of(&text, format, revision)?);
-        let len = self.len();
-        self.cursor = self.cursor.min(len);
-        self.anchor = self.anchor.min(len);
+        self.bytes = None;
+        self.pending.clear();
+        self.nibble = None;
+        let text = doc.text();
+        let bytes = Bytes::of(text, format, version)?;
+        let selection = view.selection.primary();
+        self.anchor = bytes.byte_of(text, selection.anchor);
+        self.cursor = bytes.byte_of(text, selection.head);
+        self.bytes = Some(bytes);
         Ok(())
     }
 
@@ -335,6 +340,7 @@ impl HexEditor {
 
     /// A hex digit typed in the hexadecimal column.
     pub fn type_digit(&mut self, digit: u8, cx: &mut Context<Self>) -> Result<()> {
+        self.refresh(cx)?;
         match self.nibble.take() {
             None => {
                 self.nibble = Some(digit);

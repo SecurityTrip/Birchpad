@@ -380,3 +380,40 @@ fn tab_and_shift_tab_switch_columns_and_stay_in_the_editor(cx: &mut TestAppConte
     run(&workspace, Invocation::new("hex.switch-column"), cx).unwrap();
     assert!(editor.read_with(cx, |editor, _| editor.in_text));
 }
+
+#[gpui_kit::test]
+fn a_hex_edit_after_reload_uses_new_bytes_and_discards_half_a_byte(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("file.txt");
+    std::fs::write(&file, "ABC").unwrap();
+    let (w, cx) = open_workspace(cx);
+    w.update_in(cx, |w, window, cx| w.open_path(&file, window, cx));
+    cx.run_until_parked();
+    let h = hex(&w, cx);
+    digits(&h, "4", cx).unwrap();
+    std::fs::write(&file, "XYZ").unwrap();
+    run(&w, Invocation::new("file.reload"), cx).unwrap();
+    h.update(cx, |h, cx| {
+        assert_eq!(&*h.bytes(cx), b"XYZ");
+        assert!(h.nibble.is_none());
+        h.replace(2..3, b"!", 3, cx).unwrap();
+    });
+    assert_eq!(active_text(&w, cx), "XY!");
+}
+
+#[gpui_kit::test]
+fn utf16_hex_checkpoint_never_splits_a_three_byte_scalar(cx: &mut TestAppContext) {
+    let (w, cx) = open_workspace(cx);
+    type_text(&w, &"界".repeat(400), cx);
+    run(
+        &w,
+        Invocation::with_args("encoding.convert-to", json!({"encoding":"utf-16le-bom"})),
+        cx,
+    )
+    .unwrap();
+    let h = hex(&w, cx);
+    for index in [0, 1, 255, 256, 399, 400] {
+        h.update(cx, |h, cx| h.move_to(2 + index * 2, false, cx));
+        assert_eq!(text_caret(&w, cx), (index * 3, index * 3));
+    }
+}
