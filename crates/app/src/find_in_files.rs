@@ -554,9 +554,24 @@ impl Workspace {
             };
 
             // Open documents, as Replace All in All Opened Documents does.
-            let open = this
-                .update(cx, |this, cx| this.open_files(cx))
-                .unwrap_or_default();
+            // A log page is not the whole file. Protect the source even if the only
+            // match is outside the displayed page.
+            let Ok((open, logs)) = this.update(cx, |this, cx| {
+                let logs = this
+                    .document_views(cx)
+                    .into_iter()
+                    .filter_map(|view| {
+                        view.read(cx)
+                            .buffer
+                            .read(cx)
+                            .log_source()
+                            .map(Path::to_owned)
+                    })
+                    .collect::<Vec<_>>();
+                (this.open_files(cx), Arc::new(logs))
+            }) else {
+                return;
+            };
             let mut closed = Vec::new();
             for path in files {
                 let Some(view) = open.get(&path) else {
@@ -585,6 +600,7 @@ impl Workspace {
                 if cancel.load(Ordering::Relaxed) {
                     break;
                 }
+                let logs = logs.clone();
                 let (batch, searcher, template, recovery) = (
                     batch.to_vec(),
                     searcher.clone(),
@@ -596,6 +612,12 @@ impl Workspace {
                         batch
                             .iter()
                             .map(|path| {
+                                if logs
+                                    .iter()
+                                    .any(|source| birchpad_io::same_source(source, path))
+                                {
+                                    return Err(Skipped::ReadOnly);
+                                }
                                 replace_in_file(
                                     path,
                                     &searcher,

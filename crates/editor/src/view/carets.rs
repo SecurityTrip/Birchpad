@@ -29,6 +29,31 @@ impl EditorView {
             Motion::PageDown => Some(page),
             _ => None,
         };
+        if !extend && let Some(log) = self.buffer.read(cx).log_window() {
+            let here = line_of(&text, self.selection.primary().head);
+            let destination = match motion {
+                Motion::DocumentStart => Some(1),
+                Motion::DocumentEnd if log.available > 0 => Some(log.available),
+                _ => vertical.and_then(|rows| {
+                    let next = here as isize + rows;
+                    if next >= 0 && next < motion::line_count(&text) as isize {
+                        return None;
+                    }
+                    let first = log.first_line?;
+                    let target = first
+                        .saturating_add_signed(next as i64)
+                        .max(1)
+                        .min(log.available);
+                    (target > 0 && target != first + here as u64).then_some(target)
+                }),
+            };
+            if let Some(line) = destination
+                && (line != log.first_line.unwrap_or(0) || motion == Motion::DocumentStart)
+            {
+                cx.emit(super::EditorEvent::LogLine(line));
+                return;
+            }
+        }
         let primary_goal = match vertical {
             Some(_) => {
                 let goal = self.goal_column.unwrap_or_else(|| {
@@ -183,6 +208,11 @@ impl EditorView {
     /// The view settings for this document's language.
     pub fn view_settings(&self, cx: &App) -> ViewSettings {
         let mut settings = ViewSettings::for_buffer(self.buffer.read(cx), cx);
+        if self.buffer.read(cx).log_source().is_some() {
+            settings.word_wrap = false;
+            settings.line_numbers = true;
+            settings.line_number_width = birchpad_config::LineNumberWidth::Dynamic;
+        }
         if let Some(own) = self.zoom {
             let shared = AppState::global(cx)
                 .state

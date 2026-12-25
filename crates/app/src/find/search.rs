@@ -17,6 +17,10 @@ use super::{FindOptions, SearchArgs, mode_name, plural};
 impl Workspace {
     /// Find Next / Find Previous (F3 / Shift+F3), from the current selection.
     pub fn find(&mut self, direction: Direction, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(log) = self.active_log(cx) {
+            log.update(cx, |log, cx| log.find(direction, cx));
+            return;
+        }
         let Some(view) = self.active_view(cx) else {
             return;
         };
@@ -48,6 +52,11 @@ impl Workspace {
             )
         };
         if token.contains(['\n', '\r']) {
+            return;
+        }
+        if let Some(log) = self.active_log(cx) {
+            view.update(cx, |v, cx| v.select_range(selected, cx));
+            log.update(cx, |log, cx| log.find_literal(token, direction, cx));
             return;
         }
         let options = self.find_bar.read(cx).options;
@@ -170,6 +179,12 @@ impl Workspace {
             return;
         }
         view.update(cx, |view, cx| view.select_range(selected, cx));
+        if let Some(log) = self.active_log(cx) {
+            log.update(cx, |log, cx| {
+                log.find_selection(token, direction, window, cx)
+            });
+            return;
+        }
         self.find_bar.update(cx, |bar, cx| {
             bar.find_input
                 .update(cx, |input, cx| input.set_value(token, window, cx));
@@ -235,7 +250,7 @@ impl Workspace {
             return;
         };
         if !all_documents {
-            self.search_document(searcher, &query.pattern, window, cx);
+            self.search_document(searcher, window, cx);
             return;
         }
         let views = self.document_views(cx);
@@ -323,6 +338,37 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let view = match location {
+            ResultLocation::Log {
+                buffer,
+                revision,
+                group,
+            } => {
+                if group.upgrade().is_none() {
+                    return;
+                }
+                let Some((buffer, revision)) = buffer.upgrade().zip(revision.upgrade()) else {
+                    self.report(Some(t!("large-file.source-changed")), true, cx);
+                    return;
+                };
+                let Some(log) = self.logs.get(&buffer.entity_id()).cloned() else {
+                    return;
+                };
+                if !std::sync::Arc::ptr_eq(&log.read(cx).revision, &revision) {
+                    return;
+                }
+                let Some(view) = self
+                    .active_view(cx)
+                    .filter(|v| v.read(cx).buffer == buffer)
+                    .or_else(|| self.view_of_buffer(&buffer, cx))
+                else {
+                    return;
+                };
+                self.activate_view(&view, window, cx);
+                log.update(cx, |log, cx| {
+                    log.reveal_result(&view, target, group.clone(), cx)
+                });
+                return;
+            }
             ResultLocation::Buffer(buffer) => {
                 let Some(buffer) = buffer.upgrade() else {
                     self.report(Some(t!("find.the-document-was-closed")), true, cx);

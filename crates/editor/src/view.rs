@@ -84,9 +84,16 @@ pub(crate) struct WrapJob {
 
 /// What a view tells the workspace.
 pub enum EditorEvent {
+    /// A position outside the local document fragment, in source coordinates.
+    LogLine(u64),
+    LogByte(u64),
+    LogTail(usize),
     /// The view scrolled by this many rows and pixels since the last frame (for synchronized
     /// scrolling).
-    Scrolled { rows: f64, x: Pixels },
+    Scrolled {
+        rows: f64,
+        x: Pixels,
+    },
     /// An item of the context menu was chosen: the command runs on this view's document.
     Command(birchpad_commands::Invocation),
 }
@@ -554,7 +561,7 @@ impl Render for EditorView {
             Some(ReadOnly::File) => Some(crate::banner::read_only_file()),
             Some(ReadOnly::Requested) => Some(crate::banner::read_only_requested()),
             Some(ReadOnly::Monitoring) => Some(crate::banner::monitoring()),
-            Some(ReadOnly::Loading) | None => None,
+            Some(ReadOnly::Log | ReadOnly::Loading) | None => None,
         };
         let loading = buffer.loading_progress();
 

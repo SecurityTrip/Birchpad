@@ -281,6 +281,21 @@ impl Pane {
 
     /// The active document: its text, with its preview beside it or in its place.
     fn render_item(&mut self, item: Entity<EditorView>, cx: &mut Context<Self>) -> AnyElement {
+        let buffer = &item.read(cx).buffer;
+        if buffer.read(cx).log_source().is_some()
+            && let Some(log) = self
+                .workspace
+                .upgrade()
+                .and_then(|workspace| workspace.read(cx).logs.get(&buffer.entity_id()).cloned())
+        {
+            return div()
+                .flex()
+                .flex_col()
+                .size_full()
+                .child(log)
+                .child(div().flex_1().min_h_0().child(item))
+                .into_any_element();
+        }
         if let Some(hex) = self.hex_editors.get(&item.entity_id()) {
             return hex.clone().into_any_element();
         }

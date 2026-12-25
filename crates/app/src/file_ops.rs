@@ -257,6 +257,7 @@ impl Workspace {
     ) -> Task<bool> {
         let buffer = view.read(cx).buffer.clone();
         let blocked = match buffer.read(cx).read_only() {
+            Some(ReadOnly::Log) => Some(t!("large-file.title")),
             Some(ReadOnly::Loading) => Some("the file is still being read".to_owned()),
             Some(ReadOnly::Decoding(_)) => Some(
                 "the file was not decoded exactly; reopen it in the right encoding (Encoding \
@@ -472,9 +473,9 @@ async fn write_buffer(
     cx: &mut AsyncWindowContext,
 ) -> Result<()> {
     let open_elsewhere = workspace.read_with(cx, |workspace, cx| {
-        workspace.all_views(cx).iter().any(|view| {
-            view.read(cx).buffer != *buffer && view.read(cx).buffer.read(cx).path() == Some(&path)
-        })
+        workspace
+            .view_for_path(&path, cx)
+            .is_some_and(|view| view.read(cx).buffer != *buffer)
     })?;
     if open_elsewhere {
         bail!(
@@ -499,6 +500,19 @@ async fn write_buffer(
             jiff::ZonedDateTime::now().datetime(),
         )
     })?;
+    let protected = workspace.read_with(cx, |workspace, cx| {
+        workspace
+            .all_views(cx)
+            .into_iter()
+            .filter_map(|view| {
+                view.read(cx)
+                    .buffer
+                    .read(cx)
+                    .log_source()
+                    .map(Path::to_owned)
+            })
+            .collect::<Vec<_>>()
+    })?;
     let target = path.clone();
     let encoded_text = text.clone();
     buffer.update(cx, |buffer, _| buffer.begin_save());
@@ -508,6 +522,16 @@ async fn write_buffer(
                 .map_err(WriteFailure::Unencodable)?;
             // The file as it was, before it is overwritten.
             if let Some(backup) = backup.filter(|_| target.is_file()) {
+                if protected
+                    .iter()
+                    .any(|source| birchpad_io::same_source(source, &backup))
+                {
+                    let error = std::io::Error::other(t!(
+                        "file-ops.is-open-in-another-tab-close-it-first-or-choose",
+                        path = backup.display()
+                    ));
+                    return Err(WriteFailure::Backup(backup, error));
+                }
                 if let Some(folder) = backup.parent() {
                     let _ = std::fs::create_dir_all(folder);
                 }

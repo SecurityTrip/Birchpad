@@ -95,9 +95,32 @@ pre-releases; set `updates.channel = "nightly"` to get them as updates.
 
 ## Large and remote files (0.9.0)
 
-- **File > Open Large File Read-Only…** shows a multi-gigabyte file in pages and searches
-  it for exact UTF-8 text. It makes a temporary snapshot so external writes cannot affect
-  the mapping; opening can take time and temporary disk space. Reopen to see recent changes.
+- Open or drop a file larger than 2 GiB to read it in a read-only tab. For a smaller file,
+  choose **File > Open Large File Read-Only…**. An already open file keeps its edits.
+  Select and copy visible text, jump to a byte offset or search for exact UTF-8 text.
+  **Ctrl+F** focuses the log's case-sensitive search field. Use **F3** or
+  **Shift+F3** to select the next or previous match, even during indexing.
+  **Wrap around** continues at the opposite end. A displayed replacement
+  character matches only if the file contains its actual UTF-8 bytes.
+  Choose **Find All** to see matches as the scan runs. Double-click a row
+  or use F4 and Shift+F4 to select its match in the log. **Stop** keeps partial
+  counts but disables jumps from that group. Long excerpts are clipped. After
+  16 MiB of preview text per search, rows show just the search term.
+  Select **Regular expression** for case-sensitive, nonempty matches within a line.
+  For example, `RNTI=0x[0-9A-Fa-f]{4}.*\bDRX\b` can span multiple reads.
+  Anchors, lookaround, backreferences, inline flags and patterns that can cross
+  lines are unsupported. Invalid UTF-8 or a line over 128 KiB stops the regex scan.
+  Regex rows show up to 128 bytes from the match, then an ellipsis once the
+  16 MiB preview budget runs out. Navigation still selects the full match.
+  Save All skips this tab. Text loads on demand without a temporary copy.
+  While lines are indexed, **Ctrl+G** jumps within the indexed prefix. Cancel stops
+  indexing and Refresh starts it again. Once complete, use the wheel, scrollbars,
+  Page Up/Down or Ctrl+Home/End to browse the file. Long lines scroll horizontally
+  in bounded fragments. A final line break adds an empty line.
+  An initial UTF-8 BOM is hidden. Invalid sequences appear as � and UTF-16 is refused.
+  Offsets include the BOM. A detected change stops navigation. Choose **Refresh**
+  to read the file again from the start, including after it grows. Changes may go
+  unnoticed if file metadata stays the same.
 - **File > Open via SFTP…** opens an existing file or folder from
   `sftp://[user@]host/absolute/path`. Install OpenSSH and configure keys and a trusted host
   first. Save writes to the remote file; Save As makes a local copy. Remote text files are

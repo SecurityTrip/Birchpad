@@ -14,6 +14,7 @@ use crate::commands::{CommandRegistry, RunCommand};
 
 /// Live state the menus reflect.
 pub struct MenuState<'a> {
+    pub blocked: &'a dyn Fn(&str) -> bool,
     pub recent_files: &'a [PathBuf],
     /// The user defined languages the Language menu lists.
     pub user_languages: &'a [String],
@@ -115,7 +116,8 @@ fn build_menu(
             MenuItem::Command { ref invocation, .. } => {
                 let label = menu_label(&item);
                 let invocation = invocation.clone();
-                let disabled = !registry.is_enabled(&invocation.command, cx);
+                let disabled = (state.blocked)(&invocation.command)
+                    || !registry.is_enabled(&invocation.command, cx);
                 let checked = (state.checked)(&invocation);
                 items.push(
                     GpuiMenuItem::action(label, RunCommand(invocation))

@@ -270,6 +270,12 @@ impl Workspace {
     /// The panel the workspace answers from now on.
     fn set_find_bar(&mut self, bar: Entity<FindBar>, window: &mut Window, cx: &mut Context<Self>) {
         self.find_events = cx.subscribe_in(&bar, window, Self::on_find_bar_event);
+        for log in self.logs.values() {
+            log.update(cx, |log, cx| {
+                log.bar = bar.clone();
+                cx.notify();
+            });
+        }
         self.find_bar = bar;
     }
 

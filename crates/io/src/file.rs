@@ -13,9 +13,30 @@ use crate::decode::{DecodeProblem, decode};
 use crate::detect::{DetectedBy, detect};
 use crate::disk::Head;
 
-/// Files larger than this are refused instead of exhausting memory. The whole text lives in
-/// memory; memory-mapped huge files are a phase 6 feature.
+/// The inclusive size limit for reading a whole editable document.
 pub const MAX_FILE_SIZE: u64 = 2 * 1024 * 1024 * 1024;
+
+/// Decide whether to use a bounded reader before allocating an editable document.
+pub fn exceeds_editable_limit(bytes: u64) -> bool {
+    bytes > MAX_FILE_SIZE
+}
+
+/// Equal names still identify an open document while its file is unavailable.
+/// Otherwise compare file identities to cover case aliases and hard links.
+pub fn same_source(left: &Path, right: &Path) -> bool {
+    if left == right {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        // Opening a FIFO to compare handles could block the caller indefinitely.
+        use std::os::unix::fs::MetadataExt as _;
+        matches!((left.metadata(), right.metadata()), (Ok(a), Ok(b))
+            if a.dev() == b.dev() && a.ino() == b.ino())
+    }
+    #[cfg(not(unix))]
+    same_file::is_same_file(left, right).unwrap_or(false)
+}
 
 const READ_CHUNK: usize = 4 * 1024 * 1024;
 

@@ -72,9 +72,18 @@ impl Workspace {
         self.add_buffer(buffer, window, cx);
     }
 
+    fn oversized(path: &Path) -> bool {
+        path.metadata()
+            .is_ok_and(|meta| meta.is_file() && birchpad_io::exceeds_editable_limit(meta.len()))
+    }
+
     /// Opens a file in a new tab, or switches to its tab if it is already open. The file is read
     /// in the background.
     pub fn open_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        if Self::oversized(path) {
+            self.open_log(path.to_owned(), window, cx);
+            return;
+        }
         if self.open_by_extension(path, window, cx) {
             return;
         }
@@ -229,6 +238,11 @@ impl Workspace {
                 self.add_workspace_folder(path, window, cx);
                 continue;
             }
+            if Self::oversized(path) {
+                self.open_log(path.to_owned(), window, cx);
+                views.extend(self.active_view(cx));
+                continue;
+            }
             let view = self.open_path_with(path, command_line.read_only, window, cx);
             if let Some(target) = target {
                 view.update(cx, |view, cx| view.set_caret_target(target, cx));
@@ -333,6 +347,7 @@ impl Workspace {
         let pristine = self.active_view(cx).filter(|view| {
             let buffer = view.read(cx).buffer.read(cx);
             buffer.path().is_none()
+                && buffer.log_source().is_none()
                 && buffer.doc().text().len() == 0
                 && !buffer.is_modified()
                 && !buffer.doc().history().can_undo()
@@ -422,9 +437,13 @@ impl Workspace {
     }
 
     pub fn view_for_path(&self, path: &Path, cx: &App) -> Option<Entity<EditorView>> {
-        self.all_views(cx)
-            .into_iter()
-            .find(|view| view.read(cx).buffer.read(cx).path() == Some(path))
+        self.all_views(cx).into_iter().find(|view| {
+            let buffer = view.read(cx).buffer.read(cx);
+            buffer.path() == Some(path)
+                || buffer
+                    .log_source()
+                    .is_some_and(|source| birchpad_io::same_source(source, path))
+        })
     }
 
     pub fn activate_view(
@@ -488,7 +507,9 @@ impl Workspace {
                 }
             }
             BufferEvent::StateChanged | BufferEvent::Reloaded { .. } => {
-                if matches!(event, BufferEvent::Reloaded { .. }) {
+                if matches!(event, BufferEvent::Reloaded { .. })
+                    && !self.same_log_search(buffer, cx)
+                {
                     self.invalidate_search(buffer, cx);
                 }
                 if let BufferEvent::Reloaded { previous: Some(_) } = event {
@@ -497,6 +518,7 @@ impl Workspace {
                 // Opened, read again, saved, renamed: the language server follows.
                 self.sync_document_tools(window, cx);
                 if let BufferEvent::Reloaded { previous: None } = event
+                    && buffer.read(cx).log_source().is_none()
                     && let Some(view) = self.view_of_buffer(buffer, cx)
                 {
                     cx.defer_in(window, move |this, window, cx| {
@@ -555,6 +577,7 @@ impl Workspace {
             .map(|view| view.read(cx).buffer.entity_id())
             .collect();
         self.buffer_subscriptions.retain(|id, _| live.contains(id));
+        self.logs.retain(|id, _| live.contains(id));
         self.remote.retain(|id, _| live.contains(id));
         self.view_subscriptions.remove(&view.entity_id());
         self.sync_watches(cx);

@@ -275,6 +275,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         let buffer = view.read(cx).buffer.clone();
+        if let Some(log) = self.logs.get(&buffer.entity_id()) {
+            log.update(cx, |log, cx| log.refresh(cx));
+            return Ok(());
+        }
         let (name, path, modified) = {
             let buffer = buffer.read(cx);
             (
@@ -353,6 +357,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         let buffer = view.read(cx).buffer.clone();
+        if buffer.read(cx).log_source().is_some() {
+            bail!("{}", t!("large-file.title"));
+        }
         if buffer.read(cx).path() == Some(target) {
             self.save(view.clone(), crate::file_ops::SaveMode::Save, window, cx)
                 .detach();

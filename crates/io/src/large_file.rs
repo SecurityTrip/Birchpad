@@ -1,101 +1,120 @@
-//! Bounded-memory, read-only UTF-8 views of an immutable, private disk snapshot.
-//!
-//! Mapping the user's file itself is unsound: an external process can truncate or write it
-//! even after metadata checks. The snapshot is copied in chunks, not retained in RAM.
+//! On-demand UTF-8 views of regular files. See ADR 0086 for the consistency boundary.
+
+mod index;
+mod regex;
+pub use regex::{LogScan, ScanError, supports_log_options};
+mod results;
+pub use results::LogResults;
+mod search;
+pub use index::{LineIndex, LogWindow, LongRow};
+pub use search::scan_literal;
 
 use std::{
-    fs::{File, Metadata, OpenOptions},
-    io::{self, ErrorKind, Read as _, Seek as _, SeekFrom, Write as _},
+    fs::{Metadata, OpenOptions},
+    io::{self, ErrorKind, Read as _, Seek as _, SeekFrom},
     ops::Range,
-    path::Path,
+    path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
+    time::SystemTime,
 };
 
-use memchr::memmem::Finder;
-use memmap2::{Mmap, MmapOptions};
+use same_file::Handle;
 
 /// Nominal bytes in a preview page, before snapping offsets to UTF-8 scalar boundaries.
 pub const PAGE_BYTES: u64 = 4 * 1024;
 /// Upper bound for a literal search term in bytes.
 pub const MAX_QUERY_BYTES: usize = 4096;
+/// Maximum bytes before snapping the edges of a scrolling viewport.
+pub const VIEWPORT_BYTES: u64 = 128 * 1024;
 const CHUNK: usize = 1024 * 1024;
-const ZERO_PAGE: [u8; 4096] = [0; 4096];
 
 /// A byte range and its UTF-8 display text. Invalid bytes are replaced just for display.
 #[derive(Debug)]
 pub struct Page {
     pub bytes: Range<u64>,
     pub text: String,
+    // Only malformed fragments need a mapping from replacement glyphs to bytes.
+    malformed: Option<Vec<u8>>,
 }
 
-/// An immutable snapshot with privately created, bounded read-only mapping windows.
+/// The open handle pins the identity even if the path is deleted and reused.
 pub struct LargeFile {
-    snapshot: File,
+    path: PathBuf,
+    identity: Handle,
     len: u64,
+    modified: SystemTime,
+    content_start: u64,
+}
+
+fn open_regular(path: &Path) -> io::Result<Handle> {
+    require_regular(&path.metadata()?)?;
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = options.open(path)?;
+    require_regular(&file.metadata()?)?;
+    Handle::from_file(file)
 }
 
 impl LargeFile {
-    /// Copies the original to a private temporary file and maps the copy read-only. Source
-    /// size or timestamp changes observed while making the snapshot abort the copy.
+    /// Reads only the encoding prefix. No scan, mapping or temporary file.
     pub fn open(path: &Path, cancelled: &AtomicBool) -> io::Result<Self> {
         check_cancelled(cancelled)?;
-        // Reject non-regular paths before open; the opened descriptor is checked too.
-        require_regular(&std::fs::metadata(path)?)?;
-        let mut options = OpenOptions::new();
-        options.read(true);
-        // A regular path can be replaced by a FIFO between metadata and open.
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            options.custom_flags(libc::O_NONBLOCK);
-        }
-        let mut source = options.open(path)?;
-        let before = source.metadata()?;
-        require_regular(&before)?;
-        let mut snapshot = tempfile::tempfile()?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt as _;
-            // tempfile's Unix fallback does not propagate an unlink failure. Do not copy
-            // any user data or create an mmap if a name can still reach this inode.
-            if snapshot.metadata()?.nlink() != 0 {
-                return Err(io::Error::other(birchpad_i18n::t!(
-                    "large-file.snapshot-private"
-                )));
-            }
-        }
-        let mut chunk = vec![0_u8; CHUNK];
-        let mut copied = 0;
-        while copied < before.len() {
-            check_cancelled(cancelled)?;
-            let wanted = (before.len() - copied).min(CHUNK as u64) as usize;
-            let block = &mut chunk[..wanted];
-            source.read_exact(block)?;
-            if block
-                .chunks(ZERO_PAGE.len())
-                .all(|part| part == &ZERO_PAGE[..part.len()])
-            {
-                // Preserve holes (and long runs of zeroes) on sparse-capable filesystems.
-                snapshot.seek(SeekFrom::Current(wanted as i64))?;
-            } else {
-                snapshot.write_all(block)?;
-            }
-            copied += wanted as u64;
-        }
+        let mut identity = open_regular(path)?;
+        let metadata = identity.as_file().metadata()?;
+        let mut prefix = [0; 3];
+        identity
+            .as_file_mut()
+            .read_exact(&mut prefix[..metadata.len().min(3) as usize])?;
         check_cancelled(cancelled)?;
-        snapshot.set_len(copied)?;
-        // Detect common concurrent edits. This is a consistency check, NOT what makes the
-        // mapping safe. Even undetectable writes only affect bytes read into the private file.
-        let after = source.metadata()?;
-        if after.len() != before.len() || before.modified()? != after.modified()? {
+        let content_start = match crate::sniff_bom(&prefix) {
+            None => 0,
+            Some(birchpad_core::Encoding::Utf8) => 3,
+            Some(_) => {
+                return Err(io::Error::new(
+                    ErrorKind::InvalidData,
+                    birchpad_i18n::t!("large-file.utf16"),
+                ));
+            }
+        };
+        let source = Self {
+            path: path.to_owned(),
+            identity,
+            len: metadata.len(),
+            modified: metadata.modified()?,
+            content_start,
+        };
+        source.checked_handle()?;
+        Ok(source)
+    }
+
+    fn checked_handle(&self) -> io::Result<Handle> {
+        let handle = open_regular(&self.path)?;
+        let metadata = handle.as_file().metadata()?;
+        if handle != self.identity
+            || metadata.len() != self.len
+            || metadata.modified()? != self.modified
+        {
             return Err(io::Error::other(birchpad_i18n::t!(
                 "large-file.source-changed"
             )));
         }
-        Ok(Self {
-            snapshot,
-            len: copied,
-        })
+        Ok(handle)
+    }
+
+    /// Recheck the path after I/O too, including a rename during a read.
+    fn read_range(&self, range: Range<u64>) -> io::Result<Vec<u8>> {
+        let mut handle = self.checked_handle()?;
+        let file = handle.as_file_mut();
+        file.seek(SeekFrom::Start(range.start))?;
+        let mut bytes = vec![0; (range.end - range.start) as usize];
+        file.read_exact(&mut bytes)?;
+        self.checked_handle()?;
+        Ok(bytes)
     }
 
     pub fn len(&self) -> u64 {
@@ -106,76 +125,54 @@ impl LargeFile {
         self.len == 0
     }
 
-    /// The page starting around `offset`. A valid UTF-8 scalar that crosses either page edge
-    /// belongs entirely to one page; byte offsets still refer to the snapshot, not the text.
+    /// Offsets are in original bytes, including any hidden UTF-8 BOM.
     pub fn page(&self, offset: u64) -> io::Result<Page> {
-        let start = offset.min(self.len);
-        if start == self.len {
-            return Ok(Page {
-                bytes: start..start,
-                text: String::new(),
-            });
-        }
-        let end = offset.saturating_add(PAGE_BYTES).min(self.len);
-        let map_start = start.saturating_sub(3);
-        let map_end = end.saturating_add(3).min(self.len);
-        let bytes = self.map(map_start..map_end)?;
-        let start = utf8_boundary(&bytes, (start - map_start) as usize);
-        let end = utf8_boundary(&bytes, (end - map_start) as usize);
-        Ok(Page {
-            bytes: (map_start + start as u64)..(map_start + end as u64),
-            text: String::from_utf8_lossy(&bytes[start..end]).into_owned(),
-        })
+        self.fragment(offset, PAGE_BYTES)
     }
 
-    /// Finds the first exact UTF-8 byte match at or after `from`, including matches crossing
-    /// search chunks. Cancellable between chunks, and does not allocate per match.
-    pub fn find(&self, query: &str, from: u64, cancelled: &AtomicBool) -> io::Result<Option<u64>> {
-        check_cancelled(cancelled)?;
-        if query.is_empty() || query.len() > MAX_QUERY_BYTES {
-            return Err(io::Error::new(
-                ErrorKind::InvalidInput,
-                birchpad_i18n::t!("large-file.invalid-query", max = MAX_QUERY_BYTES),
-            ));
+    /// Enough context for continuous scrolling, bounded even on an unbroken row.
+    pub fn viewport(&self, offset: u64) -> io::Result<Page> {
+        self.fragment(offset.max(self.content_start), VIEWPORT_BYTES)
+    }
+
+    /// Keep the entire hit when trimming a trailing incomplete line would split it.
+    pub fn match_viewport(&self, span: Range<u64>) -> io::Result<Page> {
+        let page = self.viewport(span.start)?;
+        if page.bytes.end < span.end && span.end - span.start <= MAX_QUERY_BYTES as u64 {
+            return self.fragment(span.start, span.end - span.start);
         }
-        let needle = Finder::new(query.as_bytes());
-        let overlap = query.len() as u64 - 1;
-        let mut start = from.min(self.len);
-        while start < self.len {
-            check_cancelled(cancelled)?;
-            let end = start.saturating_add(CHUNK as u64).min(self.len);
-            let through = end.saturating_add(overlap).min(self.len);
-            let bytes = self.map(start..through)?;
-            if let Some(position) = needle.find(&bytes) {
-                return Ok(Some(start + position as u64));
+        Ok(page)
+    }
+
+    fn fragment(&self, offset: u64, size: u64) -> io::Result<Page> {
+        let start = offset.clamp(self.content_start, self.len);
+        let end = offset.saturating_add(size).min(self.len);
+        let base = start.saturating_sub(3).max(self.content_start);
+        let bytes = self.read_range(base..end.saturating_add(3).min(self.len))?;
+        let start = utf8_boundary(&bytes, (start - base) as usize);
+        let mut end = utf8_boundary(&bytes, (end - base) as usize);
+        // A fragment ending in a terminator would invent a blank last row.
+        // Keep only complete rows unless the first row alone fills the window.
+        if size == VIEWPORT_BYTES
+            && base + (end as u64) < self.len
+            && let Some(last) = memchr::memrchr2(b'\r', b'\n', &bytes[start..end])
+        {
+            end = start + last;
+            if end > start && bytes.get(end - 1..=end) == Some(b"\r\n") {
+                end -= 1;
             }
-            start = end;
         }
-        Ok(None)
+        Ok(Page::decode(base + start as u64, &bytes[start..end]))
     }
+}
 
-    #[allow(
-        unsafe_code,
-        reason = "only maps a completed private temporary snapshot"
-    )]
-    fn map(&self, range: Range<u64>) -> io::Result<Mmap> {
-        // SAFETY: LargeFile::open constructs the private temp file completely before
-        // returning. Its length never changes and callers provide nonempty, bounded
-        // windows in [0, self.len). Unix verifies an anonymous/unlinked descriptor,
-        // and Windows tempfile opens with share_mode(0) and delete-on-close. The
-        // handle is never cloned, inherited, leaked or returned, and the sole owner
-        // never mutates it after opening. Processes able to duplicate or manipulate
-        // our private handles (e.g. debugger or administrator) are outside this isolation
-        // boundary. The original source path is never mapped. Windows keeps the file
-        // handle alive through unmapping: maps are local to page/find and dropped first.
-        let mut options = MmapOptions::new();
-        // These views never become writable or executable. On Windows this requests
-        // read-only protection directly instead of probing the handle for either right.
-        options
-            .offset(range.start)
-            .len((range.end - range.start) as usize)
-            .no_probe_handle();
-        unsafe { options.map(&self.snapshot) }
+impl Page {
+    pub fn decode(start: u64, raw: &[u8]) -> Self {
+        Self {
+            bytes: start..start + raw.len() as u64,
+            malformed: std::str::from_utf8(raw).is_err().then(|| raw.to_vec()),
+            text: String::from_utf8_lossy(raw).into_owned(),
+        }
     }
 }
 
@@ -196,7 +193,10 @@ fn check_cancelled(cancelled: &AtomicBool) -> io::Result<()> {
     Ok(())
 }
 
-fn utf8_boundary(bytes: &[u8], offset: usize) -> usize {
+/// Snap a byte offset to the beginning of its scalar or malformed sequence,
+/// so that separately decoded fragments agree with whole-input lossy decoding.
+pub fn utf8_boundary(bytes: &[u8], offset: usize) -> usize {
+    let offset = offset.min(bytes.len());
     if !bytes.get(offset).is_some_and(|byte| byte & 0xC0 == 0x80) {
         return offset;
     }
@@ -208,11 +208,13 @@ fn utf8_boundary(bytes: &[u8], offset: usize) -> usize {
             0xF0..=0xF4 => 4,
             _ => break,
         };
-        if start + width > offset
-            && bytes
-                .get(start..start + width)
-                .is_some_and(|chr| std::str::from_utf8(chr).is_ok())
-        {
+        // An incomplete but otherwise well-formed prefix also becomes one U+FFFD.
+        let candidate = &bytes[start..(start + width).min(bytes.len())];
+        let consumed = match std::str::from_utf8(candidate) {
+            Ok(_) => width,
+            Err(error) => error.error_len().unwrap_or(candidate.len()),
+        };
+        if start + consumed > offset {
             return start;
         }
         break;

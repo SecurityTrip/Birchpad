@@ -53,6 +53,28 @@ fn type_at(buffer: &Entity<Buffer>, pos: usize, typed: &str, cx: &mut TestAppCon
     });
 }
 
+#[gpui_kit::test]
+fn log_pages_cannot_be_edited_or_made_writable(cx: &mut TestAppContext) {
+    init(cx);
+    let buffer = cx.new(|_| Buffer::log("example.log".into()));
+    for page in ["sample 한글", ""] {
+        buffer.update(cx, |buffer, cx| {
+            buffer.show_log_page(page, cx);
+            buffer.set_requested_read_only(true, cx);
+            assert!(!buffer.requested_read_only());
+            buffer.set_requested_read_only(false, cx);
+            assert_eq!(buffer.read_only(), Some(ReadOnly::Log));
+        });
+        type_at(&buffer, 0, "change", cx);
+        assert_eq!(text(&buffer, cx), page);
+        buffer.read_with(cx, |buffer, _| {
+            assert!(!buffer.is_modified());
+            assert!(!buffer.doc().history().can_undo());
+            assert!(buffer.path().is_none());
+        });
+    }
+}
+
 #[test]
 fn mark_all_can_bookmark_the_lines_of_its_matches() {
     let text = Rope::from_str("a\nb b\nc\nb");

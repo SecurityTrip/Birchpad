@@ -7,6 +7,40 @@ use std::fs;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
+#[test]
+fn source_identity_includes_links_and_preserves_missing_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("original");
+    let b = dir.path().join("alias");
+    assert!(same_source(&a, &a));
+    assert!(!same_source(&a, &b));
+    fs::write(&a, "abc").unwrap();
+    fs::hard_link(&a, &b).unwrap();
+    assert!(same_source(&a, &b));
+    fs::remove_file(&b).unwrap();
+    fs::write(&b, "abc").unwrap();
+    assert!(!same_source(&a, &b));
+}
+
+#[cfg(unix)]
+#[test]
+fn source_identity_does_not_require_opening_special_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("socket");
+    let alias = dir.path().join("alias");
+    let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    std::os::unix::fs::symlink(&socket, &alias).unwrap();
+    assert!(same_source(&socket, &alias));
+}
+
+#[test]
+fn editable_size_limit_is_inclusive() {
+    let limit = 2_u64 << 30;
+    for (size, log) in [(limit - 1, false), (limit, false), (limit + 1, true)] {
+        assert_eq!(exceeds_editable_limit(size), log);
+    }
+}
+
 fn ebcdic(bytes: &[u8], name: &'static str) -> LoadedFile {
     let info = FileInfo {
         len: bytes.len() as u64,

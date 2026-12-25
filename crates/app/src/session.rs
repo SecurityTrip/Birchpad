@@ -143,6 +143,9 @@ impl Workspace {
             let mut view = SessionView::default();
             for item in pane.items() {
                 let editor = item.read(cx);
+                if editor.buffer.read(cx).log_source().is_some() {
+                    continue;
+                }
                 let document = match buffers.iter().position(|known| *known == editor.buffer) {
                     Some(known) => known,
                     None => {
@@ -713,7 +716,7 @@ fn document_with_text(
 
 /// Unsaved text that would be lost: changes to a file, or an untitled document with text.
 fn needs_backup(buffer: &Buffer) -> bool {
-    if buffer.read_only() == Some(ReadOnly::Loading) {
+    if matches!(buffer.read_only(), Some(ReadOnly::Loading | ReadOnly::Log)) {
         return false;
     }
     buffer.is_modified() || (buffer.path().is_none() && buffer.doc().text().len() > 0)

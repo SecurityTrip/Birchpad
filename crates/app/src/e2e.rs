@@ -10,6 +10,9 @@
 //! [[step]]
 //! command = "file.save"          # a command of the registry, with optional args
 //! [[step]]
+//! wait_for_log_index = true     # require a complete active log index before this step
+//! log_line = 3
+//! [[step]]
 //! wait = 2000                    # milliseconds, for what happens outside: another launch
 //! [[step]]
 //! files = { pattern = "x", folder = ".", filters = "*.txt" }       # Find in Files
@@ -56,12 +59,21 @@ struct Script {
 #[serde(default, deny_unknown_fields)]
 struct Step {
     keys: Option<String>,
+    expect_clipboard: Option<String>,
     text: Option<String>,
     command: Option<String>,
     args: Option<serde_json::Value>,
     wait: Option<u64>,
+    wait_for_file: Option<PathBuf>,
+    log_offset: Option<u64>,
+    wait_for_log_index: bool,
+    log_line: Option<u64>,
     files: Option<FilesStep>,
     find_all: Option<String>,
+    #[serde(default)]
+    log_regex: bool,
+    #[serde(default)]
+    stop_results: bool,
     report: Option<PathBuf>,
     window_size: Option<[u32; 2]>,
     maximize: bool,
@@ -92,6 +104,9 @@ struct Report {
     results: Vec<String>,
     result_width: f32,
     status: Option<String>,
+    log_notice: Option<String>,
+    log_line: Option<u64>,
+    log_lines: Option<u64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -130,7 +145,31 @@ async fn run(
     let dir = path.parent().unwrap_or(Path::new("."));
     let mut errors = Vec::new();
     for (index, step) in script.step.into_iter().enumerate() {
-        settle(window, workspace, cx).await;
+        if step.wait_for_log_index {
+            if let Err(error) = wait_for_log_index(window, workspace, cx).await {
+                let message = format!("step {}: {error:#}", index + 1);
+                eprintln!("e2e: {message}");
+                errors.push(message);
+                continue;
+            }
+        } else {
+            settle(window, workspace, cx).await;
+        }
+        if let Some(marker) = &step.wait_for_file {
+            let marker = dir.join(marker);
+            for _ in 0..400 {
+                if marker.is_file() {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(50))
+                    .await;
+            }
+            if !marker.is_file() {
+                errors.push("fixture barrier timed out".to_owned());
+            }
+            continue;
+        }
         if let Some(wait) = step.wait {
             cx.background_executor()
                 .timer(Duration::from_millis(wait))
@@ -141,7 +180,7 @@ async fn run(
             let errors = std::mem::take(&mut errors);
             let report = cx.update_window(window, |_, window, cx| {
                 if let Some(pattern) = &step.find_all {
-                    find_all(workspace, pattern, window, cx);
+                    find_all(workspace, pattern, step.log_regex, window, cx);
                 }
                 report(workspace, errors, window, cx)
             })?;
@@ -159,6 +198,38 @@ async fn run(
     Ok(())
 }
 
+/// A distant jump needs the whole index. A cancelled index is idle but incomplete.
+async fn wait_for_log_index(
+    window: AnyWindowHandle,
+    workspace: &Entity<Workspace>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(45);
+    cx.background_executor().timer(SETTLE).await;
+    loop {
+        let (busy, progress) = cx.update_window(window, |_, _, cx| {
+            let log = workspace.read(cx).active_log(cx).context("no active log")?;
+            let log = log.read(cx);
+            Ok::<_, anyhow::Error>((log.busy(), log.indexed_bytes()))
+        })??;
+        let timed_out = std::time::Instant::now() >= deadline;
+        if !busy || timed_out {
+            if !busy && progress.is_some_and(|(scanned, total)| scanned == total) {
+                return Ok(());
+            }
+            let state = if busy { "timed out" } else { "stopped" };
+            let detail = match progress {
+                Some((scanned, total)) => format!("{scanned}/{total} bytes indexed"),
+                None => "no source loaded".to_owned(),
+            };
+            bail!("log index {state}: {detail}");
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(50))
+            .await;
+    }
+}
+
 /// Waits for a frame or two, then for document I/O and background searches to settle
 /// (at most ten seconds). A report in the submission step precedes this wait.
 async fn settle(window: AnyWindowHandle, workspace: &Entity<Workspace>, cx: &mut AsyncApp) {
@@ -166,7 +237,8 @@ async fn settle(window: AnyWindowHandle, workspace: &Entity<Workspace>, cx: &mut
     for _ in 0..200 {
         let busy = cx.update_window(window, |_, _, cx| {
             let workspace = workspace.read(cx);
-            workspace.files_running(cx)
+            workspace.logs.values().any(|log| log.read(cx).busy())
+                || workspace.files_running(cx)
                 || workspace.search_results.read(cx).running()
                 || workspace.all_views(cx).iter().any(|view| {
                     let buffer = view.read(cx).buffer.read(cx);
@@ -182,8 +254,31 @@ async fn settle(window: AnyWindowHandle, workspace: &Entity<Workspace>, cx: &mut
     }
 }
 
-fn find_all(workspace: &Entity<Workspace>, pattern: &str, window: &mut Window, cx: &mut App) {
+fn find_all(
+    workspace: &Entity<Workspace>,
+    pattern: &str,
+    regex: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
     workspace.update(cx, |workspace, cx| {
+        if workspace.log_active(cx) {
+            workspace.find_all_log(
+                birchpad_core::search::Query {
+                    pattern: pattern.to_owned(),
+                    match_case: true,
+                    mode: if regex {
+                        birchpad_core::search::SearchMode::Regex
+                    } else {
+                        Default::default()
+                    },
+                    ..Default::default()
+                },
+                window,
+                cx,
+            );
+            return;
+        }
         let bar = workspace.find_bar.clone();
         bar.update(cx, |bar, cx| {
             bar.show(
@@ -208,6 +303,23 @@ fn perform(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<()> {
+    if step.log_offset.is_some() || step.log_line.is_some() {
+        let state = workspace.read(cx);
+        let view = state.active_view(cx).context("no active view")?;
+        let log = state
+            .logs
+            .get(&view.read(cx).buffer.entity_id())
+            .context("not a log")?
+            .clone();
+        log.update(cx, |log, cx| {
+            if let Some(line) = step.log_line {
+                log.go_to_line(line, cx);
+            }
+            if let Some(offset) = step.log_offset {
+                log.go_to(offset, cx);
+            }
+        });
+    }
     if let Some([width, height]) = step.window_size {
         window.resize(size(px(width as f32), px(height as f32)));
     }
@@ -247,8 +359,24 @@ fn perform(
             workspace.dispatch(&invocation, window, cx)
         })?;
     }
+    if let Some(expected) = &step.expect_clipboard
+        && cx
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .as_ref()
+            != Some(expected)
+    {
+        bail!("clipboard did not contain the expected selection");
+    }
     if let Some(pattern) = &step.find_all {
-        find_all(workspace, pattern, window, cx);
+        find_all(workspace, pattern, step.log_regex, window, cx);
+        if step.stop_results {
+            workspace
+                .read(cx)
+                .search_results
+                .clone()
+                .update(cx, |panel, cx| panel.stop(cx));
+        }
     }
     if let Some(files) = &step.files {
         let folder = dir.join(&files.folder);
@@ -284,6 +412,9 @@ fn perform(
 fn report(workspace: &Entity<Workspace>, errors: Vec<String>, window: &Window, cx: &App) -> Report {
     let workspace = workspace.read(cx);
     let active = workspace.active_view(cx);
+    let coordinates = active
+        .as_ref()
+        .and_then(|view| view.read(cx).buffer.read(cx).log_window());
     let views = workspace.all_views(cx);
     let tabs = views
         .iter()
@@ -309,6 +440,16 @@ fn report(workspace: &Entity<Workspace>, errors: Vec<String>, window: &Window, c
         window_size: [size.width.into(), size.height.into()],
         maximized: window.is_maximized(),
         tabs,
+        log_line: coordinates.and_then(|window| window.first_line),
+        log_lines: coordinates.map(|window| window.available),
+        log_notice: active.as_ref().and_then(|view| {
+            workspace
+                .logs
+                .get(&view.read(cx).buffer.entity_id())?
+                .read(cx)
+                .notice()
+                .map(str::to_owned)
+        }),
         active: active.and_then(|active| views.iter().position(|view| *view == active)),
         errors,
         result_width: workspace.search_results.read(cx).horizontal_range(),

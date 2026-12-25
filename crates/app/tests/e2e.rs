@@ -493,6 +493,269 @@ fn a_read_only_file_and_a_failed_step_change_nothing() {
 }
 
 #[test]
+fn indexed_log_navigation_handles_small_and_multigigabyte_sources() {
+    use std::io::{Seek as _, SeekFrom, Write as _};
+    let install = Install::new();
+    fs::write(install.path("empty.log"), "").unwrap();
+    fs::write(install.path("one.log"), "one 💡").unwrap();
+    fs::write(install.path("mixed.log"), "\u{feff}첫째\r\n\n💡last").unwrap();
+    let mut huge = fs::File::create(install.path("huge.log")).unwrap();
+    huge.write_all(b"first\n").unwrap();
+    huge.seek(SeekFrom::Start((2_u64 << 30) + 50)).unwrap();
+    huge.write_all(b"\r\ndistant line\nlast").unwrap();
+    drop(huge);
+    let reports = install.run(
+        &["huge.log"],
+        r#"
+        [[step]]
+        wait_for_log_index = true
+        log_line = 3
+        [[step]]
+        report = "distant.json"
+        [[step]]
+        command = "cursor.document-end"
+        [[step]]
+        report = "end.json"
+        [[step]]
+        command = "file.open-large"
+        args = { path = "empty.log" }
+        [[step]]
+        report = "empty.json"
+        [[step]]
+        command = "file.open-large"
+        args = { path = "one.log" }
+        [[step]]
+        report = "one.json"
+        [[step]]
+        command = "file.open-large"
+        args = { path = "mixed.log" }
+        [[step]]
+        log_line = 3
+        [[step]]
+        report = "mixed.json"
+        [[step]]
+        command = "file.exit"
+    "#,
+    );
+    for (name, line, total, text) in [
+        ("distant", 3, 4, "distant line\nlast"),
+        ("end", 4, 4, "last"),
+        ("empty", 1, 1, ""),
+        ("one", 1, 1, "one 💡"),
+        ("mixed", 3, 3, "💡last"),
+    ] {
+        let report = reports.get(&format!("{name}.json"));
+        assert_eq!(report["log_line"], line, "{name}");
+        assert_eq!(report["log_lines"], total, "{name}");
+        let i = report["active"].as_u64().unwrap() as usize;
+        assert_eq!(report["tabs"][i]["text"], text);
+    }
+}
+
+#[test]
+fn changed_log_can_be_refreshed_after_a_failed_retry() {
+    let install = Install::new();
+    let path = install.path("sample.log");
+    fs::write(&path, "\u{feff}original").unwrap();
+    let mut run = install.spawn(
+        &[],
+        r#"
+        [[step]]
+        command = "file.open-large"
+        args = { path = "sample.log" }
+        [[step]]
+        report = "opened.json"
+        [[step]]
+        wait_for_file = "changed"
+        [[step]]
+        log_offset = 1
+        [[step]]
+        report = "stale.json"
+        [[step]]
+        wait_for_file = "deleted"
+        [[step]]
+        command = "file.reload"
+        [[step]]
+        report = "failed.json"
+        [[step]]
+        wait_for_file = "restored"
+        [[step]]
+        command = "file.reload"
+        [[step]]
+        report = "fresh.json"
+        [[step]]
+        command = "file.exit"
+    "#,
+    );
+    run.wait_for("opened.json");
+    fs::write(&path, "changed contents").unwrap();
+    fs::write(install.path("changed"), "").unwrap();
+    run.wait_for("stale.json");
+    fs::remove_file(&path).unwrap();
+    fs::write(install.path("deleted"), "").unwrap();
+    run.wait_for("failed.json");
+    fs::write(&path, b"fresh\xFF").unwrap();
+    fs::write(install.path("restored"), "").unwrap();
+    let reports = run.wait();
+    for (name, expected) in [
+        ("opened", "original"),
+        ("stale", ""),
+        ("failed", ""),
+        ("fresh", "fresh�"),
+    ] {
+        let report = reports.get(&format!("{name}.json"));
+        let initial = reports.get("opened.json");
+        assert_eq!(report["active"], initial["active"]);
+        assert_eq!(
+            report["tabs"].as_array().unwrap().len(),
+            initial["tabs"].as_array().unwrap().len()
+        );
+        let index = report["active"].as_u64().unwrap() as usize;
+        assert_eq!(report["tabs"][index]["text"], expected);
+        assert_eq!(report["log_notice"].is_string(), expected.is_empty());
+    }
+}
+
+#[test]
+fn log_find_copies_the_wrapped_selection_in_both_directions() {
+    let install = Install::new();
+    fs::write(
+        install.path("search.log"),
+        format!("한💡 first\r\n{}\n한💡 last", "x".repeat(200000)),
+    )
+    .unwrap();
+    let run = install.run(
+        &[],
+        r#"
+        [[step]]
+        command = "file.open-large"
+        args = { path = "search.log" }
+        [[step]]
+        command = "search.find-text"
+        args = { text = "한💡", match-case = true, backward = true, wrap = true }
+        [[step]]
+        command = "edit.copy"
+        expect_clipboard = "한💡"
+        report = "last.json"
+        [[step]]
+        command = "search.find-next"
+        [[step]]
+        command = "edit.copy"
+        expect_clipboard = "한💡"
+        report = "first.json"
+        [[step]]
+        command = "search.find-text"
+        args = { text = "한💡", match-case = true, backward = true, wrap = false }
+        [[step]]
+        report = "absent.json"
+        [[step]]
+        command = "file.exit"
+    "#,
+    );
+    assert_eq!(run.get("last.json")["log_line"], 3);
+    assert_eq!(run.get("first.json")["log_line"], 1);
+    assert_eq!(
+        run.get("absent.json")["log_notice"],
+        birchpad_i18n::t!("large-file.no-match")
+    );
+}
+
+#[test]
+fn log_find_all_navigates_beyond_two_gibibytes() {
+    use std::io::{Seek, SeekFrom, Write};
+    let install = Install::new();
+    let mut file = fs::File::create(install.path("results.log")).unwrap();
+    file.write_all(b"foo foo\r\n").unwrap();
+    file.seek(SeekFrom::Start((2 << 30) + 17)).unwrap();
+    file.write_all(b"foo end").unwrap();
+    drop(file);
+    let run = install.run(
+        &["results.log"],
+        r#"
+        [[step]]
+        find_all = "foo"
+        [[step]]
+        command = "search.next-result"
+        [[step]]
+        command = "search.next-result"
+        [[step]]
+        command = "edit.copy"
+        expect_clipboard = "foo"
+        report = "far.json"
+        [[step]]
+        command = "search.previous-result"
+        [[step]]
+        report = "back.json"
+        [[step]]
+        command = "file.exit"
+    "#,
+    );
+    let far = run.get("far.json");
+    let index = far["active"].as_u64().unwrap() as usize;
+    assert_eq!(far["tabs"][index]["name"], "results.log");
+    assert_eq!(far["log_line"], 2);
+    assert_eq!(far["tabs"][index]["text"], "foo end");
+    assert!(far["results"][0].as_str().unwrap().contains("3 hits"));
+    assert_eq!(far["results"].as_array().unwrap().len(), 4);
+    assert_eq!(run.get("back.json")["log_line"], 1);
+}
+
+#[test]
+fn protected_log_opens_beside_unsaved_work() {
+    let install = Install::new();
+    fs::write(install.path("neighbor.txt"), "original").unwrap();
+    fs::write(install.path("sample.log"), "sample needle").unwrap();
+    let run = install.run(
+        &["neighbor.txt"],
+        r#"
+        [[step]]
+        command = "edit.select-all"
+        [[step]]
+        text = "edited"
+        [[step]]
+        command = "file.open-large"
+        args = { path = "sample.log" }
+        [[step]]
+        report = "opened.json"
+        [[step]]
+        command = "edit.select-all"
+        [[step]]
+        command = "edit.copy"
+        expect_clipboard = "sample needle"
+        [[step]]
+        command = "edit.cut"
+        [[step]]
+        command = "edit.paste"
+        [[step]]
+        text = "z"
+        [[step]]
+        command = "file.save"
+        [[step]]
+        report = "protected.json"
+        [[step]]
+        command = "file.save-all"
+        [[step]]
+        command = "file.exit"
+        "#,
+    );
+    let opened = run.get("opened.json");
+    assert_eq!(opened["tabs"].as_array().unwrap().len(), 2);
+    assert_eq!(opened["active"], 1);
+    let protected = run.get("protected.json");
+    assert_eq!(protected["tabs"][1]["text"], "sample needle");
+    assert_eq!(protected["tabs"][1]["modified"], false);
+    assert_eq!(opened["tabs"][0]["text"], "edited");
+    assert_eq!(opened["tabs"][0]["modified"], true);
+    assert_eq!(opened["tabs"][1]["name"], "sample.log");
+    assert!(opened["tabs"][1]["read_only"].is_string());
+    assert_eq!(
+        fs::read(install.path("sample.log")).unwrap(),
+        b"sample needle"
+    );
+    assert_eq!(fs::read(install.path("neighbor.txt")).unwrap(), b"edited");
+}
+
+#[test]
 fn a_utf16_file_with_crlf_saves_in_its_own_encoding() {
     let install = Install::new();
     let utf16 = |text: &str| {
@@ -933,4 +1196,99 @@ fn assert_window_size_matches(actual: &Value, before: &Value) {
         let wanted = before["window_size"][index].as_f64().unwrap();
         assert!((got - wanted).abs() <= 2., "expected {wanted}, got {got}");
     }
+}
+
+#[test]
+fn log_regex_rejects_unsafe_queries_then_recovers_and_wraps() {
+    let install = Install::new();
+    fs::write(
+        install.path("regex.log"),
+        format!("row1\r\n{}row9", "other\r\n".repeat(20000)),
+    )
+    .unwrap();
+    let mut script = String::from("[[step]]\ncommand='file.open-large'\nargs={path='regex.log'}\n");
+    let patterns = [
+        r"(?=row)row",
+        r"(row)\1",
+        "^row",
+        "r*",
+        r"(?s).",
+        r"(?i)row",
+        r"[\r\n]",
+        "a*",
+    ];
+    for (i, p) in patterns.iter().enumerate() {
+        script.push_str(&format!(
+            "[[step]]\nfind_all='{p}'\nlog_regex=true\n[[step]]\nreport='{i}.json'\n"
+        ));
+    }
+    script.push_str(
+        r#"
+        [[step]]
+        find_all = 'other'
+        log_regex = true
+        stop_results = true
+        [[step]]
+        report = "stop.json"
+        [[step]]
+        command = "search.find-text"
+        args = { text = "(", mode = "regex", match-case = true }
+        [[step]]
+        report = "invalid.json"
+        [[step]]
+        command = "search.find-text"
+        args = { text = "absent+", mode = "regex", match-case = true }
+        [[step]]
+        report = "none.json"
+        [[step]]
+        command = "search.find-text"
+        args = { text = 'row\d', mode = "regex", match-case = true, backward = true, wrap = true }
+        [[step]]
+        command = "edit.copy"
+        expect_clipboard = "row9"
+        [[step]]
+        command = "search.find-next"
+        [[step]]
+        command = "edit.copy"
+        expect_clipboard = "row1"
+        [[step]]
+        find_all = 'row\d'
+        log_regex = true
+        [[step]]
+        command = "search.next-result"
+        [[step]]
+        report = "good.json"
+        [[step]]
+        command = "file.exit"
+    "#,
+    );
+    let run = install.run(&[], &script);
+    for i in 0..patterns.len() {
+        assert_eq!(
+            run.get(&format!("{i}.json"))["log_notice"],
+            birchpad_i18n::t!("large-file.regex-unsupported")
+        );
+    }
+    assert!(
+        run.get("stop.json")["results"][0]
+            .as_str()
+            .unwrap()
+            .contains("stopped")
+    );
+    assert!(
+        run.get("invalid.json")["log_notice"]
+            .as_str()
+            .unwrap()
+            .contains("invalid regular expression")
+    );
+    assert_eq!(
+        run.get("none.json")["log_notice"],
+        birchpad_i18n::t!("large-file.no-match")
+    );
+    assert!(
+        run.get("good.json")["results"][0]
+            .as_str()
+            .unwrap()
+            .contains("2 hits")
+    );
 }

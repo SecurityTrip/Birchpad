@@ -20,6 +20,7 @@ use crate::editor::widgets::{self, BarColors, Line};
 /// What the status bar shows about the active view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusInfo {
+    pub log: Option<crate::buffer::LogWindow>,
     pub length: usize,
     pub lines: usize,
     /// 1-based line and column of the primary caret; the column counts tab stops.
@@ -47,6 +48,7 @@ impl StatusInfo {
             selected_lines += line_of(&text, range.to()) - line_of(&text, range.from()) + 1;
         }
         Self {
+            log: view.buffer.read(cx).log_window(),
             length: text.len(),
             lines: line_count(&text),
             line: line_of(&text, head) + 1,
@@ -153,6 +155,28 @@ pub fn render<V: 'static>(
             .children(update)
             .children(badge);
     };
+    if let Some(log) = info.log {
+        let line = log.first_line.map_or_else(
+            || "…".to_owned(),
+            |first| (first + info.line as u64 - 1).to_string(),
+        );
+        return bar
+            .child(div().px_3().flex_1().child(t!("large-file.title")))
+            .children(update)
+            .children(badge)
+            .child(section(
+                format!("{} {}", t!("common.line"), line),
+                workbench,
+            ))
+            .child(section(
+                t!(
+                    "status-bar.selection",
+                    chars = info.selected_chars,
+                    lines = info.selected_lines
+                ),
+                workbench,
+            ));
+    }
     bar = bar.child(
         div().px_3().flex_1().child(
             info.language
