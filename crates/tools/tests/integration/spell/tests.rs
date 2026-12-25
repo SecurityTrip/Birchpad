@@ -439,3 +439,94 @@ fn unsupported_byte_flag_combinations_fail_instead_of_changing_rules() {
         matches!(Speller::open(&aff, &dic), Err(SpellError::UnsupportedFlags { path, .. }) if path == dic)
     );
 }
+
+#[test]
+fn legacy_flag_declarations_allow_comments_not_extra_tokens() {
+    let dir = tempfile::tempdir().unwrap();
+    let aff = dir.path().join("test.aff");
+    let dic = dir.path().join("test.dic");
+    let words = "1\ncat/AB\n";
+    std::fs::write(&dic, words).unwrap();
+    for encoding in ["KOI8-R", "ISO8859-1"] {
+        let rules =
+            format!("SET {encoding}\nFLAG long # two-byte flags\nSFX AB Y 1\nSFX AB 0 s .\n");
+        std::fs::write(&aff, &rules).unwrap();
+        let speller = Speller::open(&aff, &dic).unwrap();
+        let direct = spellbook::Dictionary::new(&rules, words).unwrap();
+        for word in ["cat", "cats", "dog", "catss"] {
+            assert_eq!(
+                speller.check(word),
+                direct.check(word),
+                "{encoding}: {word}"
+            );
+        }
+        assert!(speller.check("cats"));
+        for invalid in [
+            "FLAG long unexpected\n",
+            "FLAG long\nFLAG long # repeated\n",
+            "SFX AB Y 1\nSFX AB 0 s .\nFLAG long # late\n",
+        ] {
+            std::fs::write(&aff, format!("SET {encoding}\n{invalid}")).unwrap();
+            assert!(
+                matches!(Speller::open(&aff, &dic), Err(SpellError::UnsupportedFlags { path, .. }) if path == aff)
+            );
+        }
+    }
+}
+
+#[test]
+fn legacy_whitespace_is_checked_only_in_flag_spans() {
+    let dir = tempfile::tempdir().unwrap();
+    let aff = dir.path().join("test.aff");
+    let dic = dir.path().join("test.dic");
+    let rules =
+        b"SET ISO8859-1\nSFX A Y 1 # legal\xa0notice\nSFX A 0 s . po:noun is:common\xa0noun\n";
+    let decoded_rules: String = rules.iter().copied().map(char::from).collect();
+    std::fs::write(&aff, rules).unwrap();
+    for words in [
+        b"1\n/ legal\xa0notice\ncat/A\n".as_slice(),
+        b"1\ncat/A\tpo:noun is:common\xa0noun\n",
+        b"1\n \xa0/ legal\xa0notice\ncat/A\n",
+        b"1\n# legal\xa0notice /\xe9\ncat/A\n",
+        b"1\ncat/A po:noun is:common\xa0noun\n",
+        b"1\ncat po:common\xa0noun/\xe9\n",
+    ] {
+        std::fs::write(&dic, words).unwrap();
+        let decoded: String = words.iter().copied().map(char::from).collect();
+        let direct = spellbook::Dictionary::new(&decoded_rules, &decoded).unwrap();
+        let speller = Speller::open(&aff, &dic).unwrap();
+        for word in ["cat", "cats", "dog", "catss"] {
+            assert_eq!(
+                speller.check(word),
+                direct.check(word),
+                "{decoded:?}: {word}"
+            );
+        }
+        assert!(speller.check("cat"));
+        assert_eq!(speller.check("cats"), words.contains(&b'A'));
+    }
+    for words in [
+        b"1\ncat/A\xa0B\n".as_slice(),
+        b"1\ncat/\xa0A\n",
+        b"1\ncat/A\xa0\n",
+        b"1\ncat\\/bar/A\xa0B\n",
+    ] {
+        std::fs::write(&dic, words).unwrap();
+        assert!(
+            matches!(Speller::open(&aff, &dic), Err(SpellError::UnsupportedFlags { path, .. }) if path == dic)
+        );
+    }
+    std::fs::write(&dic, b"1\ncat/A\n").unwrap();
+    for invalid in [
+        b"SFX A\xa0B Y 1\nSFX A\xa0B 0 s .\n".as_slice(),
+        b"SFX A Y 1\nSFX A 0 s/A\xa0B .\n",
+        b"FORBIDDENWORD \xa0A\n",
+    ] {
+        let mut rules = b"SET ISO8859-1\n".to_vec();
+        rules.extend_from_slice(invalid);
+        std::fs::write(&aff, rules).unwrap();
+        assert!(
+            matches!(Speller::open(&aff, &dic), Err(SpellError::UnsupportedFlags { path, .. }) if path == aff)
+        );
+    }
+}

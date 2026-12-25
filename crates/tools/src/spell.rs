@@ -188,67 +188,64 @@ fn decode_dictionary(
 
 /// Every flag-bearing affix directive handled by spellbook. Text fields (TRY, REP, suffix
 /// text, conditions, etc.) are intentionally not treated as flags.
-fn slash_flag(field: &[u8]) -> Option<&[u8]> {
-    field
-        .iter()
-        .position(|byte| *byte == b'/')
-        .map(|idx| &field[idx + 1..])
+fn slash_flag(field: &str) -> Option<&str> {
+    field.split_once('/').map(|(_, flag)| flag)
 }
 
-fn aff_flags(line: &[u8], mut check: impl FnMut(&[u8]) -> bool) -> bool {
-    let mut fields = ascii_fields(line);
-    let Some(directive) = fields.next() else {
-        return true;
-    };
-    match directive {
-        b"PFX" | b"SFX" => {
-            fields.next().is_none_or(&mut check)
-                && fields.nth(1).and_then(slash_flag).is_none_or(&mut check)
-        }
-        b"CHECKCOMPOUNDPATTERN" => fields.take(2).filter_map(slash_flag).all(check),
-        b"FORBIDDENWORD"
-        | b"CIRCUMFIX"
-        | b"KEEPCASE"
-        | b"NEEDAFFIX"
-        | b"NOSUGGEST"
-        | b"SUBSTANDARD"
-        | b"WARN"
-        | b"COMPOUNDFLAG"
-        | b"COMPOUNDBEGIN"
-        | b"COMPOUNDMIDDLE"
-        | b"COMPOUNDEND"
-        | b"ONLYINCOMPOUND"
-        | b"COMPOUNDPERMITFLAG"
-        | b"COMPOUNDFORBIDFLAG"
-        | b"COMPOUNDROOT"
-        | b"FORCEUCASE"
-        | b"AF"
-        | b"COMPOUNDRULE" => fields.next().is_none_or(check),
-        _ => true,
+fn aff_flags<'a>(mut fields: impl Iterator<Item = &'a str>) -> [Option<&'a str>; 2] {
+    match fields.next() {
+        Some("PFX" | "SFX") => [fields.next(), fields.nth(1).and_then(slash_flag)],
+        Some("CHECKCOMPOUNDPATTERN") => [
+            fields.next().and_then(slash_flag),
+            fields.next().and_then(slash_flag),
+        ],
+        Some(
+            "FORBIDDENWORD" | "CIRCUMFIX" | "KEEPCASE" | "NEEDAFFIX" | "NOSUGGEST" | "SUBSTANDARD"
+            | "WARN" | "COMPOUNDFLAG" | "COMPOUNDBEGIN" | "COMPOUNDMIDDLE" | "COMPOUNDEND"
+            | "ONLYINCOMPOUND" | "COMPOUNDPERMITFLAG" | "COMPOUNDFORBIDFLAG" | "COMPOUNDROOT"
+            | "FORCEUCASE" | "AF" | "COMPOUNDRULE",
+        ) => [fields.next(), None],
+        _ => [None, None],
     }
 }
 
-/// The .dic flag set follows the first unescaped slash. Tabs and morphological fields end
-/// the word; leading slash lines are comments. Escaped slashes belong to the actual word.
-fn dic_flags(line: &[u8]) -> Option<&[u8]> {
-    if line.first() == Some(&b'/') {
+/// Locate only the flag span, following spellbook's dictionary word/flag parser. Escaped
+/// slashes belong to the word; tabs and morphological fields end it. Comparing ASCII and
+/// Unicode delimiters identifies transcoded whitespace that would alter an actual flag.
+fn dic_flags(line: &str, is_space: impl Fn(char) -> bool + Copy) -> Option<&str> {
+    let line = line.trim_matches(is_space);
+    let start = line.find(['/', '\\', ' ', '\t'])?;
+    let tail = &line[start..];
+    if let Some(rest) = tail.strip_prefix('/')
+        && start != 0
+    {
+        return rest.split(is_space).find(|field| !field.is_empty());
+    }
+    if tail.starts_with('\t') {
         return None;
     }
-    for (idx, byte) in line.iter().copied().enumerate() {
-        match byte {
-            b'/' if idx > 0 && line[idx - 1] != b'\\' => {
-                return ascii_fields(&line[idx + 1..]).next();
+    let mut previous = None;
+    for (idx, ch) in tail.char_indices() {
+        match ch {
+            '/' if previous != Some('\\') && idx != 0 => {
+                return tail[idx + 1..]
+                    .split(is_space)
+                    .next()
+                    .filter(|flags| !flags.is_empty());
             }
-            b'\t' => return None,
-            b' ' if idx == 0 || line[idx - 1] != b' ' => {
-                if let Some(field) = ascii_fields(&line[idx + 1..]).next()
-                    && matches!(field, [a, b, b':', ..] if a.is_ascii_lowercase() && b.is_ascii_lowercase())
+            '\t' => return None,
+            ' ' if previous != Some(' ') => {
+                let mut field = tail[idx + 1..].trim_start_matches(is_space).chars();
+                if field.next().is_some_and(char::is_lowercase)
+                    && field.next().is_some_and(char::is_lowercase)
+                    && field.next() == Some(':')
                 {
                     return None;
                 }
             }
             _ => {}
         }
+        previous = Some(ch);
     }
     None
 }
@@ -260,8 +257,6 @@ fn dic_flags(line: &[u8]) -> Option<&[u8]> {
 fn normalize_legacy_flags(
     aff: &mut String,
     dic: &str,
-    aff_bytes: &[u8],
-    dic_bytes: &[u8],
     aff_path: &Path,
     dic_path: &Path,
     encoding: DictionaryEncoding,
@@ -284,52 +279,49 @@ fn normalize_legacy_flags(
                 return Err(unsupported(aff_path));
             }
             mode = Some(fields.next().ok_or_else(|| unsupported(aff_path))?);
-            if fields.next().is_some() {
+            if fields.next().is_some_and(|field| !field.starts_with('#')) {
                 return Err(unsupported(aff_path));
             }
-        } else if !aff_flags(line.as_bytes(), |_| false) {
+            let mut ascii = line.split_ascii_whitespace();
+            if ascii.next() != Some("FLAG") || ascii.next() != mode {
+                return Err(unsupported(aff_path));
+            }
+        } else if aff_flags(line.split_whitespace())
+            .iter()
+            .any(Option::is_some)
+        {
             seen_rules = true;
         }
     }
-    // Legacy bytes can transcode into Unicode whitespace, which spellbook treats as a
-    // delimiter even though it was not an ASCII delimiter in the source. Refuse such
-    // ambiguous lines involving flags rather than silently dropping or splitting flags.
-    let non_ascii_space = |ch: char| ch.is_whitespace() && !ch.is_ascii();
-    for line in aff.lines().filter(|line| line.contains(non_ascii_space)) {
-        let normalized = line.replace(non_ascii_space, " ");
-        if !aff_flags(normalized.as_bytes(), |_| false) {
-            return Err(unsupported(aff_path));
-        }
-    }
-    if dic
-        .lines()
-        .any(|line| line.contains('/') && line.contains(non_ascii_space))
-    {
-        return Err(unsupported(dic_path));
-    }
     let short = mode.is_none() || mode == Some("short");
     let unicode_short = encoding.is_single_byte() && short;
-    // For one-byte encodings, non-ASCII flag bytes must still denote a single non-whitespace
-    // BMP scalar; validating before decoding also catches a byte that becomes Unicode space.
-    let valid_flag = |flag: &[u8]| {
-        flag.is_ascii()
-            || (unicode_short
-                && encoding
-                    .decode(flag)
-                    .is_some_and(|text| !text.chars().any(char::is_whitespace)))
-    };
-    let (aff_check, dic_check) = if unicode_short {
-        (aff_bytes, dic_bytes)
-    } else {
-        (aff.as_bytes(), dic.as_bytes())
-    };
-    for line in aff_check.split(|byte| *byte == b'\n') {
-        if !aff_flags(line, valid_flag) {
+    // ASCII-compatible single-byte codecs preserve ASCII delimiter boundaries. Inspect
+    // decoded spans in both grammars so non-ASCII whitespace in an actual byte flag is
+    // rejected, but comments, morphological fields and ordinary text are irrelevant.
+    let ascii_space = |ch: char| ch.is_ascii_whitespace();
+    let valid_flag =
+        |flag: &str| flag.is_ascii() || (unicode_short && !flag.chars().any(char::is_whitespace));
+    for line in aff.lines() {
+        let flags = aff_flags(line.split_whitespace());
+        if flags != aff_flags(line.split_ascii_whitespace())
+            || !flags.into_iter().flatten().all(valid_flag)
+        {
             return Err(unsupported(aff_path));
         }
     }
-    for line in dic_check.split(|byte| *byte == b'\n') {
-        if dic_flags(line.trim_ascii_start()).is_some_and(|flags| !valid_flag(flags)) {
+    // Skip the count header and any leading # comments, just as spellbook does.
+    for line in dic
+        .lines()
+        .skip_while(|line| line.trim_start().starts_with('#'))
+        .skip(1)
+    {
+        // Spellbook skips # lines and slash-prefixed nonempty comments after trimming.
+        let trimmed = line.trim();
+        if trimmed.starts_with('#') || (trimmed.starts_with('/') && trimmed.len() > 1) {
+            continue;
+        }
+        let flags = dic_flags(line, char::is_whitespace);
+        if flags != dic_flags(line, ascii_space) || flags.is_some_and(|flag| !valid_flag(flag)) {
             return Err(unsupported(dic_path));
         }
     }
@@ -353,15 +345,7 @@ fn read_dictionary(aff: &Path, dic: &Path) -> Result<(String, String), SpellErro
     let mut aff_text = decode_dictionary(&aff_bytes, aff, encoding)?;
     let dic_bytes = read_file(dic)?;
     let dic_text = decode_dictionary(&dic_bytes, dic, encoding)?;
-    normalize_legacy_flags(
-        &mut aff_text,
-        &dic_text,
-        &aff_bytes,
-        &dic_bytes,
-        aff,
-        dic,
-        encoding,
-    )?;
+    normalize_legacy_flags(&mut aff_text, &dic_text, aff, dic, encoding)?;
     Ok((aff_text, dic_text))
 }
 
