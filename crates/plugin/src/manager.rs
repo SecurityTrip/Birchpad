@@ -128,6 +128,16 @@ pub fn install(
     plugins_dir: &Path,
     settings: &PluginSettings,
 ) -> Result<Installed> {
+    install_checked(manifest_path, plugins_dir, settings, None)
+}
+
+/// Validate the catalog identity before a package can affect an installed plugin.
+pub fn install_checked(
+    manifest_path: &Path,
+    plugins_dir: &Path,
+    settings: &PluginSettings,
+    expected: Option<(&str, &str, &str)>,
+) -> Result<Installed> {
     let source = manifest_path.parent().ok_or_else(|| {
         anyhow!(
             "{}",
@@ -135,6 +145,13 @@ pub fn install(
         )
     })?;
     let plugin = read_plugin(source)?;
+    if let Some((id, version, api)) = expected
+        && (plugin.manifest.id != id
+            || plugin.manifest.version != version
+            || plugin.manifest.api != api)
+    {
+        bail!("{}", t!("online.not-the-plugin-listed", id = id));
+    }
     let id = plugin.manifest.id.clone();
     permitted(&id, settings).map_err(|message| anyhow!(message))?;
     let target = plugins_dir.join(&id);
@@ -158,21 +175,49 @@ pub fn install(
         );
     }
     // Copy next to the target first, so that a failed copy leaves the old version in place.
-    let staging = plugins_dir.join(format!(".{id}.installing"));
-    let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir_all(plugins_dir)
         .with_context(|| t!("plugin.cannot-create", path = plugins_dir.display()))?;
-    if let Err(error) = copy_folder(source, &staging) {
-        let _ = std::fs::remove_dir_all(&staging);
-        return Err(error);
+    let work = tempfile::tempdir_in(plugins_dir)?;
+    let staging = work.path().join("new");
+    copy_folder(source, &staging)?;
+    let mut staged = read_plugin(&staging)?;
+    if staged.manifest != plugin.manifest {
+        bail!("{}", t!("online.not-the-plugin-listed", id = id));
     }
-    if target.exists() {
-        std::fs::remove_dir_all(&target)
-            .with_context(|| t!("plugin.cannot-remove-old", path = target.display()))?;
+    publish_plugin(work, &staging, &target)?;
+    staged.dir = target;
+    Ok(staged)
+}
+
+fn publish_plugin(work: tempfile::TempDir, staged: &Path, target: &Path) -> Result<()> {
+    let previous = work.path().join("previous");
+    let updating = match std::fs::symlink_metadata(target) {
+        Ok(metadata) => {
+            // Only rotate an existing installation of the same plugin. In
+            // particular an ordinary file or unrelated folder must survive.
+            if !metadata.is_dir() || !target.join(MANIFEST).is_file() {
+                bail!("{}", t!("plugin.not-installed", id = folder_name(target)));
+            }
+            let manifest: Manifest =
+                toml::from_str(&std::fs::read_to_string(target.join(MANIFEST))?)?;
+            if manifest.id != folder_name(target) {
+                bail!("{}", t!("plugin.not-installed", id = folder_name(target)));
+            }
+            std::fs::rename(target, &previous)?;
+            true
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => return Err(error.into()),
+    };
+    if let Err(e) = std::fs::rename(staged, target) {
+        if updating && let Err(rollback) = std::fs::rename(&previous, target) {
+            // Never let TempDir's destructor remove the only usable copy.
+            let saved = work.keep();
+            bail!("{}: {e}. {}: {rollback}", target.display(), saved.display());
+        }
+        return Err(e).with_context(|| t!("plugin.cannot-move", path = target.display()));
     }
-    std::fs::rename(&staging, &target)
-        .with_context(|| t!("plugin.cannot-move", path = target.display()))?;
-    read_plugin(&target)
+    Ok(())
 }
 
 fn folder_size(dir: &Path) -> Result<u64> {
@@ -386,4 +431,10 @@ pub fn set_enabled(plugins_dir: &Path, id: &str, enabled: bool) -> Result<()> {
     let path = plugins_dir.join(DISABLED);
     let text = toml::to_string(&DisabledFile { disabled }).unwrap_or_default();
     std::fs::write(&path, text).with_context(|| t!("plugin.cannot-write", path = path.display()))
+}
+
+/// Allow a fixture to withhold a staged directory at the publication boundary.
+#[cfg(feature = "test-support")]
+pub fn publish_for_test(work: tempfile::TempDir, staged: &Path, target: &Path) -> Result<()> {
+    publish_plugin(work, staged, target)
 }

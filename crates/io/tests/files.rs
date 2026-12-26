@@ -489,3 +489,38 @@ fn large_file_loads_quickly() {
         std::time::Duration::from_secs(4),
     );
 }
+
+#[test]
+fn recovery_names_are_bounded_independently_of_the_leaf() {
+    let dir = temp_dir();
+    let file = dir.path().join("x".repeat(240));
+    fs::write(&file, "old").unwrap();
+    let recovery = dir.path().join("recovery");
+    save(&file, b"new", Some(&recovery)).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), b"new");
+    assert!(pending_recoveries(&recovery).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_cycle_fails_without_writing_or_replacing_either_link() {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("first");
+    let second = dir.path().join("second");
+    let recovery = dir.path().join("recovery");
+    symlink(&second, &first).unwrap();
+    symlink("first", &second).unwrap();
+    assert!(matches!(
+        birchpad_io::read_file(&first, &AtomicU64::new(0)),
+        Err(birchpad_io::ReadError::Io { .. })
+    ));
+    assert!(birchpad_io::stamp(&first).is_err());
+    assert!(
+        matches!(save(&first, b"new", Some(&recovery)), Err(SaveError::Io { path, .. }) if path == first)
+    );
+    assert_eq!(fs::read_link(first).unwrap(), second);
+    assert_eq!(fs::read_link(second).unwrap(), Path::new("first"));
+    assert!(!recovery.exists());
+}

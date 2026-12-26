@@ -12,6 +12,15 @@ const INCLUDES: [&str; 5] = [
     "!import",
 ];
 
+/// Only a trailing part selector belongs to the directive. An exclamation
+/// mark inside a directory component is part of the path.
+pub fn without_selector(target: &str) -> &str {
+    match target.rsplit_once('!') {
+        Some((path, part)) if !part.contains(['/', '\\', '.']) => path.trim_end(),
+        _ => target,
+    }
+}
+
 /// Where in `line` the file it includes is named: after `!include`, `!include_many`,
 /// `!include_once`, `!includesub` or `!import`, without the quotes around it or a `!part` after
 /// it. Files of the standard library (`<C4/C4_Context>`), URLs and paths made of variables are
@@ -25,10 +34,7 @@ pub fn include_target(line: &str) -> Option<Range<usize>> {
             quoted.split('"').next().unwrap_or_default(),
         ),
         // `common.puml!2` and `parts.puml!PART`: the file without the part.
-        None => (
-            range.start,
-            written.split('!').next().unwrap_or_default().trim_end(),
-        ),
+        None => (range.start, without_selector(written)),
     };
     let skipped = target.is_empty() || target.contains('$');
     (!skipped).then(|| start..start + target.len())

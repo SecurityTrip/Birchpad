@@ -425,3 +425,36 @@ fn folders_about_to_change_are_let_go_of(cx: &mut TestAppContext) {
     workspace.update(cx, |workspace, cx| workspace.sync_watches(cx));
     assert_eq!(names(cx), ["one", "one-more", "sub"]);
 }
+
+#[gpui_kit::test]
+fn monitoring_extends_its_fingerprint_and_reloads_same_size_rewrites(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("log.txt");
+    fs::write(&path, "").unwrap();
+    let (w, cx) = open_workspace(cx);
+    open(&w, &path, cx);
+    w.update_in(cx, |w, win, cx| {
+        w.dispatch(&Invocation::new("view.monitoring"), win, cx)
+    })
+    .unwrap();
+    for content in [
+        "first".to_owned(),
+        "x".repeat(5000),
+        format!("{}y", "x".repeat(4999)),
+    ] {
+        fs::write(&path, &content).unwrap();
+        if content.ends_with('y') {
+            fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(
+                    std::time::SystemTime::UNIX_EPOCH
+                        + std::time::Duration::from_secs(1_000_000_000),
+                )
+                .unwrap();
+        }
+        check(&w, cx);
+        assert_eq!(active_text(&w, cx), content);
+    }
+}

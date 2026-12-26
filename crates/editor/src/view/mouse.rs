@@ -2,7 +2,7 @@
 
 use std::ops::Range as ByteRange;
 
-use birchpad_core::motion::{self, line_of, line_range, line_range_with_break};
+use birchpad_core::motion::{self, line_count, line_of, line_range, line_range_with_break};
 use birchpad_core::{Edit, Range, Rope, Selection, Transaction};
 use birchpad_ui::AppState;
 use birchpad_view::{Block, BlockPoint};
@@ -44,6 +44,38 @@ impl EditorView {
         let mut delta = event.delta.pixel_delta(line_height);
         if event.modifiers.shift && delta.x == px(0.) {
             delta = point(delta.y, px(0.));
+        }
+        if let Some(log) = self.buffer.read(cx).log_window() {
+            let top = self.scroll_top - f64::from(delta.y / line_height);
+            let rows = motion::line_count(self.text(cx));
+            if delta.y != px(0.)
+                && let Some(first) = log.first_line
+            {
+                let target = first
+                    .saturating_add_signed(top.floor() as i64)
+                    .clamp(1, log.available.max(1));
+                if (top < 0. && first > 1)
+                    || (top + layout.full_rows as f64 >= rows as f64
+                        && first + rows as u64 <= log.available)
+                {
+                    cx.emit(super::EditorEvent::LogLine(target));
+                    return;
+                }
+            }
+            if let Some(row) = log.long_row
+                && delta.x != px(0.)
+            {
+                let left = self.scroll_left - delta.x;
+                if left < px(0.) || left + layout.text_bounds.size.width > self.scroll_width {
+                    let byte = row
+                        .displayed
+                        .saturating_add_signed((left / layout.metrics.cell) as i64);
+                    cx.emit(super::EditorEvent::LogByte(
+                        byte.clamp(row.start, row.end.saturating_sub(1)),
+                    ));
+                    return;
+                }
+            }
         }
         self.scroll_top = (self.scroll_top - f64::from(delta.y / line_height)).max(0.);
         self.scroll_left = (self.scroll_left - delta.x).max(px(0.));
@@ -152,16 +184,70 @@ impl EditorView {
         self.completion = None;
         self.call_tip = None;
         self.git_context_lines = None;
+        self.spell_context_word = None;
+        let buffer = self.buffer.read(cx);
+        let Some(layout) = self.layout.as_ref().filter(|layout| {
+            layout.buffer == self.buffer.entity_id()
+                && layout.document_version == buffer.document_version()
+        }) else {
+            // Edits/reloads can arrive between frames. The old row/byte ranges are unsafe
+            // even when spelling is disabled. Leave caret and contextual actions alone.
+            return;
+        };
+        if layout.text_bounds.contains(&event.position)
+            && layout.sticky_at(event.position.y).is_none()
+            && let Some(row) = layout
+                .row_at_y(event.position.y)
+                .filter(|row| !row.row.padding && row.row.line < line_count(buffer.doc().text()))
+        {
+            let text = buffer.doc().text();
+            let line = line_range(text, row.row.line);
+            let words =
+                (crate::EditorHooks::get(cx).misspelled)(buffer, self.buffer.entity_id(), line, cx);
+            // Match the drawn text, not the nearest caret (which can be just past the word).
+            self.spell_context_word = words.iter().find_map(|word| {
+                let from = word
+                    .start
+                    .max(row.row.range.start)
+                    .max(row.display.doc_start());
+                let to = word.end.min(row.row.range.end).min(row.display.doc_end());
+                if from >= to {
+                    return None;
+                }
+                let hit = if let Some(bidi) = &row.bidi {
+                    let logical = row.display.to_display(from)..row.display.to_display(to);
+                    bidi.visual_spans(logical).into_iter().any(|span| {
+                        let a = row.x + row.shaped.x_for_index(span.start);
+                        let b = row.x + row.shaped.x_for_index(span.end);
+                        a.min(b) <= event.position.x && event.position.x < a.max(b)
+                    })
+                } else {
+                    let (a, b) = (row.x_for(from)?, row.x_for(to)?);
+                    a.min(b) <= event.position.x && event.position.x < a.max(b)
+                };
+                hit.then(|| {
+                    (
+                        self.buffer.entity_id(),
+                        buffer.document_version(),
+                        word.clone(),
+                    )
+                })
+            });
+        }
         let actual_line = self
             .layout
             .as_ref()
             .filter(|layout| layout.sticky_at(event.position.y).is_none())
             .and_then(|layout| layout.row_at_y(event.position.y))
-            .filter(|row| !row.row.padding)
+            .filter(|row| !row.row.padding && row.row.line < line_count(buffer.doc().text()))
             .map(|row| row.row.line);
         let Some(pos) = self.position_for_point(event.position, cx) else {
             return;
         };
+        let text = self.text(cx);
+        if pos > text.len() || !text.is_char_boundary(pos) {
+            return;
+        }
         let selected = self
             .selection
             .iter()
@@ -494,6 +580,17 @@ impl EditorView {
                         0.
                     };
                     let max = layout.total_rows.saturating_sub(layout.full_rows) as f64;
+                    if let Some(log) = self.buffer.read(cx).log_window()
+                        && log.first_line.is_some()
+                    {
+                        if fraction >= 1. {
+                            cx.emit(super::EditorEvent::LogTail(layout.full_rows));
+                            return;
+                        }
+                        let line = 1 + (f64::from(fraction) * max).round() as u64;
+                        cx.emit(super::EditorEvent::LogLine(line));
+                        return;
+                    }
                     self.scroll_top = f64::from(fraction) * max;
                 }
             }
@@ -506,6 +603,14 @@ impl EditorView {
                         0.
                     };
                     let max = (self.scroll_width - layout.text_bounds.size.width).max(px(0.));
+                    if let Some(row) = self.buffer.read(cx).log_window().and_then(|w| w.long_row) {
+                        let width = layout.text_columns().max(1) as u64;
+                        let max = (row.end - row.start).saturating_sub(width.min(32));
+                        cx.emit(super::EditorEvent::LogByte(
+                            row.start + (f64::from(fraction) * max as f64).round() as u64,
+                        ));
+                        return;
+                    }
                     self.scroll_left = max * fraction;
                 }
             }

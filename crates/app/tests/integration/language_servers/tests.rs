@@ -530,7 +530,34 @@ fn diagnostics_are_underlined_followed_and_listed(cx: &mut TestAppContext) {
     )
     .len()
         == 1)));
+    // A diagnostic listing requested during Find All replaces it even with Purge enabled.
+    let resume = setup.workspace.update_in(cx, |ws, window, cx| {
+        use birchpad::find::{FindBarEvent, FindTab};
+        ws.search_results.update(cx, |panel, _| panel.purge = true);
+        let resume = ws.pause_after_first_result();
+        let bar = ws.find_bar.clone();
+        bar.update(cx, |bar, cx| {
+            bar.show(FindTab::Find, Some("fresh".into()), None, window, cx);
+        });
+        ws.on_find_bar_event(
+            &bar,
+            &FindBarEvent::FindAll {
+                all_documents: false,
+            },
+            window,
+            cx,
+        );
+        resume
+    });
+    cx.run_until_parked();
+    assert!(
+        setup
+            .workspace
+            .read_with(cx, |ws, cx| ws.search_results.read(cx).running())
+    );
     run(&setup.workspace, Invocation::new("lsp.diagnostics"), cx).unwrap();
+    resume.send(()).unwrap();
+    cx.run_until_parked();
     let rows = result_rows(&setup.workspace, cx);
     assert!(rows[0].starts_with("Diagnostics of "), "{rows:?}");
     assert!(
@@ -952,4 +979,69 @@ fn a_changed_command_line_restarts_the_server(cx: &mut TestAppContext) {
         .update(cx, |workspace, cx| workspace.refresh_views(cx));
     assert!(wait_for(cx, |_| !second.notifications("exit").is_empty()));
     assert!(cx.update(|_, cx| server_keys(cx)).is_empty());
+}
+
+#[gpui_kit::test]
+fn same_project_rename_closes_the_old_uri_before_opening_the_new_one(cx: &mut TestAppContext) {
+    let (s, cx) = server(cx);
+    let path = open_rust(&s, "before.rs", "fn main(){}", cx);
+    let handle = handle(&s, 0);
+    let old = told_uri(&handle, &path);
+    let view = active_view(&s.workspace, cx);
+    s.workspace
+        .update(cx, |w, cx| w.rename(&view, "after.rs", cx))
+        .unwrap();
+    assert!(wait_for(cx, |_| handle
+        .notifications("textDocument/didOpen")
+        .len()
+        == 2));
+    assert_eq!(
+        handle.notifications("textDocument/didClose")[0]["textDocument"]["uri"],
+        old
+    );
+    let new = old.replace("before.rs", "after.rs");
+    assert_eq!(
+        handle.notifications("textDocument/didOpen")[1]["textDocument"]["uri"],
+        new
+    );
+    insert(&s.workspace, "//", cx);
+    assert!(wait_for(cx, |_| handle
+        .notifications("textDocument/didChange")
+        .iter()
+        .any(|event| event["textDocument"]["uri"] == new)));
+}
+
+#[gpui_kit::test]
+fn stale_secondary_version_or_missing_target_aborts_the_entire_rename(cx: &mut TestAppContext) {
+    let (s, cx) = setup(
+        || {
+            FakeServer::new(capabilities()).on("textDocument/rename",|params|{
+        let uri=params["textDocument"]["uri"].as_str().unwrap();
+        let missing=params["newName"]=="missing";
+        let other=uri.replace("main.rs",if missing{"missing.rs"}else{"other.rs"});
+        let edits=json!([{"range":range((0,0),(0,1)),"newText":"X"}]);
+        Ok(json!({"documentChanges":[
+            {"textDocument":{"uri":uri,"version":1},"edits":edits},
+            {"textDocument":{"uri":other,"version":if missing{Value::Null}else{json!(1)}},"edits":edits}
+        ]}))
+    })
+        },
+        cx,
+    );
+    open_rust(&s, "other.rs", "b", cx);
+    insert(&s.workspace, "!", cx);
+    open_rust(&s, "main.rs", "a", cx);
+    for name in ["stale", "missing"] {
+        take_errors();
+        take_info();
+        run(
+            &s.workspace,
+            Invocation::with_args("lsp.rename", json!({"name":name})),
+            cx,
+        )
+        .unwrap();
+        assert!(wait_for(cx, |_| !take_errors().is_empty()));
+        assert_eq!(active_text(&s.workspace, cx), "a");
+        assert!(take_info().is_empty());
+    }
 }

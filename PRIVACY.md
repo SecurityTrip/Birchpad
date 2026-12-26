@@ -5,7 +5,8 @@ English · [Русский](PRIVACY.ru.md)
 Birchpad collects no personal data. It has no crash reporting and no accounts, and your
 local documents, sessions and backups stay on your computer. Sessions and backups are in
 Birchpad's data folder (or, in portable mode, the `data` folder next to it). The large-file
-viewer uses a private temporary copy that is released on close. Its update checks send install statistics, which
+viewer reads bounded ranges from the local source without making a temporary copy of the file.
+Its update checks send install statistics, which
 say which copy of Birchpad asks and nothing about you; they are described
 [below](#install-statistics), and one setting turns them off.
 
@@ -42,7 +43,7 @@ Birchpad connects to the network for updates, project notifications, and the ope
   which is sent nothing. With the `updates.url` setting (an administrator's copy of the
   manifest) Birchpad downloads it from there alone, and sends no statistics. Each of these
   requests also says which version of Birchpad asks and on which operating system (the
-  `User-Agent` header, such as `Birchpad/0.9.5 (windows)`), and nothing about your files.
+  `User-Agent` header, such as `Birchpad/0.9.6 (windows)`), and nothing about your files.
 - **Downloading updates**: with `updates.mode = "auto"` (the default), a copy installed with the
   per-user Windows installer downloads the package of a newer version, from the address the
   manifest lists (GitHub's release downloads).
@@ -86,7 +87,7 @@ With `updates.statistics = true` (the default), an update check tells `api.birch
 | Field | What it is | Why |
 |---|---|---|
 | `installId` | A random id (a UUID, version 4) | To count copies of Birchpad, not checks |
-| `version` | The version of Birchpad, such as `0.9.5` | To know which versions are in use, and when an old one can stop being tested |
+| `version` | The version of Birchpad, such as `0.9.6` | To know which versions are in use, and when an old one can stop being tested |
 | `channel` | `stable`, `beta` or `nightly` (`updates.channel`) | To know who gets which builds |
 | `platform` | `windows-x64`, `windows-arm64`, `linux-x64`, `macos-arm64` or `macos-x64` | To know which builds are needed |
 | `plantuml` | Which PlantUML the previews draw with: `component` (the one Birchpad installed), `custom` (another one) or `none` | To know whether PlantUML updates reach those who use it |

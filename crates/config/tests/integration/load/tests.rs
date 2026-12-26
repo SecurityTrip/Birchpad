@@ -156,3 +156,27 @@ fn the_running_executable_is_not_portable_without_its_marker() {
     let settings = load_platform_settings();
     assert!(settings.diagnostics.iter().all(|d| !d.message.is_empty()));
 }
+
+#[test]
+fn explicit_settings_folder_isolates_session_data_and_preserves_machine_paths() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = ConfigPaths {
+        user_data: Some(temp.path().join("old")),
+        user_settings: Some(temp.path().join("cloud/settings.toml")),
+        local_settings: Some(temp.path().join("local/settings.toml")),
+        machine_defaults: Some(temp.path().join("defaults.toml")),
+        policy_file: Some(temp.path().join("policies.toml")),
+        ..Default::default()
+    };
+    let profile = temp.path().join("profile");
+    let paths = base.clone().in_folder(&profile);
+    assert_eq!(paths.user_config_dir(), Some(profile.as_path()));
+    assert_eq!(paths.user_data.as_ref(), Some(&profile));
+    assert_eq!(paths.local_settings, None);
+    assert_eq!(
+        paths.settings_file_for("cloud.folder"),
+        Some(profile.join("settings.toml").as_path())
+    );
+    assert_eq!(paths.machine_defaults, base.machine_defaults);
+    assert_eq!(paths.policy_file, base.policy_file);
+}

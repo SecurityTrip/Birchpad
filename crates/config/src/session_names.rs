@@ -70,6 +70,9 @@ pub fn backup_name(display_name: &str) -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis());
     let count = COUNTER.fetch_add(1, Ordering::Relaxed);
+    // Leave room for the timestamp, sequence number and staging suffix,
+    // even on filesystems which count bytes instead of UTF-16 units.
+    let display_name = &display_name[..display_name.floor_char_boundary(192)];
     let name: String = display_name
         .chars()
         .map(|ch| if r#"\/:*?"<>|"#.contains(ch) { '_' } else { ch })

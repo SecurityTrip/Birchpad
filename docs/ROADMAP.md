@@ -138,8 +138,12 @@ What Phase 1 left for later is marked *(from Phase 1)* in the phases below.
       other files written back in their own encoding; Stop
       ([ADR 0024](adr/0024-find-in-files.md))
 - [x] Search results panel: Find All in Current Document and in All Opened Documents, searches
-      stacked and foldable, F4 / Shift+F4 through the results, F7 to show or hide it; Delete
-      removes the selected result, and a right-click menu copies, folds and clears
+      stacked and foldable, F4 / Shift+F4 through the results, F7 to show or hide the panel.
+      Escape in the results hides the panel and keeps the history. Click × beside a search
+      heading to remove that search, or Clear to remove them all. Delete removes the selected
+      result, and a right-click menu copies, folds and clears.
+      In the current document, open a match while the search continues or press Stop to
+      keep just the results shown so far
       ([ADR 0022](adr/0022-search-modes-and-the-find-panel.md))
 - [x] Incremental search (Ctrl+Alt+I): the match grows as the text is typed, Enter and
       Shift+Enter step through it, Highlight all marks and counts every match
@@ -1288,6 +1292,29 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
       narrow dialogs, print scrolling and missing translations.
 - [x] Release 0.9.5: finalize the changelog and crate versions.
 - [ ] Check the 0.9.5 draft artifacts against the [release checklist](release-checklist.md) before publishing.
+
+### Release 0.9.6
+
+- [x] Multi-select and copy search result lines (Ctrl/Cmd-click, Shift-click, Ctrl/Cmd+A/C),
+      including folded results when selecting all ([#112](https://github.com/SecurityTrip/Birchpad/issues/112)).
+- [x] Respect Hunspell dictionary encodings and Cyrillic capitalization, add spelling actions
+      to the editor context menu, explain combined languages, and expand the dictionary catalog
+      ([#120](https://github.com/SecurityTrip/Birchpad/issues/120), [ADR 0087](adr/0087-spelling-dictionaries-and-context-menu.md)).
+
+- [x] Independent terminal font family and size, with live grid resizing and editor-font
+      defaults ([#124](https://github.com/SecurityTrip/Birchpad/issues/124), [ADR 0089](adr/0089-terminal-typography.md)).
+
+- [x] Stream Find All results, retain partial results after Stop, add scrollbars and remove
+      individual searches or hide history with Escape ([#114](https://github.com/SecurityTrip/Birchpad/pull/114),
+      [#116](https://github.com/SecurityTrip/Birchpad/pull/116), [ADR 0022](adr/0022-search-modes-and-the-find-panel.md)).
+- [x] Browse oversized logs on demand instead of copying the whole file, index lines in the
+      background and protect source files ([#121](https://github.com/SecurityTrip/Birchpad/pull/121),
+      [ADR 0086](adr/0086-on-demand-log-reads.md)).
+- [x] Protect unsaved edits, concurrent sessions, file identity, replacement and extension
+      updates ([#123](https://github.com/SecurityTrip/Birchpad/pull/123), [ADR 0088](adr/0088-session-writers-and-file-saves.md)).
+- [x] Update dependencies, including GPUI Kit 1.1, C# grammar and Wasmtime security fixes.
+- [x] Release 0.9.6: finalize the changelog, documentation and crate versions.
+- [ ] Check the 0.9.6 draft artifacts against the [release checklist](release-checklist.md) before publishing.
 
 ### Release 1.0.0
 

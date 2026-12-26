@@ -314,3 +314,32 @@ fn includes_through_such_a_function_are_followed() {
         ]
     );
 }
+
+#[test]
+fn exclamation_marks_in_directories_are_not_selectors() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let sub = root.join("lib!old");
+    std::fs::create_dir(&sub).unwrap();
+    let file = sub.join("common.iuml");
+    std::fs::write(&file, "").unwrap();
+    let literal = sub.join("common.iuml!2");
+    for name in [
+        "lib!old/common.iuml",
+        r#""lib!old/common.iuml""#,
+        "lib!old/common.iuml!2",
+    ] {
+        let includes = walk_includes(&format!("!include {name}"), Some(root), &[]);
+        assert_eq!(includes.files, std::slice::from_ref(&file));
+        assert_eq!(
+            birchpad_diagrams::find_include(name, &[root.to_owned()]),
+            Some(file.clone())
+        );
+    }
+    std::fs::write(&literal, "").unwrap();
+    assert_eq!(
+        birchpad_diagrams::find_include("lib!old/common.iuml!2", &[root.to_owned()]),
+        Some(literal)
+    );
+    assert!(birchpad_diagrams::find_include("lib!old/missing", &[root.to_owned()]).is_none());
+}

@@ -247,7 +247,7 @@ impl Workspace {
                         .as_ref()
                         .is_ok_and(|now| *now == original)
                     {
-                        this.save_session_for_quit(cx);
+                        this.save_session_for_quit(cx)?;
                         Ok(true)
                     } else {
                         bail!("{}", t!("file-ops.administrator-session-changed"))

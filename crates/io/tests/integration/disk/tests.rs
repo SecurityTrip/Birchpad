@@ -56,3 +56,20 @@ fn stamps_heads_and_tails() {
     assert!(!head.matches(&path).unwrap(), "truncated");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn monitoring_only_extends_a_matching_prefix_up_to_the_head_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("growing.log");
+    let head = Head::of(b"start");
+    std::fs::write(&path, b"other content").unwrap();
+    assert!(head.extended(&path, 6).is_err());
+
+    let mut bytes = b"start".to_vec();
+    bytes.resize(HEAD_LEN + 1, b'.');
+    std::fs::write(&path, &bytes).unwrap();
+    let full = head.extended(&path, HEAD_LEN as u64).unwrap();
+    assert_eq!(full, Head::of(&bytes));
+    assert_eq!(full.extended(&path, bytes.len() as u64).unwrap(), full);
+    assert!(full.matches(&path).unwrap());
+}

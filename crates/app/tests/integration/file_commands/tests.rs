@@ -367,14 +367,19 @@ fn moving_to_the_recycle_bin(cx: &mut TestAppContext) {
     assert!(file.exists());
     assert_eq!(tab_names(&workspace, cx), ["a.txt"]);
 
-    // Move: the file goes, its tab closes without asking, and it is not a recent file.
+    // The disk copy goes to the bin. Unsaved text remains in the editor.
     command(&workspace, "file.move-to-recycle-bin", cx).unwrap();
     cx.simulate_prompt_answer("Move");
     cx.run_until_parked();
     assert!(!cx.has_pending_prompt());
     assert!(!file.exists());
-    assert_eq!(tab_names(&workspace, cx), ["new 1"]);
+    assert_eq!(tab_names(&workspace, cx), ["a.txt"]);
+    assert_eq!(active_text(&workspace, cx), "unsaved a");
+    assert!(modified(&workspace, cx));
     assert!(recent(cx).is_empty());
+    command(&workspace, "file.close", cx).unwrap();
+    cx.simulate_prompt_answer("Don't Save");
+    cx.run_until_parked();
 
     // A file already gone: the error is shown and the tab stays.
     let gone = write(dir.path(), "b.txt", "b");
@@ -548,4 +553,65 @@ fn a_recent_file_that_is_gone_leaves_the_list(cx: &mut TestAppContext) {
     assert!(error.to_string().contains("a.txt"), "{error}");
     assert!(recent(cx).is_empty());
     assert_eq!(tab_names(&workspace, cx), ["new 1"]);
+}
+
+#[gpui_kit::test]
+fn recycle_keeps_both_clones_of_a_dirty_buffer(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = write(dir.path(), "a.txt", "disk");
+    let (w, cx) = open_workspace(cx);
+    open(&w, &file, cx);
+    cx.simulate_input("new ");
+    command(&w, "view.clone-to-other-view", cx).unwrap();
+    command(&w, "file.move-to-recycle-bin", cx).unwrap();
+    cx.simulate_prompt_answer("Move");
+    cx.run_until_parked();
+    w.read_with(cx, |w, cx| {
+        let views = w.all_views(cx);
+        assert_eq!(views.len(), 2);
+        for view in views {
+            let b = view.read(cx).buffer.read(cx);
+            assert!(b.disk().is_none() && b.is_modified());
+            assert_eq!(b.doc().text().to_string(), "new disk");
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn case_change_never_overwrites_a_different_file(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = write(dir.path(), "Note.txt", "one");
+    let other = dir.path().join("note.txt");
+    let (w, cx) = open_workspace(cx);
+    open(&w, &file, cx);
+    if other.exists() {
+        rename(&w, "note.txt", cx).unwrap();
+        assert_eq!(fs::read(&other).unwrap(), b"one");
+    } else {
+        fs::write(&other, "two").unwrap();
+        assert!(rename(&w, "note.txt", cx).is_err());
+        assert_eq!(fs::read(&file).unwrap(), b"one");
+        assert_eq!(fs::read(&other).unwrap(), b"two");
+    }
+}
+
+#[gpui_kit::test]
+fn copy_refuses_loading_or_inexact_text_before_touching_destination(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let target = write(dir.path(), "copy.txt", "safe");
+    let source = dir.path().join("invalid.txt");
+    fs::write(&source, [0xef, 0xbb, 0xbf, 0xff]).unwrap();
+    let (w, cx) = open_workspace(cx);
+    w.update_in(cx, |w, window, cx| {
+        w.open_path(&source, window, cx);
+        let view = w.active_view(cx).unwrap();
+        assert!(w.write_copy(&view, &target, window, cx).is_err());
+    });
+    cx.run_until_parked();
+    let view = active(&w, cx);
+    assert!(
+        w.update_in(cx, |w, window, cx| w.write_copy(&view, &target, window, cx))
+            .is_err()
+    );
+    assert_eq!(fs::read(target).unwrap(), b"safe");
 }

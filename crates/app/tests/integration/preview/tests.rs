@@ -372,3 +372,18 @@ fn the_workbench_preview_switch_has_its_own_rail_and_still_switches_modes(cx: &m
     assert!(cx.debug_bounds("workbench-preview-rail").is_none());
     assert!(cx.debug_bounds("preview-only").is_some());
 }
+
+#[gpui_kit::test]
+fn reloading_same_length_markdown_invalidates_the_preview(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("note.md");
+    std::fs::write(&path, "# One").unwrap();
+    let (w, cx) = open_workspace(cx);
+    w.update_in(cx, |w, win, cx| w.open_path(&path, win, cx));
+    cx.run_until_parked();
+    let shown = preview(&w, cx).unwrap();
+    assert!(shown.read_with(cx, |p, cx| p.rendered(cx)).contains("One"));
+    std::fs::write(&path, "# Two").unwrap();
+    run(&w, "file.reload", cx).unwrap();
+    assert!(shown.read_with(cx, |p, cx| p.rendered(cx)).contains("Two"));
+}

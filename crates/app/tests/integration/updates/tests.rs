@@ -7,7 +7,10 @@ use birchpad_commands::Invocation;
 use birchpad_config::UpdateChannel;
 use birchpad_update::manifest::{PRODUCT, SCHEMA};
 use birchpad_update::{Manifest, ManifestRelease, Package, SigningKey};
-use gpui_kit::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext};
+use gpui_kit::{
+    Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, TestAppContext,
+    VisualTestContext,
+};
 use sha2::{Digest as _, Sha256};
 
 use crate::workspace::{click_on, open_workspace};
@@ -120,6 +123,7 @@ struct FakeInstaller {
     fetch: bool,
     /// Why downloads fail.
     fails: Mutex<Option<String>>,
+    restart_failure: Option<String>,
     /// The bytes received, as reported.
     reports: Mutex<Vec<u64>>,
 }
@@ -156,7 +160,7 @@ impl Installer for FakeInstaller {
 
     fn restart(&self) -> Result<(), String> {
         self.calls.lock().unwrap().push("restart".into());
-        Ok(())
+        self.restart_failure.clone().map_or(Ok(()), Err)
     }
 }
 
@@ -221,6 +225,20 @@ fn drawn(selector: &'static str, cx: &mut VisualTestContext) -> bool {
 fn click(selector: &'static str, cx: &mut VisualTestContext) {
     redraw(cx);
     click_on(selector, MouseButton::Left, cx);
+    cx.run_until_parked();
+}
+
+/// A native Enter press: the focused button acts on key release in GPUI Kit 1.1.
+fn press_enter(cx: &mut VisualTestContext) {
+    redraw(cx);
+    let keystroke =
+        cx.update(|_, cx| Keystroke::parse_with_os("enter", cx.platform_info().os).unwrap());
+    cx.simulate_event(KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(KeyUpEvent { keystroke });
     cx.run_until_parked();
 }
 
@@ -335,8 +353,7 @@ fn the_update_window_installs_from_a_server(cx: &mut TestAppContext) {
     assert!(dialog_open(cx));
     assert!(drawn("dialog-action", cx));
     // Update and Restart.
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
+    press_enter(cx);
     assert_eq!(calls(&installer), ["download 99.0.0", "restart"]);
     let reports = installer.reports.lock().unwrap().clone();
     assert!(reports.len() > 1, "the bar moves: {reports:?}");
@@ -387,8 +404,7 @@ fn a_failed_download_leaves_everything_as_it_was_and_says_why(cx: &mut TestAppCo
     let (_, installer) = install(true, cx);
     *installer.fails.lock().unwrap() = Some("connection reset".into());
     check(&workspace, Trigger::Request, cx);
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
+    press_enter(cx);
     assert_eq!(calls(&installer), ["download 99.0.0"]);
     assert!(dialog_open(cx), "the window stays");
     assert!(drawn("update-failed", cx), "and says why");
@@ -409,8 +425,7 @@ fn a_failed_download_leaves_everything_as_it_was_and_says_why(cx: &mut TestAppCo
 
     // Again, once the network is back.
     *installer.fails.lock().unwrap() = None;
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
+    click("dialog-action", cx);
     assert_eq!(
         calls(&installer),
         ["download 99.0.0", "download 99.0.0", "restart"]
@@ -563,14 +578,26 @@ fn offers_the_download_page_of_a_newer_release(cx: &mut TestAppContext) {
     check(&workspace, Trigger::Request, cx);
     assert!(dialog_open(cx));
     // Enter confirms: Open Download Page.
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
+    press_enter(cx);
     assert!(!dialog_open(cx));
     assert_eq!(
         cx.opened_url().as_deref(),
         Some("https://example.com/99.0.0")
     );
     assert_eq!(*fake.requests.lock().unwrap(), 1);
+}
+
+#[gpui_kit::test]
+fn enter_on_not_now_does_not_install_an_update(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    let (_, installer) = install(true, cx);
+    check(&workspace, Trigger::Request, cx);
+    redraw(cx);
+    // The primary action is initially focused; Shift-Tab reaches Not Now.
+    cx.simulate_keystrokes("shift-tab");
+    press_enter(cx);
+    assert!(calls(&installer).is_empty());
+    assert!(!dialog_open(cx));
 }
 
 #[gpui_kit::test]
@@ -604,8 +631,7 @@ fn an_installed_copy_updates_and_restarts(cx: &mut TestAppContext) {
     check(&workspace, Trigger::Request, cx);
     assert!(dialog_open(cx));
     // Update and Restart.
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
+    press_enter(cx);
     assert_eq!(
         *installer.calls.lock().unwrap(),
         ["download 99.0.0", "restart"]
@@ -645,8 +671,7 @@ fn auto_mode_downloads_and_waits_for_a_restart(cx: &mut TestAppContext) {
     // Asking now offers the restart instead of checking again.
     check(&workspace, Trigger::Request, cx);
     assert!(dialog_open(cx));
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
+    press_enter(cx);
     assert_eq!(
         *installer.calls.lock().unwrap(),
         ["download 99.0.0", "restart"]
@@ -845,8 +870,7 @@ fn downloads_cut_short_or_tampered_with_install_nothing(cx: &mut TestAppContext)
         });
         let installer = over_http(&base, cx);
         check(&workspace, Trigger::Request, cx);
-        cx.simulate_keystrokes("enter");
-        cx.run_until_parked();
+        press_enter(cx);
         assert_eq!(calls(&installer), ["download 99.0.0"], "never restarted");
         assert!(dialog_open(cx), "the window stays and says why");
         let failed = cx.update(|_, cx| cx.global::<Updates>().failed.clone());
@@ -857,4 +881,44 @@ fn downloads_cut_short_or_tampered_with_install_nothing(cx: &mut TestAppContext)
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
     }
+}
+
+#[gpui_kit::test]
+fn installer_restart_failure_does_not_skip_the_next_session_flush(cx: &mut TestAppContext) {
+    let data = tempfile::tempdir().unwrap();
+    let (w, cx) = open_workspace(cx);
+    cx.update(|_, cx| cx.global_mut::<AppState>().paths.user_data = Some(data.path().to_owned()));
+    let (_, installer) = install_with(
+        FakeInstaller {
+            restart_failure: Some("cannot restart".into()),
+            ..Default::default()
+        },
+        true,
+        cx,
+    );
+    cx.simulate_input("before");
+    check(&w, Trigger::Request, cx);
+    press_enter(cx);
+    assert_eq!(calls(&installer), ["download 99.0.0", "restart"]);
+    let session = data.path().join("session.toml");
+    let saved = birchpad_config::Session::load(&session).unwrap();
+    let copy = data
+        .path()
+        .join("backup")
+        .join(saved.backup_names().next().unwrap());
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), "before");
+    run_after_restart(&w, cx);
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), "before after");
+}
+
+fn run_after_restart(w: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    w.update_in(cx, |w, win, cx| {
+        w.dispatch(
+            &Invocation::with_args("edit.insert-text", serde_json::json!({"text":" after"})),
+            win,
+            cx,
+        )
+    })
+    .unwrap();
+    w.update(cx, |w, cx| w.save_session_for_quit(cx).unwrap());
 }

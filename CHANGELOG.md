@@ -6,6 +6,58 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-12-26
+
+### Added
+
+- Find All in the current document streams matches as it scans. Stop retains partial results;
+  draggable scrollbars include horizontal scrolling with Wrap Long Lines off. Remove a single
+  search with ×, or hide the results with Escape and restore the history with F7.
+  Thanks to @kalstein00 ([#114](https://github.com/SecurityTrip/Birchpad/pull/114),
+  [#116](https://github.com/SecurityTrip/Birchpad/pull/116)).
+- Browse oversized logs in read-only workspace tabs with on-demand reads instead of temporary
+  file copies, background line indexing, source-aware navigation, literal and supported
+  line-local regex search, and protection against saving or exporting over the source or an
+  alias. Thanks to @kalstein00 ([#121](https://github.com/SecurityTrip/Birchpad/pull/121)).
+
+- Preferences > Terminal provides an independent font family and size (4–72 pixels).
+  Empty family and zero size retain the editor's font and zoom; explicit size overrides
+  editor zoom. Changes resize the live terminal without restarting its shell.
+
+- Select multiple search result lines with Ctrl/Cmd-click, Shift-click or Shift+Up/Down;
+  Ctrl/Cmd+A selects all results (including folded groups), and Ctrl/Cmd+C copies
+  their displayed line text in result order without headings or line-number prefixes.
+- Spell Checker offers spelling suggestions and adds the clicked word to the personal
+  dictionary from the editor context menu.
+- Download Languages includes German, French, Spanish and Russian UTF-8 dictionaries;
+  Preferences explains the comma-separated languages checked together.
+
+### Changed
+
+- Upgrade GPUI Kit to 1.1, tree-sitter C# to 0.25 and Wasmtime to 52.0.1
+  (including the security fixes); update other dependencies.
+
+### Fixed
+
+- Keep unsaved tabs open when a backup fails, when further edits arrive during a save, or when
+  their file goes to the recycle bin. Serialize saves of the same document and prevent two
+  pending Save As commands from claiming the same target.
+- Isolate simultaneous sessions, recover drafts from closed instances, and apply backup
+  preferences immediately. Preserve leading U+FEFF in drafts and support long file names.
+- Refuse destructive case-only renames and cross-volume moves that would lose links.
+  Monitoring now notices rewrites of the same size.
+- Respect read-only mode in new tabs and bulk replacement. Stop replacing on cancellation
+  or a regular-expression error, edit each physical file once and keep EBCDIC line endings.
+- Refresh HEX, wrapping and previews after reloads. Moving in HEX across long multibyte
+  text no longer splits a character. Recognize braces in paths and exclamation marks in
+  PlantUML include directories.
+- Reopen renamed documents under the new URI in language servers, reject stale multi-file
+  edits and release requests that time out.
+- Validate plugin and dictionary updates before replacing working installations and restore
+  the previous files if a replacement fails.
+- Read Hunspell dictionary pairs according to their declared encoding rather than
+  silently treating every file as UTF-8; preserve Hunspell capitalization rules for Cyrillic.
+
 ## [0.9.5] - 2026-12-20
 
 ### Added
@@ -1254,7 +1306,8 @@ The first release: a Notepad++-like editor for Windows, Linux and macOS.
   entirely (`updates.mode = "off"`).
 - Nightly builds of `main` on the nightly channel.
 
-[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.5...HEAD
+[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.6...HEAD
+[0.9.6]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.2...v0.9.3

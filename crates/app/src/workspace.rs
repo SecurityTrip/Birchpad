@@ -55,6 +55,7 @@ pub struct Workspace {
     pub(crate) pending_find_window: Option<crate::find::window::PendingFindWindow>,
     pub incremental: Entity<IncrementalBar>,
     pub search_results: Entity<SearchResults>,
+    pub(crate) document_search: crate::find::DocumentSearch,
     /// View > Terminal (ADR 0067).
     pub terminal: Entity<crate::terminal::TerminalPanel>,
     /// The inactive tab the mouse is over, which the Document Map shows (MISC > Document
@@ -69,9 +70,14 @@ pub struct Workspace {
     /// `-quickPrint`: the printings of the files, for a launch that quits after them.
     pub quick_prints: Vec<gpui_kit::Task<()>>,
     pub(crate) remote: HashMap<EntityId, crate::remote::RemoteOrigin>,
+    pub(crate) pending_writes: std::rc::Rc<crate::file_ops::PendingSaves>,
+    pub(crate) logs: HashMap<EntityId, Entity<crate::large_file::LargeFileViewer>>,
     buffer_subscriptions: HashMap<EntityId, Subscription>,
     /// Focus and scroll events of each view, and its changes for the navigation history.
     view_subscriptions: HashMap<EntityId, [Subscription; 4]>,
+    #[cfg(feature = "test-support")]
+    pub pause_after_listing: Option<futures::channel::oneshot::Receiver<()>>,
+    pub(crate) saves: crate::file_ops::SaveQueue,
     pub session_state: SessionState,
     pub disk_state: DiskState,
     /// Go Back and Go Forward.
@@ -83,7 +89,7 @@ pub struct Workspace {
     /// The toolbar's commands whose switch is on, shown pressed.
     pub toolbar_checked: Vec<String>,
     /// Its window, where what happens later (a language server's failure) is told.
-    window: Option<gpui_kit::AnyWindowHandle>,
+    pub(crate) window: Option<gpui_kit::AnyWindowHandle>,
     pub(crate) window_placement: Option<birchpad_config::WindowPlacement>,
     _subscriptions: Vec<Subscription>,
 }
@@ -123,6 +129,7 @@ impl Workspace {
             pending_find_window: None,
             incremental,
             search_results,
+            document_search: Default::default(),
             terminal,
             peeked: None,
             title: String::new(),
@@ -132,8 +139,13 @@ impl Workspace {
             admin_restart_pending: false,
             quick_prints: Vec::new(),
             remote: HashMap::new(),
+            pending_writes: Default::default(),
+            logs: HashMap::new(),
             buffer_subscriptions: HashMap::new(),
             view_subscriptions: HashMap::new(),
+            #[cfg(feature = "test-support")]
+            pause_after_listing: None,
+            saves: Default::default(),
             session_state: SessionState::default(),
             disk_state: DiskState::default(),
             navigation: History::default(),
@@ -174,7 +186,9 @@ impl Workspace {
                         return false;
                     }
                     if workspace.can_quit_now(cx) {
-                        workspace.save_session_for_quit(cx);
+                        if !workspace.try_save_for_quit(window, cx) {
+                            return false;
+                        }
                         crate::language_servers::forget_workspace(cx.entity_id(), cx);
                         crate::git::forget_workspace(cx.entity_id(), cx);
                         return true;
@@ -265,6 +279,23 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let (rows, x) = match event {
+            EditorEvent::LogLine(_)
+            | EditorEvent::LogByte(_)
+            | EditorEvent::LogTail(_)
+            | EditorEvent::LogEnd => {
+                if let Some(log) = self.logs.get(&view.read(cx).buffer.entity_id()).cloned() {
+                    log.update(cx, |log, cx| match event {
+                        EditorEvent::LogTail(rows) => log.scroll_to_end(*rows, cx),
+                        EditorEvent::LogEnd => {
+                            log.navigate(view, crate::large_file::Target::End, cx)
+                        }
+                        EditorEvent::LogLine(number) => log.go_to_line(*number, cx),
+                        EditorEvent::LogByte(offset) => log.go_to(*offset, cx),
+                        _ => unreachable!(),
+                    });
+                }
+                return;
+            }
             EditorEvent::Scrolled { rows, x } => (*rows, *x),
             EditorEvent::Command(invocation) => {
                 let (view, invocation) = (view.clone(), invocation.clone());
@@ -314,6 +345,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        if self.log_blocks(&invocation.command, cx) {
+            return Ok(());
+        }
         let registry = cx.global::<CommandRegistry>();
         if registry.contains(&invocation.command) && !registry.is_enabled(&invocation.command, cx) {
             anyhow::bail!(
@@ -400,7 +434,7 @@ impl Workspace {
         }
         for view in self.all_views(cx) {
             let buffer = view.read(cx).buffer.clone();
-            buffer.update(cx, |buffer, cx| buffer.set_requested_read_only(true, cx));
+            buffer.update(cx, |buffer, cx| buffer.force_read_only(cx));
         }
         self.refresh_menus(cx);
     }

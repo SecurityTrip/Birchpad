@@ -88,3 +88,16 @@ fn include_arguments_keep_variables_and_calls() {
         assert_eq!(argument(none), None, "{none}");
     }
 }
+
+#[test]
+fn only_a_part_after_the_leaf_is_removed() {
+    assert_eq!(
+        target("!include lib!old/main.iuml!2"),
+        Some("lib!old/main.iuml")
+    );
+    assert_eq!(
+        target("!include lib!old/main.iuml"),
+        Some("lib!old/main.iuml")
+    );
+    assert_eq!(target("!include main!old.iuml"), Some("main!old.iuml"));
+}

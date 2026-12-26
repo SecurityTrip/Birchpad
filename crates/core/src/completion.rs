@@ -174,15 +174,43 @@ fn ends_path(ch: char) -> bool {
 
 /// Path Completion: the start of the path being typed before `pos`.
 pub fn path_start(text: &Rope, pos: usize) -> usize {
-    let mut start = pos.min(text.len());
-    let head = text.slice(..start).to_string();
-    for ch in head.chars().rev() {
-        if ends_path(ch) {
+    let end = text.floor_char_boundary(pos.min(text.len()));
+    let mut chars = text.chars_at(end);
+    let mut start = end;
+    let mut fallback = None;
+    let mut separator = false;
+    let mut space = false;
+    // Walk just this line, without copying the prefix of a large document.
+    while let Some(ch) = chars.prev() {
+        if matches!(ch, '\n' | '\r') {
             break;
         }
+        if matches!(ch, '"' | '\'' | '`') {
+            if separator {
+                return start;
+            }
+            break;
+        }
+        if ends_path(ch) {
+            fallback.get_or_insert(start);
+        }
         start -= ch.len_utf8();
+        separator |= matches!(ch, '/' | '\\');
+        space |= ch.is_whitespace();
+        if !space && fallback.is_some() && separator {
+            let drive = ch.is_ascii_alphabetic()
+                && text.get_byte(start + 1) == Some(b':')
+                && matches!(text.get_byte(start + 2), Some(b'/' | b'\\'));
+            if (drive || matches!(ch, '/' | '\\'))
+                && text.chars_at(start).prev().is_none_or(|prev| {
+                    prev.is_whitespace() || matches!(prev, '=' | '(' | '[' | '{' | '"' | '\'')
+                })
+            {
+                return start;
+            }
+        }
     }
-    start
+    fallback.unwrap_or(start)
 }
 
 /// A typed path cut after its last separator: the folder (with the separator) and the start

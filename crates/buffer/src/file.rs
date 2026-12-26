@@ -25,6 +25,7 @@ impl Buffer {
     ) -> Self {
         let mut buffer = Self {
             doc: Document::new(),
+            document_epoch: 0,
             path: Some(path),
             untitled: None,
             title: None,
@@ -32,6 +33,9 @@ impl Buffer {
             decode_changes: ByteChanges::default(),
             file_read_only: false,
             requested_read_only: read_only,
+            forced_read_only: false,
+            log_source: None,
+            log_window: None,
             chosen_encoding: None,
             loading: None,
             marks: DocumentMarks::default(),
@@ -136,7 +140,7 @@ impl Buffer {
                 self.file_read_only = file.info.read_only;
                 self.disk = Some(file.info.stamp());
                 self.head = Some(file.head);
-                self.doc = Document::with_format(file.text, file.format);
+                self.replace_document(Document::with_format(file.text, file.format));
                 self.marks = DocumentMarks::default();
                 self.changes = ChangeTracking::new(self.doc.text().clone());
                 if let Some(lines) = bookmarks {
@@ -161,7 +165,7 @@ impl Buffer {
                 self.decode_changes = ByteChanges::default();
                 self.disk = None;
                 self.head = None;
-                self.doc = Document::with_format(Rope::new(), format);
+                self.replace_document(Document::with_format(Rope::new(), format));
                 self.marks = DocumentMarks::default();
                 self.changes = ChangeTracking::new(Rope::new());
                 self.set_pending_bookmarks();
@@ -179,11 +183,24 @@ impl Buffer {
 impl Buffer {
     /// Opened read-only on purpose (`-ro`).
     pub fn requested_read_only(&self) -> bool {
+        self.requested_read_only || self.forced_read_only
+    }
+
+    pub fn session_read_only(&self) -> bool {
         self.requested_read_only
+    }
+
+    pub fn force_read_only(&mut self, cx: &mut Context<Self>) {
+        self.forced_read_only = true;
+        cx.emit(BufferEvent::StateChanged);
+        cx.notify();
     }
 
     /// Edit > Set Read-Only: the document cannot be edited, whatever its file allows.
     pub fn set_requested_read_only(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.log_source.is_some() {
+            return;
+        }
         self.requested_read_only = on;
         cx.emit(BufferEvent::StateChanged);
         cx.notify();
@@ -317,10 +334,12 @@ impl Buffer {
         &mut self,
         text: &str,
         stamp: DiskStamp,
+        head: Head,
         follow_end: bool,
         cx: &mut Context<Self>,
     ) {
         self.disk = Some(stamp);
+        self.head = Some(head);
         if !text.is_empty() {
             let old_text = self.doc.text().clone();
             let transaction =
@@ -328,7 +347,7 @@ impl Buffer {
                     .expect("an insertion at the end");
             let mut new_text = old_text.clone();
             transaction.changes().apply(&mut new_text);
-            self.doc = Document::with_format(new_text, self.doc.format());
+            self.replace_document(Document::with_format(new_text, self.doc.format()));
             // Part of the file, not a change.
             self.changes.history.append(text);
             self.changes.generation += 1;
@@ -431,6 +450,9 @@ impl Buffer {
     }
 
     pub fn read_only(&self) -> Option<ReadOnly> {
+        if self.log_source.is_some() {
+            return Some(ReadOnly::Log);
+        }
         if self.loading.is_some() {
             Some(ReadOnly::Loading)
         } else if let Some(problem) = self.problem {
@@ -439,7 +461,7 @@ impl Buffer {
             Some(ReadOnly::Monitoring)
         } else if self.file_read_only {
             Some(ReadOnly::File)
-        } else if self.requested_read_only {
+        } else if self.requested_read_only() {
             Some(ReadOnly::Requested)
         } else {
             None

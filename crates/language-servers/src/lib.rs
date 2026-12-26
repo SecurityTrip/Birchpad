@@ -18,8 +18,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
-use birchpad_core::{Assoc, RevisionId, Rope, Transaction};
-use birchpad_editor::buffer::{Buffer, ReadOnly};
+use birchpad_core::{Assoc, Rope, Transaction};
+use birchpad_editor::buffer::{Buffer, DocumentVersion, ReadOnly};
 use birchpad_editor::{DiagnosticLevel, Diagnostics, EditorView};
 use birchpad_lsp::convert::{Severity, diagnostic_message};
 use birchpad_lsp::lsp_types::{self, Uri};
@@ -82,11 +82,23 @@ struct Doc {
     /// `didOpen` was sent to the server running now.
     opened: bool,
     /// The revision whose text the server has.
-    sent: Option<RevisionId>,
+    sent: Option<DocumentVersion>,
     /// The revision last saved, as the server was told.
-    saved: Option<RevisionId>,
+    saved: Option<DocumentVersion>,
     /// Edits waiting to be sent.
     flush: Option<Task<()>>,
+}
+
+/// Flush unsent edits before a multi-document request and keep the protocol
+/// version only when it refers to this exact local snapshot on the same server.
+pub fn sync_version(buffer: &Entity<Buffer>, key: &ServerKey, cx: &mut App) -> Option<i32> {
+    let id = buffer.entity_id();
+    if servers(cx).docs.get(&id)?.key != *key {
+        return None;
+    }
+    send_changes(id, cx);
+    let doc = cx.global::<LanguageServers>().docs.get(&id)?;
+    (doc.opened && doc.sent == Some(buffer.read(cx).document_version())).then_some(doc.version)
 }
 
 /// A diagnostic of a document: its range moves with the document's edits.
@@ -220,14 +232,18 @@ fn reconcile(
         return;
     }
     // Documents gone, or now of another server.
-    let stale: Vec<EntityId> = servers(cx)
+    servers(cx);
+    let stale: Vec<EntityId> = cx
+        .global::<LanguageServers>()
         .docs
         .iter()
         .filter(|(id, doc)| {
             doc.workspace == workspace
-                && !wanted_docs
-                    .iter()
-                    .any(|(buffer, key, _)| buffer.entity_id() == **id && *key == doc.key)
+                && !wanted_docs.iter().any(|(buffer, key, _)| {
+                    buffer.entity_id() == **id
+                        && *key == doc.key
+                        && buffer.read(cx).path() == Some(doc.path.as_path())
+                })
         })
         .map(|(id, _)| *id)
         .collect();
@@ -587,7 +603,7 @@ fn refresh_doc(id: EntityId, cx: &mut App) {
     let (revision, modified, text) = {
         let buffer = buffer.read(cx);
         (
-            buffer.doc().revision(),
+            buffer.document_version(),
             buffer.is_modified(),
             buffer.doc().text().clone(),
         )
@@ -649,7 +665,7 @@ fn send_changes(id: EntityId, cx: &mut App) {
     };
     let (revision, text) = {
         let buffer = buffer.read(cx);
-        (buffer.doc().revision(), buffer.doc().text().clone())
+        (buffer.document_version(), buffer.doc().text().clone())
     };
     let doc = servers(cx).docs.get_mut(&id).expect("looked up above");
     doc.flush = None;

@@ -140,7 +140,7 @@ impl Workspace {
                         return;
                     }
                     let number = workspace.next_untitled_number(cx);
-                    let readonly = !writable || AppState::global(cx).full_read_only;
+                    let readonly = !writable;
                     let buffer = cx.new(|cx| {
                         let mut buffer = Buffer::untitled_with(number, *doc);
                         buffer.set_title(Some(location.label()), cx);

@@ -201,3 +201,81 @@ fn workbench_terminal_button_toggles_the_same_session(cx: &mut TestAppContext) {
         assert_eq!(terminal.read_with(cx, |panel, _| panel.started.len()), 1);
     }
 }
+
+#[gpui_kit::test]
+fn terminal_typography_changes_the_live_grid_and_only_inherited_size_follows_zoom(
+    cx: &mut TestAppContext,
+) {
+    use birchpad::editor::ViewSettings;
+    use birchpad::preferences::set;
+    use gpui_kit::{SharedString, px};
+    use toml::Value;
+
+    let (workspace, cx) = open_workspace(cx);
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    std::fs::write(&path, format!("[terminal]\nshell = {:?}\n", shell())).unwrap();
+    cx.update(|_, cx| cx.global_mut::<AppState>().paths.user_settings = Some(path));
+    set_shell(shell(), cx);
+    run(&workspace, Invocation::new("view.terminal"), cx);
+    let terminal = panel(&workspace, cx);
+    let draw = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+        cx.run_until_parked();
+        terminal.read_with(cx, |panel, _| {
+            (
+                panel
+                    .rendered_typography
+                    .clone()
+                    .expect("terminal rendered"),
+                panel.session().expect("running shell").size(),
+            )
+        })
+    };
+    let editor = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let view = ViewSettings::read(cx);
+            (view.font_family, view.font_size)
+        })
+    };
+    assert_eq!(draw(cx).0, editor(cx));
+    run(&workspace, Invocation::new("view.zoom-in"), cx);
+    assert_eq!(draw(cx).0, editor(cx));
+
+    // An override changes only the family; it still inherits the editor size.
+    let baseline = editor(cx);
+    cx.update(|_, cx| {
+        set(
+            "terminal.font-family",
+            Some(Value::String("Iosevka".into())),
+            cx,
+        )
+        .unwrap();
+    });
+    assert_eq!(editor(cx), baseline);
+    assert_eq!(draw(cx).0, (SharedString::from("Iosevka"), baseline.1));
+
+    // Explicit size changes the PTY dimensions without starting another shell.
+    cx.update(|_, cx| set("terminal.font-size", Some(Value::Integer(8)), cx).unwrap());
+    let (small_style, small_grid) = draw(cx);
+    assert_eq!(small_style.1, px(8.));
+    cx.update(|_, cx| set("terminal.font-size", Some(Value::Integer(32)), cx).unwrap());
+    let (large_style, large_grid) = draw(cx);
+    assert_eq!(large_style.1, px(32.));
+    assert!(small_grid.0 > large_grid.0 && small_grid.1 > large_grid.1);
+    assert_eq!(editor(cx), baseline);
+    run(&workspace, Invocation::new("view.zoom-in"), cx);
+    assert_ne!(editor(cx).1, baseline.1);
+    assert_eq!(draw(cx), (large_style, large_grid));
+
+    // Reset the size alone, then reset the family: both inherit independently.
+    cx.update(|_, cx| set("terminal.font-size", Some(Value::Integer(0)), cx).unwrap());
+    assert_eq!(draw(cx).0, (SharedString::from("Iosevka"), editor(cx).1));
+    cx.update(|_, cx| set("terminal.font-family", None, cx).unwrap());
+    assert_eq!(draw(cx).0, editor(cx));
+    assert_eq!(terminal.read_with(cx, |panel, _| panel.started.len()), 1);
+}

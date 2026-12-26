@@ -55,6 +55,23 @@ fn reads_birchpads_own_catalog() {
     .unwrap();
     assert_eq!(catalog.format, FORMAT);
     assert!(catalog.dictionaries.iter().any(|d| d.language == "en_US"));
+    // The other catalog dictionaries cover the UI languages.
+    // They point directly at immutable upstream revisions, not moving branch names.
+    for language in ["de_DE", "fr_FR", "es_ES", "ru_RU"] {
+        let entry = catalog
+            .dictionaries
+            .iter()
+            .find(|d| d.language == language)
+            .unwrap();
+        for file in [&entry.aff, &entry.dic] {
+            let revision = file.url.split('/').nth(5).unwrap();
+            assert_eq!(revision.len(), 40);
+            assert!(revision.bytes().all(|b| b.is_ascii_hexdigit()));
+            assert!(file.size > 0 && file.size <= MAX_FILE);
+        }
+        assert!(entry.aff.url.ends_with(".aff"));
+        assert!(entry.dic.url.ends_with(".dic"));
+    }
     // Its en_US is the dictionary Birchpad has built in.
     let en = &catalog.dictionaries[0];
     let aff = include_bytes!("../../../../app/assets/dictionaries/en_US.aff");
@@ -263,4 +280,39 @@ fn fetches_a_dictionary_whole_or_not_at_all() {
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
     assert!(left.iter().all(|name| !name.ends_with(".part")), "{left:?}");
+}
+
+#[test]
+fn failed_validation_or_second_rename_preserves_the_dictionary_pair() {
+    let dir = tempfile::tempdir().unwrap();
+    let old_aff = dir.path().join("xx.aff");
+    let old_dic = dir.path().join("xx.dic");
+    std::fs::write(&old_aff, "first").unwrap();
+    std::fs::write(&old_dic, "second").unwrap();
+    let entry = CatalogDictionary {
+        language: "xx".into(),
+        name: "Test".into(),
+        aff: pinned("https://x.org/xx.aff", b"new"),
+        dic: pinned("https://x.org/xx.dic", b"broken"),
+    };
+    let serve = Serve(HashMap::from([
+        (entry.aff.url.clone(), b"new".to_vec()),
+        (entry.dic.url.clone(), b"broken".to_vec()),
+    ]));
+    for validation in [true, false] {
+        let result = fetch_dictionary_checked(&serve, &entry, dir.path(), &|_| {}, |aff, dic| {
+            assert_eq!(aff.extension().unwrap(), "aff");
+            assert_eq!(dic.extension().unwrap(), "dic");
+            assert_eq!(std::fs::read(&old_aff).unwrap(), b"first");
+            if validation {
+                return Err("invalid pair".into());
+            }
+            // Simulate the second publication failing after a valid download.
+            std::fs::remove_file(dic).unwrap();
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&old_aff).unwrap(), b"first");
+        assert_eq!(std::fs::read(&old_dic).unwrap(), b"second");
+    }
 }

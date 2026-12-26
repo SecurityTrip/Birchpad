@@ -117,6 +117,8 @@ fn recent_files_show_by_name_or_cut_in_the_middle() {
 )]
 fn search_results_can_list_each_match_on_its_own() {
     let line = LineHit {
+        preview_start: 0,
+        clipped_end: None,
         line: 3,
         text: "foo foo".into(),
         highlights: vec![0..3, 4..7],
@@ -124,6 +126,8 @@ fn search_results_can_list_each_match_on_its_own() {
         matches: 2,
     };
     let single = LineHit {
+        preview_start: 0,
+        clipped_end: None,
         line: 4,
         text: "foo".into(),
         highlights: vec![0..3],

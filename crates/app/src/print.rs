@@ -40,7 +40,7 @@ pub struct PrintSource {
     pub title: String,
     pub text: String,
     /// The number of the first line printed, from 1.
-    pub first_line: usize,
+    pub first_line: Option<usize>,
     /// Styles of ranges of `text`, the inner one last.
     pub spans: Vec<(Range<usize>, Style)>,
     pub variables: Variables,
@@ -60,6 +60,9 @@ impl PrintSource {
         let buffer = view.buffer.read(cx);
         let rope = buffer.doc().text();
         let selection = !primary.is_empty();
+        if buffer.log_source().is_some() && !selection {
+            anyhow::bail!("{}", t!("large-file.output-selection"));
+        }
         let range = if selection {
             primary.from()..primary.to()
         } else {
@@ -107,7 +110,10 @@ impl PrintSource {
         Ok(Self {
             title,
             text: rope.slice(range.clone()).to_string(),
-            first_line: line_of(rope, range.start) + 1,
+            first_line: buffer
+                .log_window()
+                .map_or(Some(1), |log| log.first_line)
+                .map(|first| first as usize + line_of(rope, range.start)),
             spans,
             variables,
             editor: theme::editor(),
@@ -119,10 +125,12 @@ impl PrintSource {
     pub fn paginate(&self, setup: &PageSetup) -> Pages {
         let document = Document {
             text: &self.text,
-            first_line: self.first_line,
+            first_line: self.first_line.unwrap_or(1),
             spans: &self.spans,
         };
-        layout::paginate(&document, setup, &self.variables, &self.editor)
+        let mut setup = setup.clone();
+        setup.line_numbers &= self.first_line.is_some();
+        layout::paginate(&document, &setup, &self.variables, &self.editor)
     }
 }
 
@@ -182,6 +190,9 @@ pub fn active_html(workspace: &Workspace, print: bool, cx: &App) -> Result<(Stri
         .active_view(cx)
         .ok_or_else(|| anyhow!("{}", t!("print.there-is-no-document")))?;
     let buffer = view.read(cx).buffer.read(cx);
+    if buffer.log_source().is_some() {
+        anyhow::bail!("{}", t!("large-file.output-selection"));
+    }
     let text = buffer.doc().text().clone();
     let title = buffer.display_name();
     let mut spans: Vec<(Range<usize>, Style)> = Vec::new();
@@ -315,12 +326,15 @@ pub fn print_task(
         let _ = (ask, window);
         let html = layout::to_html(title, pages, setup, true);
         let path = print_path(title);
-        if let Err(error) = std::fs::write(&path, html) {
-            return Task::ready(Err(anyhow!(
-                "{}",
-                t!("print.cannot-write", path = path.display(), error = error)
-            )));
-        }
+        let path = match birchpad_io::write_browser_page(&path, &html) {
+            Ok(path) => path,
+            Err(error) => {
+                return Task::ready(Err(anyhow!(
+                    "{}",
+                    t!("print.cannot-write", path = path.display(), error = error)
+                )));
+            }
+        };
         cx.open_url(&format!(
             "file:///{}",
             path.display()
@@ -620,7 +634,7 @@ impl Workspace {
             }
         };
         let start = self.default_directory(cx);
-        cx.spawn_in(window, async move |_, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let path = match to {
                 Some(path) => path,
                 None => {
@@ -631,6 +645,16 @@ impl Workspace {
                     path
                 }
             };
+            // The set of open logs can change while the dialog is up.
+            let Ok(logs) = this.read_with(cx, |ws, cx| ws.log_sources(cx)) else {
+                return;
+            };
+            if logs.iter().any(|source| source.protects(&path)) {
+                let error = anyhow!(birchpad_io::SaveError::ReadOnly(path));
+                cx.update(|window, cx| report_error(&error, window, cx))
+                    .ok();
+                return;
+            }
             if let Err(error) = std::fs::write(&path, html) {
                 let error = anyhow!(
                     "{}",

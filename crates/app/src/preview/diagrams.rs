@@ -59,9 +59,8 @@ pub(super) fn register_commands(registry: &mut CommandRegistry) {
         |this, args: ExportArgs, window, cx| {
             let (svg, export) = diagram_to_export(this, args.diagram, cx)?;
             let (scale, background) = png_options(cx);
-            export_file(export, "png", args.path, window, cx, move |path| {
-                let png = svg_to_png(&svg, scale, background)?;
-                std::fs::write(path, png).with_context(|| path.display().to_string())
+            export_file(export, "png", args.path, window, cx, move || {
+                svg_to_png(&svg, scale, background)
             });
             Ok(())
         },
@@ -70,9 +69,7 @@ pub(super) fn register_commands(registry: &mut CommandRegistry) {
         "preview.export-svg",
         |this, args: ExportArgs, window, cx| {
             let (svg, export) = diagram_to_export(this, args.diagram, cx)?;
-            export_file(export, "svg", args.path, window, cx, move |path| {
-                std::fs::write(path, &svg).with_context(|| path.display().to_string())
-            });
+            export_file(export, "svg", args.path, window, cx, move || Ok(svg));
             Ok(())
         },
     );
@@ -196,11 +193,11 @@ fn export_file(
     path: Option<PathBuf>,
     window: &mut Window,
     cx: &mut Context<Workspace>,
-    write: impl FnOnce(&Path) -> Result<()> + Send + 'static,
+    render: impl FnOnce() -> Result<Vec<u8>> + Send + 'static,
 ) {
     let start = export.folder;
     let name = export_name(export.stem.as_deref(), export.diagram, extension);
-    cx.spawn_in(window, async move |_, cx| {
+    cx.spawn_in(window, async move |workspace, cx| {
         let path = match path {
             Some(path) => path,
             None => match crate::path_dialog::ask_save(start, name, cx).await {
@@ -208,7 +205,21 @@ fn export_file(
                 None => return,
             },
         };
-        let written = cx.background_spawn(async move { write(&path) }).await;
+        let written: Result<()> = async {
+            let (_lease, reservation) = workspace.update(cx, |workspace, cx| {
+                let lease = workspace.saves.reserve(&path)?;
+                Ok::<_, anyhow::Error>((lease, workspace.reserve_writes(vec![path.clone()], cx)))
+            })??;
+            cx.background_spawn(async move {
+                let bytes = render()?;
+                if reservation.protects(&path) {
+                    anyhow::bail!("{}", t!("large-file.title"));
+                }
+                std::fs::write(&path, bytes).with_context(|| path.display().to_string())
+            })
+            .await
+        }
+        .await;
         if let Err(error) = written {
             let error = anyhow!(
                 "{}",

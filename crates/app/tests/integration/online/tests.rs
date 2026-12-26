@@ -260,3 +260,28 @@ fn downloads_dictionaries(cx: &mut TestAppContext) {
     .unwrap_err();
     assert!(error.to_string().contains("zz_NONE"), "{error}");
 }
+
+#[gpui_kit::test]
+fn mismatched_catalog_package_cannot_replace_a_working_plugin_or_its_settings(
+    cx: &mut TestAppContext,
+) {
+    let (w, cx, dir) = setup(
+        cx,
+        &[
+            ("probe", "1.0.0", package("probe", "1.0.0")),
+            ("different", "2.0.0", package("probe", "2.0.0")),
+            ("wrong-version", "1.0.0", package("wrong-version", "2.0.0")),
+        ],
+    );
+    w.update_in(cx, |w, win, cx| w.load_plugins(win, cx));
+    run(&w, Invocation::new("catalog.refresh"), cx).unwrap();
+    let install = |id: &str| Invocation::with_args("plugin.install-online", json!({"plugin":id}));
+    run(&w, install("probe"), cx).unwrap();
+    let settings = dir.path().join("plugins/probe.settings.toml");
+    std::fs::write(&settings, "keep = true").unwrap();
+    for id in ["different", "wrong-version"] {
+        run(&w, install(id), cx).unwrap();
+        assert_eq!(installed(cx), [("probe".to_owned(), "1.0.0".to_owned())]);
+        assert_eq!(std::fs::read(&settings).unwrap(), b"keep = true");
+    }
+}

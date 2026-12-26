@@ -18,6 +18,16 @@ fn searcher(pattern: &str) -> Searcher {
     .unwrap()
 }
 
+#[test]
+fn replace_rechecks_the_destination_before_writing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("trace.log");
+    fs::write(&path, "needle").unwrap();
+    let result = replace_in_file_if(&path, &searcher("needle"), "other", ANSI, None, || false);
+    assert_eq!(result, Err(Skipped::ReadOnly));
+    assert_eq!(fs::read_to_string(path).unwrap(), "needle");
+}
+
 fn fixture(name: &str) -> Vec<u8> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures")
@@ -193,4 +203,52 @@ fn reading_skips_binary_and_unreadable_files() {
         Some(Skipped::Failed),
         "a folder"
     );
+}
+
+#[test]
+fn a_late_regex_failure_never_writes_the_earlier_matches() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("example.txt");
+    let input = format!("OK\n{}!", "a".repeat(64));
+    fs::write(&path, &input).unwrap();
+    let re = Searcher::new(&Query {
+        pattern: r"^OK|^(a|a)*\1b".into(),
+        match_case: true,
+        mode: birchpad_core::search::SearchMode::Regex,
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(
+        replace_in_file(&path, &re, "changed", ANSI, None),
+        Err(Skipped::Failed)
+    );
+    assert!(re.failure().is_some());
+    assert_eq!(fs::read_to_string(&path).unwrap(), input);
+    fs::write(&path, "OK").unwrap();
+    assert_eq!(replace_in_file(&path, &re, "changed", ANSI, None), Ok(1));
+    assert!(re.failure().is_none());
+}
+
+#[test]
+fn replacing_in_ebcdic_preserves_the_original_break_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notes");
+    let ibm = Encoding::Legacy("IBM037");
+    for mut bytes in [
+        vec![0xc1, 0x15, 0xc2],
+        vec![0xc1, 0x25, 0xc2],
+        vec![0xc1, 0x15, 0xc2, 0x25],
+    ] {
+        fs::write(&path, &bytes).unwrap();
+        assert_eq!(
+            replace_in_file(&path, &searcher("A"), "C", ibm, None),
+            Ok(1)
+        );
+        bytes[0] = 0xc3;
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert_eq!(
+            replace_in_file(&path, &searcher("A"), "C", ibm, None),
+            Ok(0)
+        );
+    }
 }

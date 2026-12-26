@@ -182,6 +182,9 @@ pub struct StickyRow {
 }
 
 pub struct Layout {
+    /// Document the visible rows were computed from; hit testing must not use stale geometry.
+    pub document_version: birchpad_buffer::DocumentVersion,
+    pub buffer: gpui_kit::EntityId,
     pub metrics: Metrics,
     pub margins: Margins,
     pub text_bounds: Bounds<Pixels>,

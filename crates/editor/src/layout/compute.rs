@@ -28,7 +28,9 @@ impl EditorView {
     ) {
         self.track_focus(window, cx);
         let settings = self.view_settings(cx);
+        let log = self.buffer.read(cx).log_window();
         let text = self.text(cx).clone();
+        let document_version = self.buffer.read(cx).document_version();
         let metrics = metrics(&settings, window);
         let line_height = metrics.line_height;
         let cell = metrics.cell;
@@ -44,7 +46,7 @@ impl EditorView {
             bounds,
             &settings,
             &metrics,
-            line_count(&text),
+            log.map_or_else(|| line_count(&text), |w| w.available as usize),
             git.is_some(),
             self.rtl.then_some(right_edge),
         );
@@ -87,7 +89,9 @@ impl EditorView {
         );
         self.sync_hidden(cx);
         let wrap_width = self.display.config().wrap_width;
-        let show_horizontal = wrap_width.is_none() && self.scroll_width > text_bounds.size.width;
+        let show_horizontal = wrap_width.is_none()
+            && (self.scroll_width > text_bounds.size.width
+                || log.is_some_and(|w| w.long_row.is_some()));
         if show_horizontal {
             text_bounds.size.height -= SCROLLBAR;
         }
@@ -125,7 +129,7 @@ impl EditorView {
             self.autoscroll = false;
         }
         // Scrolling beyond the last line: it can go up to the top.
-        let max_top = if settings.scroll_beyond_last_line {
+        let max_top = if settings.scroll_beyond_last_line || log.is_some() {
             total_rows.saturating_sub(1)
         } else {
             total_rows.saturating_sub(full_rows)
@@ -195,7 +199,13 @@ impl EditorView {
             if row.index_in_line == 0
                 && let Some(margin) = margins.line_numbers
             {
-                let number = (row.line + 1).to_string();
+                let number = match log {
+                    None => (row.line + 1).to_string(),
+                    Some(window) => window.first_line.map_or_else(
+                        || "…".to_owned(),
+                        |first| (first + row.line as u64).to_string(),
+                    ),
+                };
                 let shaped_number = shape(
                     window,
                     &number,
@@ -313,6 +323,8 @@ impl EditorView {
         }
 
         let mut layout = Layout {
+            document_version,
+            buffer: self.buffer.entity_id(),
             metrics,
             margins,
             text_bounds,
@@ -354,11 +366,29 @@ impl EditorView {
             birchpad_config::CaretWidth::Block | birchpad_config::CaretWidth::BlockAfter
         );
         self.layout_symbols(&mut layout, &text, &settings, window);
-        layout.vertical_bar = vertical_scrollbar(bounds, &layout, self.scroll_top);
+        let mut top = self.scroll_top;
+        if let Some(window) = log
+            && let Some(first) = window.first_line
+        {
+            top += first.saturating_sub(1) as f64;
+            layout.total_rows = window.available as usize;
+            // Even a few lines may need multiple fragments. Leave room to
+            // drag back from a distant fragment as well as down from the first.
+            if (first > 1 || total_rows < layout.total_rows) && layout.total_rows <= full_rows {
+                layout.total_rows = layout.total_rows.saturating_add(full_rows - 1);
+            }
+        }
+        layout.vertical_bar = vertical_scrollbar(bounds, &layout, top);
         if let Some(bar) = &mut layout.vertical_bar {
             bar.markers = self.difference_markers(bar.track, layout.total_rows, &text, cx);
         }
-        if show_horizontal {
+        if let Some(row) = log.and_then(|w| w.long_row) {
+            layout.horizontal_bar = Some(horizontal_scrollbar(
+                &layout,
+                cell * (row.displayed - row.start) as f32 + self.scroll_left,
+                cell * (row.end - row.start) as f32,
+            ));
+        } else if show_horizontal {
             layout.horizontal_bar = Some(horizontal_scrollbar(
                 &layout,
                 self.scroll_left,
@@ -386,11 +416,11 @@ impl EditorView {
             self.wrap_job = None;
             return;
         }
-        let revision = self.buffer.read(cx).doc().revision();
+        let version = self.buffer.read(cx).document_version();
         if self
             .wrap_job
             .as_ref()
-            .is_some_and(|job| job.config == config && job.revision == revision)
+            .is_some_and(|job| job.matches(config, version))
         {
             return;
         }
@@ -400,11 +430,11 @@ impl EditorView {
                 .background_spawn(async move { DisplayMap::compute_rows(&snapshot, config) })
                 .await;
             this.update(cx, |view, cx| {
-                let current = view.buffer.read(cx).doc().revision();
+                let current = view.buffer.read(cx).document_version();
                 if view
                     .wrap_job
                     .as_ref()
-                    .is_some_and(|job| job.config == config && job.revision == current)
+                    .is_some_and(|job| job.matches(config, version) && current == version)
                 {
                     view.display.install(config, rows);
                     view.autoscroll = true;
@@ -417,7 +447,7 @@ impl EditorView {
         });
         self.wrap_job = Some(crate::view::WrapJob {
             config,
-            revision,
+            version,
             _task: task,
         });
     }

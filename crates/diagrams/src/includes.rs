@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use birchpad_syntax::plantuml::include_argument;
 
-use crate::normalized;
+use crate::resolve_include;
 
 /// The most files [`walk_includes`] reads, so that a loop of includes or a huge library ends.
 pub const MOST_INCLUDED_FILES: usize = 500;
@@ -612,24 +612,8 @@ fn visit(
         let Some(target) = preprocessor.substitute(written, base) else {
             continue;
         };
-        // `"with space.puml"`, `common.puml!2` once its variables are in: the file alone.
-        let target = match target.trim().strip_prefix('"') {
-            Some(quoted) => quoted.split('"').next().unwrap_or_default(),
-            None => target.split('!').next().unwrap_or_default().trim(),
-        };
-        if target.is_empty() || target.starts_with('<') || target.contains("://") {
-            continue;
-        }
-        let target = Path::new(target);
-        let file = if target.is_absolute() {
-            Some(target.to_path_buf()).filter(|file| file.is_file())
-        } else {
-            base.into_iter()
-                .chain(folders.iter().map(PathBuf::as_path))
-                .map(|folder| folder.join(target))
-                .find(|file| file.is_file())
-        };
-        let Some(file) = file.map(|file| normalized(&file)) else {
+        let search = base.into_iter().chain(folders.iter().map(PathBuf::as_path));
+        let Some(file) = resolve_include(&target, search) else {
             continue;
         };
         found.links.push(IncludeLink {

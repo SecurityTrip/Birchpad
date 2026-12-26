@@ -62,6 +62,8 @@ pub enum ReadOnly {
     File,
     /// Opened read-only on purpose (`-ro` on the command line).
     Requested,
+    /// A bounded page of a private large-file snapshot.
+    Log,
 }
 
 /// The buffer's language and syntax tree, and the background parse that keeps the tree current.
@@ -159,11 +161,22 @@ pub struct Backup {
     /// The file name in the backup folder.
     pub name: String,
     /// The revision the file holds; `None` until it is first written.
-    pub revision: Option<RevisionId>,
+    pub revision: Option<DocumentVersion>,
 }
+
+/// A text revision within this buffer, including replacement of the document on reload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DocumentVersion {
+    epoch: u64,
+    revision: RevisionId,
+}
+
+pub use birchpad_io::large_file::LogWindow;
 
 pub struct Buffer {
     doc: Document,
+    /// Replacing the whole Document resets its revision history, but not this epoch.
+    document_epoch: u64,
     path: Option<PathBuf>,
     /// The number of an untitled buffer: 1 for "new 1".
     untitled: Option<usize>,
@@ -174,6 +187,9 @@ pub struct Buffer {
     decode_changes: ByteChanges,
     file_read_only: bool,
     requested_read_only: bool,
+    forced_read_only: bool,
+    log_source: Option<PathBuf>,
+    log_window: Option<LogWindow>,
     /// The encoding the file was read in on request (Encoding > Encode in), if any.
     chosen_encoding: Option<Encoding>,
     loading: Option<Loading>,
@@ -203,13 +219,17 @@ impl Buffer {
     pub fn untitled(number: usize) -> Self {
         Self {
             doc: Document::new(),
+            document_epoch: 0,
             path: None,
             untitled: Some(number),
             title: None,
             problem: None,
             decode_changes: ByteChanges::default(),
             file_read_only: false,
+            log_source: None,
+            log_window: None,
             requested_read_only: false,
+            forced_read_only: false,
             chosen_encoding: None,
             loading: None,
             marks: DocumentMarks::default(),
@@ -243,6 +263,7 @@ impl Buffer {
             doc,
             path,
             untitled: untitled.or(Some(1)),
+            log_source: None,
             requested_read_only: read_only,
             ..Self::untitled(1)
         };
@@ -264,8 +285,64 @@ impl Buffer {
         }
     }
 
+    /// A log has a source identity but no writable document path.
+    pub fn log(path: PathBuf) -> Self {
+        Self {
+            title: Some(
+                path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            log_source: Some(path),
+            log_window: Some(LogWindow::default()),
+            untitled: None,
+            ..Self::untitled(1)
+        }
+    }
+
+    pub fn log_source(&self) -> Option<&std::path::Path> {
+        self.log_source.as_deref()
+    }
+
+    pub fn log_window(&self) -> Option<LogWindow> {
+        self.log_window
+    }
+
+    /// Index progress must not reload the text or move selections.
+    pub fn set_log_window(&mut self, window: LogWindow, cx: &mut Context<Self>) {
+        if self.log_source.is_some() && self.log_window != Some(window) {
+            self.log_window = Some(window);
+            cx.emit(BufferEvent::StateChanged);
+            cx.notify();
+        }
+    }
+
+    /// Publish only the displayed page, with no edit history or file backing.
+    pub fn show_log_page(&mut self, text: &str, cx: &mut Context<Self>) {
+        assert!(self.log_source.is_some());
+        self.replace_document(Document::from_text(Rope::from(text)));
+        self.marks = DocumentMarks::default();
+        self.changes = ChangeTracking::new(self.doc.text().clone());
+        cx.emit(BufferEvent::Reloaded { previous: None });
+        cx.notify();
+    }
+
     pub fn doc(&self) -> &Document {
         &self.doc
+    }
+
+    /// Identity of the current text within this buffer, including reloads and disk appends.
+    pub fn document_version(&self) -> DocumentVersion {
+        DocumentVersion {
+            epoch: self.document_epoch,
+            revision: self.doc.revision(),
+        }
+    }
+
+    fn replace_document(&mut self, doc: Document) {
+        self.doc = doc;
+        self.document_epoch += 1;
     }
 
     /// The language chosen in the Language menu or with `-l`, if any.
@@ -331,6 +408,9 @@ impl Buffer {
         origin: Option<EntityId>,
         cx: &mut Context<Self>,
     ) {
+        if self.log_source.is_some() {
+            return;
+        }
         let was_modified = self.doc.is_modified();
         let format_before = self.doc.format();
         let old_text = self.doc.text().clone();

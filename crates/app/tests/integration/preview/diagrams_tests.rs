@@ -804,6 +804,60 @@ fn png_size(png: &[u8]) -> (u32, u32) {
 }
 
 #[gpui_kit::test]
+fn diagram_exports_cannot_overwrite_an_open_log_or_its_alias(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("trace.svg");
+    let alias = dir.path().join("alias.png");
+    std::fs::write(&source, b"original").unwrap();
+    std::fs::hard_link(&source, &alias).unwrap();
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.dispatch(
+            &birchpad_commands::Invocation::with_args(
+                "file.open-large",
+                serde_json::json!({"path": source}),
+            ),
+            window,
+            cx,
+        )
+        .unwrap();
+    });
+    cx.run_until_parked();
+    let plantuml = simple_plantuml(dir.path());
+    draw(
+        &workspace,
+        &plantuml,
+        dir.path(),
+        "flow.puml",
+        "@startuml\nA -> B\n@enduml\n",
+        cx,
+    );
+    for (command, path) in [
+        ("preview.export-svg", &source),
+        ("preview.export-png", &alias),
+    ] {
+        workspace.update_in(cx, |ws, window, cx| {
+            let log = ws.view_for_path(&source, cx).unwrap();
+            assert_eq!(
+                log.read(cx).buffer.read(cx).log_source(),
+                Some(source.as_path())
+            );
+            ws.dispatch(
+                &birchpad_commands::Invocation::with_args(
+                    command,
+                    serde_json::json!({"diagram": 0, "path": path}),
+                ),
+                window,
+                cx,
+            )
+            .unwrap();
+        });
+        cx.run_until_parked();
+        assert_eq!(std::fs::read(path).unwrap(), b"original");
+    }
+}
+
+#[gpui_kit::test]
 fn diagrams_are_exported_as_svg_and_png(cx: &mut TestAppContext) {
     let (workspace, cx) = open_workspace(cx);
     let dir = tempfile::tempdir().unwrap();

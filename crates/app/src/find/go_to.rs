@@ -16,6 +16,13 @@ impl Workspace {
     /// Ctrl+G: Go To line or offset, as in Notepad++.
     pub(super) fn open_go_to(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Result<()> {
         let view = self.active_view(cx).context("no document is open")?;
+        if let Some(log) = self.logs.get(&view.read(cx).buffer.entity_id()) {
+            log.read(cx).line_field().update(cx, |field, cx| {
+                field.set_value("", window, cx);
+                field.focus(window, cx);
+            });
+            return Ok(());
+        }
         let go_to = cx.new(|cx| GoTo::new(view, window, cx));
         let focus = go_to.read(cx).input.clone();
         birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {

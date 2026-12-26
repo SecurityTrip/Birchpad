@@ -189,3 +189,73 @@ fn read_only_files_cannot_be_edited_or_saved(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(fs::read_to_string(&path).unwrap(), "fixed");
 }
+
+#[gpui_kit::test]
+fn repeated_saves_cannot_finish_out_of_order(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("notes.txt");
+    fs::write(&file, "").unwrap();
+    let (w, cx) = open_workspace(cx);
+    open(&w, &file, cx);
+    let resume = w.update(cx, |w, _| w.pause_next_save());
+    cx.simulate_input("A");
+    cx.simulate_keystrokes(&secondary("s"));
+    cx.run_until_parked();
+    cx.simulate_input("B");
+    cx.simulate_keystrokes(&secondary("s"));
+    cx.run_until_parked();
+    assert_eq!(fs::read(&file).unwrap(), b"");
+    resume.send(()).unwrap();
+    cx.run_until_parked();
+    assert_eq!(fs::read(&file).unwrap(), b"AB");
+    assert!(!is_modified(&w, cx));
+}
+
+#[gpui_kit::test]
+fn edit_during_save_on_close_keeps_the_modified_tab(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("notes.txt");
+    fs::write(&file, "").unwrap();
+    let (w, cx) = open_workspace(cx);
+    open(&w, &file, cx);
+    let resume = w.update(cx, |w, _| w.pause_next_save());
+    cx.simulate_input("A");
+    cx.simulate_keystrokes(&secondary("w"));
+    cx.run_until_parked();
+    cx.simulate_prompt_answer("Save");
+    cx.run_until_parked();
+    cx.simulate_input("B");
+    resume.send(()).unwrap();
+    cx.run_until_parked();
+    assert_eq!(fs::read(&file).unwrap(), b"A");
+    assert_eq!(active_text(&w, cx), "AB");
+    assert!(is_modified(&w, cx));
+    assert_eq!(tab_names(&w, cx), ["notes.txt"]);
+}
+
+#[gpui_kit::test]
+fn concurrent_save_as_cannot_claim_the_same_new_file(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("new.txt");
+    let (w, cx) = open_workspace(cx);
+    let resume = w.update(cx, |w, _| w.pause_next_save());
+    let save_as = |cx: &mut VisualTestContext| {
+        cx.simulate_keystrokes(&secondary("s"));
+        cx.run_until_parked();
+        let target = path.clone();
+        cx.simulate_new_path_selection(move |_| Some(target));
+        cx.run_until_parked();
+    };
+    cx.simulate_input("first");
+    save_as(cx);
+    cx.simulate_keystrokes(&secondary("n"));
+    cx.simulate_input("second");
+    save_as(cx);
+    assert!(!path.exists());
+    assert!(!birchpad_ui::take_errors().is_empty());
+    resume.send(()).unwrap();
+    cx.run_until_parked();
+    assert_eq!(fs::read(path).unwrap(), b"first");
+    assert!(is_modified(&w, cx));
+    assert_eq!(active_text(&w, cx), "second");
+}

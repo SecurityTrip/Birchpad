@@ -77,6 +77,31 @@ fn highlights_rust() {
 }
 
 #[test]
+fn csharp_fields_and_properties_are_members_not_local_variables() {
+    let source = "class Sample { private readonly int fieldName = 1; public int Property { get; } \
+                  int Method() { int local = fieldName; return local; } }";
+    let text = Rope::from_str(source);
+    let syntax = parse("cs", &text);
+    assert!(!syntax.tree().unwrap().root_node().has_error());
+    let spans = named(&syntax.highlights(&text, 0..text.len()), source);
+    assert!(
+        spans.contains(&("fieldName".into(), "property")),
+        "{spans:?}"
+    );
+    assert!(
+        spans.contains(&("Property".into(), "property")),
+        "{spans:?}"
+    );
+    assert!(spans.contains(&("local".into(), "variable")), "{spans:?}");
+    assert!(!spans.contains(&("local".into(), "property")), "{spans:?}");
+    // A bare reference needs name resolution, so the grammar leaves it a variable.
+    assert!(
+        spans.contains(&("fieldName".into(), "variable")),
+        "{spans:?}"
+    );
+}
+
+#[test]
 fn specific_patterns_win_over_general_ones() {
     // C's query starts with `(identifier) @variable` and later says call targets are
     // functions.
