@@ -1473,6 +1473,8 @@ preferences:
   right-margin-mm: "Right margin (mm)"
   schemes-of-one-s-own: "Schemes of one's own"
   scrollback-lines: "Scrollback lines"
+  terminal-font-family-empty-for-editor-font: "Terminal font family (empty for editor font)"
+  terminal-font-size-0-for-editor-size: "Terminal font size (0 for editor size)"
   scrolling-beyond-the-last-line: "Scrolling beyond the last line"
   search-engine: "Search Engine"
   search-on-internet-with: "Search on Internet with"

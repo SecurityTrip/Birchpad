@@ -8,6 +8,10 @@ version's release notes from its section here.
 
 ### Added
 
+- Preferences > Terminal provides an independent font family and size (4–72 pixels).
+  Empty family and zero size retain the editor's font and zoom; explicit size overrides
+  editor zoom. Changes resize the live terminal without restarting its shell.
+
 - Select multiple search result lines with Ctrl/Cmd-click, Shift-click or Shift+Up/Down;
   Ctrl/Cmd+A selects all results (including folded groups), and Ctrl/Cmd+C copies
   their displayed line text in result order without headings or line-number prefixes.

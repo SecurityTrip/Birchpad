@@ -1473,6 +1473,8 @@ preferences:
   right-margin-mm: "Marge droite (mm)"
   schemes-of-one-s-own: "Schémas personnels"
   scrollback-lines: "Lignes d'historique"
+  terminal-font-family-empty-for-editor-font: "Police du terminal (vide : police de l’éditeur)"
+  terminal-font-size-0-for-editor-size: "Taille de police du terminal (0 : taille de l’éditeur)"
   scrolling-beyond-the-last-line: "Défilement au-delà de la dernière ligne"
   search-engine: "Moteur de recherche"
   search-on-internet-with: "Rechercher sur Internet avec"

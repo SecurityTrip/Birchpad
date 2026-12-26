@@ -1471,6 +1471,8 @@ preferences:
   right-margin-mm: "Rechter Rand (mm)"
   schemes-of-one-s-own: "Eigene Schemata"
   scrollback-lines: "Zeilen im Verlauf"
+  terminal-font-family-empty-for-editor-font: "Terminalschrift (leer: Editorschrift)"
+  terminal-font-size-0-for-editor-size: "Terminalschriftgröße (0: Editorgröße)"
   scrolling-beyond-the-last-line: "Über die letzte Zeile hinaus scrollen"
   search-engine: "Suchmaschine"
   search-on-internet-with: "Im Internet suchen mit"

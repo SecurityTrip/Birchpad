@@ -1485,6 +1485,8 @@ preferences:
   right-margin-mm: "Margen derecho (mm)"
   schemes-of-one-s-own: "Esquemas propios"
   scrollback-lines: "Líneas de retroceso"
+  terminal-font-family-empty-for-editor-font: "Fuente del terminal (vacía: fuente del editor)"
+  terminal-font-size-0-for-editor-size: "Tamaño de fuente del terminal (0: tamaño del editor)"
   scrolling-beyond-the-last-line: "Desplazamiento más allá de la última línea"
   search-engine: "Motor de búsqueda"
   search-on-internet-with: "Buscar en Internet con"

@@ -462,3 +462,44 @@ fn spelling_languages_help_and_menu_fallback(cx: &mut TestAppContext) {
         assert_eq!(birchpad::spell_check::languages_checked(cx), ["en_US"]);
     });
 }
+
+#[gpui_kit::test]
+fn terminal_font_fields_apply_and_validate_independently(cx: &mut TestAppContext) {
+    let (_, cx, dir) = open_preferences(cx);
+    let defaults = settings(cx);
+    show_section("Terminal", cx);
+    type_over("preferences-terminal.font-family", "Iosevka", cx);
+    assert_eq!(settings(cx).terminal.font_family, "Iosevka");
+    assert_eq!(settings(cx).terminal.font_size, 0);
+    type_over("preferences-terminal.font-size", "12", cx);
+    assert_eq!(settings(cx).terminal.font_size, 12);
+    for invalid in ["3", "-1", "large"] {
+        type_over("preferences-terminal.font-size", invalid, cx);
+        assert_eq!(settings(cx).terminal.font_size, 12);
+        assert!(opened().read_with(cx, |preferences, _| {
+            preferences.errors.contains_key("terminal.font-size")
+        }));
+    }
+    // Each keystroke is applied separately: 7 is valid, but the final 73 is not.
+    type_over("preferences-terminal.font-size", "73", cx);
+    assert_eq!(settings(cx).terminal.font_size, 7);
+    assert!(opened().read_with(cx, |preferences, _| {
+        preferences.errors.contains_key("terminal.font-size")
+    }));
+    type_over("preferences-terminal.font-size", "72", cx);
+    assert_eq!(settings(cx).terminal.font_size, 72);
+    type_over("preferences-terminal.font-size", "0", cx);
+    assert_eq!(settings(cx).terminal.font_size, 0);
+    assert_eq!(settings(cx).terminal.font_family, "Iosevka");
+    draw(cx);
+    click_on("preferences-terminal.font-family", MouseButton::Left, cx);
+    cx.simulate_keystrokes(&secondary("a"));
+    cx.simulate_keystrokes("backspace");
+    cx.run_until_parked();
+    assert!(settings(cx).terminal.font_family.is_empty());
+    assert_eq!(settings(cx).editor, defaults.editor);
+    assert_eq!(settings(cx).preview, defaults.preview);
+    let written = std::fs::read_to_string(dir.path().join("settings.toml")).unwrap();
+    let persisted: Settings = toml::from_str(&written).unwrap();
+    assert_eq!(persisted.terminal, defaults.terminal);
+}

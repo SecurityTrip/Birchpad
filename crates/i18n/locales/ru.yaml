@@ -1485,6 +1485,8 @@ preferences:
   right-margin-mm: "Правое поле (мм)"
   schemes-of-one-s-own: "Свои схемы"
   scrollback-lines: "Строк прокрутки"
+  terminal-font-family-empty-for-editor-font: "Шрифт терминала (пусто – шрифт редактора)"
+  terminal-font-size-0-for-editor-size: "Размер шрифта терминала (0 – размер редактора)"
   scrolling-beyond-the-last-line: "Прокрутка за последнюю строку"
   search-engine: "Поисковик"
   search-on-internet-with: "Искать в интернете через"

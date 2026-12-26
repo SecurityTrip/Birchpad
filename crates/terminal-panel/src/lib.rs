@@ -1,8 +1,8 @@
 //! View > Terminal's panel (ADR 0067): the user's shell in a panel under the documents, one
 //! session per window. The window shows and hides it, and says in which folder a shell starts.
 //!
-//! The panel draws the session's screen cell by cell in the editor's font, with the theme's
-//! text and background colors and the 16 colors of ANSI of its brightness. While it has the
+//! The panel draws the session's screen cell by cell in its configured or inherited font,
+//! with the theme's text and background colors and the 16 colors of ANSI of its brightness. While it has the
 //! focus, it takes the keys before the window's shortcuts do, but for those that switch tabs,
 //! hide it, or hold Cmd; Ctrl+Shift+V and Shift+Insert paste.
 
@@ -118,7 +118,7 @@ pub fn palette() -> Palette {
     }
 }
 
-/// The size of a cell and of a line in the editor's font.
+/// The size of a cell and of a line in the terminal's effective font.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Metrics {
     cell: Pixels,
@@ -164,6 +164,9 @@ pub struct TerminalPanel {
     /// The sessions started, for tests to read.
     #[cfg(feature = "test-support")]
     pub started: Vec<SessionOptions>,
+    /// The family and size used by the most recent render.
+    #[cfg(feature = "test-support")]
+    pub rendered_typography: Option<(gpui_kit::SharedString, Pixels)>,
     _waking: Option<Task<()>>,
     _keys: Subscription,
 }
@@ -205,6 +208,8 @@ impl TerminalPanel {
             grid: Rc::default(),
             #[cfg(feature = "test-support")]
             started: Vec::new(),
+            #[cfg(feature = "test-support")]
+            rendered_typography: None,
             _waking: None,
             _keys: keys,
         }
@@ -447,9 +452,24 @@ fn screen_background(_: &Screen) -> u32 {
 
 impl Render for TerminalPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let settings = birchpad_editor::ViewSettings::read(cx);
-        let font = gpui_kit::font(settings.font_family.clone());
-        let metrics = metrics(&font, settings.font_size, window);
+        let editor = birchpad_editor::ViewSettings::read(cx);
+        let terminal = &AppState::global(cx).settings.terminal;
+        let family = if terminal.font_family.is_empty() {
+            editor.font_family
+        } else {
+            terminal.font_family.clone().into()
+        };
+        let font_size = if terminal.font_size == 0 {
+            editor.font_size
+        } else {
+            px(terminal.font_size as f32)
+        };
+        #[cfg(feature = "test-support")]
+        {
+            self.rendered_typography = Some((family.clone(), font_size));
+        }
+        let font = gpui_kit::font(family);
+        let metrics = metrics(&font, font_size, window);
         let screen = self.screen();
         let focused = self.focus_handle.is_focused(window);
         let grid = self.grid.clone();

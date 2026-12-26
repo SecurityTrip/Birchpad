@@ -1335,6 +1335,10 @@ smetana так же, как ревизия 1 (нарисованы 105). С ELK 
       орфографии в контекстное меню, объяснить настройку совместной проверки языков и расширить
       каталог словарей ([#120](https://github.com/SecurityTrip/Birchpad/issues/120), [ADR 0087](adr/0087-spelling-dictionaries-and-context-menu.md)).
 
+- [x] Независимые настройки шрифта и размера терминала, изменение сетки без перезапуска
+      оболочки и наследование шрифта редактора по умолчанию
+      ([#124](https://github.com/SecurityTrip/Birchpad/issues/124), [ADR 0089](adr/0089-terminal-typography.md)).
+
 ### Release 1.0.0
 
 - [ ] 7.13 Проверено на настоящих системах: методы ввода (Windows TSF, macOS, IBus/Fcitx),
