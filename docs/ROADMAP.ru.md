@@ -1341,6 +1341,20 @@ smetana так же, как ревизия 1 (нарисованы 105). С ELK 
       оболочки и наследование шрифта редактора по умолчанию
       ([#124](https://github.com/SecurityTrip/Birchpad/issues/124), [ADR 0089](adr/0089-terminal-typography.md)).
 
+- [x] Фоновый поиск всех совпадений с сохранением частичных результатов по Стоп,
+      полосами прокрутки, удалением отдельных поисков и скрытием истории по Escape
+      ([#114](https://github.com/SecurityTrip/Birchpad/pull/114), [#116](https://github.com/SecurityTrip/Birchpad/pull/116),
+      [ADR 0022](adr/0022-search-modes-and-the-find-panel.md)).
+- [x] Чтение огромных логов по запросу без копирования всего файла, фоновый индекс строк
+      и защита исходников ([#121](https://github.com/SecurityTrip/Birchpad/pull/121),
+      [ADR 0086](adr/0086-on-demand-log-reads.md)).
+- [x] Защита несохранённых правок, параллельных сессий, идентичности файлов, замены
+      и обновления расширений ([#123](https://github.com/SecurityTrip/Birchpad/pull/123),
+      [ADR 0088](adr/0088-session-writers-and-file-saves.md)).
+- [x] Обновление зависимостей, включая GPUI Kit 1.1, грамматику C# и исправления безопасности Wasmtime.
+- [x] Выпуск 0.9.6: обновить журнал изменений, документацию и версии компонентов.
+- [ ] Проверить артефакты черновика 0.9.6 по [чек-листу выпуска](release-checklist.ru.md) перед публикацией.
+
 ### Release 1.0.0
 
 - [ ] 7.13 Проверено на настоящих системах: методы ввода (Windows TSF, macOS, IBus/Fcitx),

@@ -1304,6 +1304,18 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
 - [x] Independent terminal font family and size, with live grid resizing and editor-font
       defaults ([#124](https://github.com/SecurityTrip/Birchpad/issues/124), [ADR 0089](adr/0089-terminal-typography.md)).
 
+- [x] Stream Find All results, retain partial results after Stop, add scrollbars and remove
+      individual searches or hide history with Escape ([#114](https://github.com/SecurityTrip/Birchpad/pull/114),
+      [#116](https://github.com/SecurityTrip/Birchpad/pull/116), [ADR 0022](adr/0022-search-modes-and-the-find-panel.md)).
+- [x] Browse oversized logs on demand instead of copying the whole file, index lines in the
+      background and protect source files ([#121](https://github.com/SecurityTrip/Birchpad/pull/121),
+      [ADR 0086](adr/0086-on-demand-log-reads.md)).
+- [x] Protect unsaved edits, concurrent sessions, file identity, replacement and extension
+      updates ([#123](https://github.com/SecurityTrip/Birchpad/pull/123), [ADR 0088](adr/0088-session-writers-and-file-saves.md)).
+- [x] Update dependencies, including GPUI Kit 1.1, C# grammar and Wasmtime security fixes.
+- [x] Release 0.9.6: finalize the changelog, documentation and crate versions.
+- [ ] Check the 0.9.6 draft artifacts against the [release checklist](release-checklist.md) before publishing.
+
 ### Release 1.0.0
 
 - [ ] 7.13 Verified on real systems: input methods (Windows TSF, macOS, IBus/Fcitx), screen

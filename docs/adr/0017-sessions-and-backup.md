@@ -3,6 +3,8 @@
 - Status: accepted
 - Date: 2026-10-05
 
+The concurrent-session and final-write behavior is extended by [ADR 0088](0088-session-writers-and-file-saves.md).
+
 ## Context
 
 Notepad++ remembers the open documents for the next launch. With "session snapshot and

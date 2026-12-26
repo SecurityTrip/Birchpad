@@ -6,7 +6,7 @@ English · [Русский](README.ru.md)
 
 A fast, extensible, cross-platform text editor in the spirit of Notepad++, written in Rust.
 
-> **Version 0.9.5.** A Notepad++-like editor: tabs and split views, encodings, syntax
+> **Version 0.9.6.** A Notepad++-like editor: tabs and split views, encodings, syntax
 > highlighting for 50 languages with folding, multi-cursor and column editing, bookmarks,
 > sessions that keep unsaved work, Find in Files, macros, themes, an interface in English,
 > German, Spanish, French and Russian, plugins as WebAssembly components and scripts in Rhai, with Compare, JSON and XML
@@ -14,6 +14,16 @@ A fast, extensible, cross-platform text editor in the spirit of Notepad++, writt
 > language servers, Git's changes in the margin and a terminal. Full parity
 > with Notepad++ comes next. Expect rough edges. See the [roadmap](docs/ROADMAP.md) and the
 > [changelog](CHANGELOG.md).
+
+## What is new in 0.9.6
+
+- Find All in the current document streams matches, Stop keeps partial results, and the results
+  panel offers scrolling, multi-selection, copying and removal of individual searches.
+- Oversized logs open in protected tabs with on-demand reading, background line indexing and
+  source-aware search and navigation (see **Large and remote files** below).
+- Spell checking honors legacy Hunspell encodings, offers context-menu suggestions and more
+  downloadable dictionaries. Preferences > Terminal has its own font family and size.
+- Save, session recovery and extension-update safeguards preserve user work and existing installations.
 
 ## Everyday file tools (0.9.4)
 
