@@ -187,16 +187,11 @@ fn finds_in_the_files_that_the_filters_take(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
-fn f4_loads_a_log_match_beyond_the_first_fragment(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("trace.log");
-    fs::write(
-        &path,
-        format!("\u{feff}{}한 needle", "line\r\n".repeat(30_000)),
-    )
-    .unwrap();
-    let (workspace, cx) = open_workspace(cx);
+fn open_log(
+    workspace: &Entity<Workspace>,
+    path: &Path,
+    cx: &mut VisualTestContext,
+) -> Entity<birchpad::large_file::LargeFileViewer> {
     workspace.update_in(cx, |ws, window, cx| {
         ws.dispatch(
             &birchpad_commands::Invocation::with_args(
@@ -207,7 +202,229 @@ fn f4_loads_a_log_match_beyond_the_first_fragment(cx: &mut TestAppContext) {
             cx,
         )
         .unwrap();
+        birchpad::large_file::OPENED.with(|o| o.borrow().as_ref().unwrap().upgrade().unwrap())
+    })
+}
+
+#[gpui_kit::test]
+fn f4_does_not_apply_decoded_columns_to_a_log_opened_after_search(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("legacy.log");
+    fs::write(&path, b"\xe9 needle here").unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    search_files(&workspace, "needle", dir.path(), "*.log", cx);
+    assert!(find_all(&workspace, cx).unwrap().contains("1 hit"));
+    open_log(&workspace, &path, cx);
+    cx.run_until_parked();
+    cx.simulate_keystrokes("f4");
+    cx.run_until_parked();
+    assert_eq!(selection(&workspace, cx), (0, 0));
+    assert_eq!(
+        status(&workspace, cx),
+        Some(birchpad_i18n::t!("large-file.search-again"))
+    );
+}
+
+#[gpui_kit::test]
+fn f4_prefers_exact_log_paths_after_rotation_creates_aliases(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Logs");
+    fs::create_dir(&folder).unwrap();
+    let alias = dir.path().join("LOGS");
+    #[cfg(unix)]
+    if !alias.exists() {
+        std::os::unix::fs::symlink(&folder, &alias).unwrap();
+    }
+    let a = folder.join("a.log");
+    let b = folder.join("b.log");
+    fs::write(&a, "old").unwrap();
+    fs::write(&b, "needle").unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    let first = open_log(&workspace, &a, cx);
+    cx.run_until_parked();
+    open_log(&workspace, &b, cx);
+    cx.run_until_parked();
+    fs::rename(&a, dir.path().join("previous")).unwrap();
+    fs::hard_link(&b, &a).unwrap();
+    first.update(cx, |v, cx| v.refresh(cx));
+    cx.run_until_parked();
+    for root in [&folder, &alias].into_iter().filter(|root| root.exists()) {
+        search_files(&workspace, "needle", root, "*.log", cx);
+        assert!(find_all(&workspace, cx).unwrap().contains("2 hits"));
+        for path in [&a, &b] {
+            cx.simulate_keystrokes("f4");
+            cx.run_until_parked();
+            workspace.read_with(cx, |ws, cx| {
+                let view = ws.active_view(cx).unwrap();
+                assert_eq!(
+                    view.read(cx).buffer.read(cx).log_source(),
+                    Some(path.as_path())
+                );
+            });
+            assert_eq!(selection(&workspace, cx), (0, 6));
+            // Refreshing the first must not invalidate the second result.
+            if path == &a {
+                first.update(cx, |v, cx| v.refresh(cx));
+                cx.run_until_parked();
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_file_search_invalidates_a_changed_log_until_refresh(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("trace.log");
+    fs::write(&path, "a needle").unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    let log = open_log(&workspace, &path, cx);
+    cx.run_until_parked();
+    assert_eq!(active_text(&workspace, cx), "a needle");
+    fs::write(&path, "a longer needle").unwrap();
+    search_files(&workspace, "needle", dir.path(), "*.log", cx);
+    assert!(find_all(&workspace, cx).unwrap().contains("0 hits"));
+    assert_eq!(active_text(&workspace, cx), "");
+    assert!(log.read_with(cx, |v, _| v.notice().is_some()));
+    log.update(cx, |v, cx| v.refresh(cx));
+    cx.run_until_parked();
+    assert_eq!(active_text(&workspace, cx), "a longer needle");
+}
+
+#[gpui_kit::test]
+fn f4_rejects_a_refreshed_log_even_at_the_same_length(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("trace.log");
+    fs::write(&path, "a needle").unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    let log = open_log(&workspace, &path, cx);
+    cx.run_until_parked();
+    search_files(&workspace, "needle", dir.path(), "*.log", cx);
+    assert!(find_all(&workspace, cx).unwrap().contains("1 hit"));
+    fs::write(&path, "changed!").unwrap();
+    log.update(cx, |v, cx| v.refresh(cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("f4");
+    cx.run_until_parked();
+    assert_eq!(active_text(&workspace, cx), "changed!");
+    assert_eq!(selection(&workspace, cx), (0, 0));
+    assert_eq!(
+        status(&workspace, cx),
+        Some(birchpad_i18n::t!("large-file.search-again"))
+    );
+}
+
+#[gpui_kit::test]
+fn f4_respects_the_log_viewport_limit_for_multiline_matches(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let limit = birchpad_io::large_file::VIEWPORT_BYTES as usize;
+    let (workspace, cx) = open_workspace(cx);
+    for len in [4097, limit, limit + 1] {
+        let name = format!("{len}.log");
+        let path = dir.path().join(&name);
+        let hit = format!("X\n{}", "Y".repeat(len - 2));
+        fs::write(&path, format!("before{hit}{}", "z".repeat(limit))).unwrap();
+        let log = open_log(&workspace, &path, cx);
+        cx.run_until_parked();
+        workspace.update(cx, |ws, cx| {
+            ws.find_bar
+                .update(cx, |bar, _| bar.options.mode = SearchMode::Regex)
+        });
+        search_files(&workspace, r"X\nY+", dir.path(), &name, cx);
+        assert!(find_all(&workspace, cx).unwrap().contains("1 hit"));
+        cx.simulate_keystrokes("f4");
+        cx.run_until_parked();
+        let (start, end) = selection(&workspace, cx);
+        if len <= limit {
+            assert_eq!(end - start, len);
+            assert_eq!(&active_text(&workspace, cx)[start..end], hit);
+        } else {
+            assert_eq!(start, end);
+            assert_eq!(
+                log.read_with(cx, |v, _| v.notice().map(str::to_owned)),
+                Some(birchpad_i18n::t!("io.log-match-too-long"))
+            );
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn f4_after_cancelling_before_the_first_index_batch_skips_the_bom(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("trace.log");
+    fs::write(&path, "\u{feff}abcneedle").unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    let log = open_log(&workspace, &path, cx);
+    let release = log.update(cx, |v, _| v.pause_before_first_index_batch());
+    cx.run_until_parked();
+    log.update(cx, |v, cx| v.cancel_index(cx));
+    release.send(()).unwrap();
+    cx.run_until_parked();
+    search_files(&workspace, "needle", dir.path(), "*.log", cx);
+    assert!(find_all(&workspace, cx).unwrap().contains("1 hit"));
+    cx.simulate_keystrokes("f4");
+    cx.run_until_parked();
+    let (start, end) = selection(&workspace, cx);
+    assert_eq!(&active_text(&workspace, cx)[start..end], "needle");
+}
+
+#[gpui_kit::test]
+fn clearing_file_results_cancels_an_index_waiting_jump(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("trace.log");
+    fs::write(&path, "first\nneedle").unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    let log = open_log(&workspace, &path, cx);
+    let release = log.update(cx, |v, _| v.pause_before_first_index_batch());
+    cx.run_until_parked();
+    search_files(&workspace, "needle", dir.path(), "*.log", cx);
+    assert!(find_all(&workspace, cx).unwrap().contains("1 hit"));
+    cx.simulate_keystrokes("f4");
+    cx.run_until_parked();
+    workspace.update(cx, |ws, cx| {
+        ws.search_results.update(cx, |panel, cx| panel.clear(cx))
     });
+    release.send(()).unwrap();
+    cx.run_until_parked();
+    assert_eq!(selection(&workspace, cx), (0, 0));
+    assert_eq!(active_text(&workspace, cx), "first\nneedle");
+}
+
+#[gpui_kit::test]
+fn cancelling_the_index_releases_a_waiting_file_match(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("trace.log");
+    let row = format!("{}\n", "x".repeat(1023));
+    fs::write(&path, format!("{}needle", row.repeat(9000))).unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    let log = open_log(&workspace, &path, cx);
+    let release = log.update(cx, |v, _| v.pause_after_index_prefix());
+    cx.run_until_parked();
+    search_files(&workspace, "needle", dir.path(), "*.log", cx);
+    assert!(find_all(&workspace, cx).unwrap().contains("1 hit"));
+    cx.simulate_keystrokes("f4");
+    cx.run_until_parked();
+    assert_eq!(selection(&workspace, cx), (0, 0));
+    log.update(cx, |v, cx| v.cancel_index(cx));
+    release.send(()).unwrap();
+    cx.run_until_parked();
+    assert_eq!(selection(&workspace, cx), (0, 0));
+    assert_eq!(
+        log.read_with(cx, |v, _| v.notice().map(str::to_owned)),
+        Some(birchpad_i18n::t!("large-file.not-indexed"))
+    );
+}
+
+#[gpui_kit::test]
+fn f4_loads_a_log_match_beyond_the_first_fragment(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("trace.log");
+    fs::write(
+        &path,
+        format!("\u{feff}{}한 needle", "line\r\n".repeat(30_000)),
+    )
+    .unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    open_log(&workspace, &path, cx);
     cx.run_until_parked();
     search_files(&workspace, "needle", dir.path(), "*.log", cx);
     find_all(&workspace, cx);
@@ -230,17 +447,7 @@ fn a_log_with_non_utf8_columns_is_reported_instead_of_selecting_unrelated_bytes(
     let path = dir.path().join("legacy.log");
     fs::write(&path, b"\xe9 needle here").unwrap();
     let (workspace, cx) = open_workspace(cx);
-    workspace.update_in(cx, |ws, window, cx| {
-        ws.dispatch(
-            &birchpad_commands::Invocation::with_args(
-                "file.open-large",
-                serde_json::json!({"path":path}),
-            ),
-            window,
-            cx,
-        )
-        .unwrap();
-    });
+    open_log(&workspace, &path, cx);
     cx.run_until_parked();
     search_files(&workspace, "needle", dir.path(), "*.log", cx);
     let message = find_all(&workspace, cx).unwrap();
@@ -311,6 +518,52 @@ fn open_documents_are_searched_and_changed_as_they_are_in_their_tabs(cx: &mut Te
     );
     cx.simulate_keystrokes(&secondary("z"));
     assert_eq!(active_text(&workspace, cx), "unsaved word saved text");
+}
+
+#[gpui_kit::test]
+fn replace_reserves_each_batch_and_rechecks_logs_between_batches(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    for i in 0..33 {
+        fs::write(dir.path().join(format!("{i:02}.txt")), "one").unwrap();
+    }
+    let (workspace, cx) = open_workspace(cx);
+    search_files(&workspace, "one", dir.path(), "*.txt", cx);
+    let release = workspace.update_in(cx, |ws, window, cx| {
+        ws.find_bar
+            .update(cx, |bar, cx| bar.replace_input_for_tests("1", window, cx));
+        let release = ws.pause_next_save();
+        ws.replace_in_files(window, cx);
+        release
+    });
+    cx.simulate_prompt_answer("Replace");
+    cx.run_until_parked();
+    let first = dir.path().join("00.txt");
+    let last = dir.path().join("32.txt");
+    assert_eq!(fs::read_to_string(&first).unwrap(), "one");
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.dispatch(
+            &birchpad_commands::Invocation::with_args(
+                "file.open-large",
+                serde_json::json!({"path":first}),
+            ),
+            window,
+            cx,
+        )
+        .unwrap();
+    });
+    cx.run_until_parked();
+    assert_eq!(tab_names(&workspace, cx), ["new 1"]);
+    open_log(&workspace, &last, cx);
+    cx.run_until_parked();
+    // An active batch path now aliases a log opened after reservation.
+    let relinked = dir.path().join("01.txt");
+    fs::remove_file(&relinked).unwrap();
+    fs::hard_link(&last, &relinked).unwrap();
+    release.send(()).unwrap();
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(first).unwrap(), "1");
+    assert_eq!(fs::read_to_string(last).unwrap(), "one");
+    assert_eq!(active_text(&workspace, cx), "one");
 }
 
 #[gpui_kit::test]

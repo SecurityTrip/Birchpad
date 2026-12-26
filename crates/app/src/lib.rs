@@ -419,8 +419,7 @@ pub fn run() {
                         }
                     })
                     .ok();
-                // Keep the rejection visible if a log could not be printed.
-                if command_line.quick_print && workspace.read(cx).logs.is_empty() {
+                if command_line.quick_print {
                     let printing = workspace.update(cx, |workspace, _| {
                         std::mem::take(&mut workspace.quick_prints)
                     });

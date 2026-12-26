@@ -114,6 +114,9 @@ pre-releases; set `updates.channel = "nightly"` to get them as updates.
   16 MiB preview budget runs out. Navigation still selects the full match.
   **Find All in All Opened Documents** skips log tabs and reports how many
   it skipped. Use **Find All** in a log to search the entire source.
+  **Find in Files** can navigate matches up to 128 KiB in an open UTF-8 log.
+  Repeat the search after opening or refreshing a log. A selection beyond
+  the indexed lines prints without line numbers.
   You can print selected text. Whole-file printing and HTML export are unavailable
   for log tabs. Save All skips this tab. Text loads on demand without a temporary copy.
   While lines are indexed, **Ctrl+G** jumps within the indexed prefix. Cancel stops

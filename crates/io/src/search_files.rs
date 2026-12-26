@@ -68,6 +68,18 @@ pub fn replace_in_file(
     ansi: Encoding,
     recovery: Option<&Path>,
 ) -> Result<usize, Skipped> {
+    replace_in_file_if(path, searcher, template, ansi, recovery, || true)
+}
+
+/// Recheck write permission after potentially expensive matching and encoding.
+pub fn replace_in_file_if(
+    path: &Path,
+    searcher: &Searcher,
+    template: &str,
+    ansi: Encoding,
+    recovery: Option<&Path>,
+    can_write: impl FnOnce() -> bool,
+) -> Result<usize, Skipped> {
     let loaded = read_for_search(path, ansi)?;
     let replacements = searcher.replacements(&loaded.text, 0..loaded.text.len(), template);
     if replacements.is_empty() {
@@ -89,6 +101,9 @@ pub fn replace_in_file(
         .apply(&mut text);
     let bytes = crate::encode(&text, loaded.format.encoding, loaded.format.bom)
         .map_err(|_| Skipped::NotExact)?;
+    if !can_write() {
+        return Err(Skipped::ReadOnly);
+    }
     crate::save(path, &bytes, recovery).map_err(|_| Skipped::Failed)?;
     Ok(count)
 }

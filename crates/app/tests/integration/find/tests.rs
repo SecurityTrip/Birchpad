@@ -510,7 +510,7 @@ fn changed_log_fails_a_running_scan_and_retires_history_after_refresh(cx: &mut T
     cx.run_until_parked();
     panel.read_with(cx, |p, _| {
         assert!(!p.running());
-        assert!(p.rows_text()[0].contains(&birchpad_i18n::t!("large-file.source-changed")));
+        assert!(p.rows_text()[0].contains(&birchpad_i18n::t!("io.log-source-changed")));
         assert!(p.line_hit(3).is_none());
     });
     assert_eq!(active_text(&workspace, cx), "");

@@ -704,6 +704,18 @@ fn log_find_all_navigates_beyond_two_gibibytes() {
 }
 
 #[test]
+fn quick_print_rejects_a_log_and_exits_without_a_quit_command() {
+    let install = Install::new();
+    fs::File::create(install.path("large.log"))
+        .unwrap()
+        .set_len(birchpad_io::MAX_FILE_SIZE + 1)
+        .unwrap();
+    install.run(&["-multiInst", "-quickPrint", "large.log"], "step = []");
+    let stderr = fs::read_to_string(install.path("stderr.txt")).unwrap();
+    assert!(stderr.contains("Whole-file printing"), "{stderr}");
+}
+
+#[test]
 fn protected_log_opens_beside_unsaved_work() {
     let install = Install::new();
     fs::write(install.path("neighbor.txt"), "original").unwrap();

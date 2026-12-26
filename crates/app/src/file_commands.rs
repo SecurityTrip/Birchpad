@@ -365,7 +365,12 @@ impl Workspace {
                 .detach();
             return Ok(());
         }
-        if self.view_for_path(target, cx).is_some() {
+        if self.view_for_path(target, cx).is_some()
+            || self
+                .log_sources(cx)
+                .iter()
+                .any(|source| source.protects(target))
+        {
             bail!(
                 "{}",
                 t!(

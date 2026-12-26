@@ -141,6 +141,8 @@ fn oversized_log_honors_byte_and_indexed_column_targets_without_quick_print(
     let path = dir.path().join("long.log");
     let mut file = std::fs::File::create(&path).unwrap();
     file.set_len(birchpad_io::MAX_FILE_SIZE + 1).unwrap();
+    file.write_all("한".as_bytes()).unwrap();
+    file.write_all(&vec![b'x'; 149_997]).unwrap();
     file.seek(SeekFrom::Start(150_000)).unwrap();
     file.write_all(b"byte\n").unwrap();
     file.seek(SeekFrom::Start(9 * 1024 * 1024)).unwrap();
@@ -160,6 +162,23 @@ fn oversized_log_honors_byte_and_indexed_column_targets_without_quick_print(
     cx.run_until_parked();
     assert!(active_text(&workspace, cx).starts_with("byte"));
     birchpad::print::PRINTED.with(|printed| assert!(printed.borrow().is_empty()));
+    // One wide scalar occupies three bytes and two columns. Carry that
+    // difference to the first byte beyond the 128 KiB viewport.
+    for column in [131_072, 131_073] {
+        open(
+            &workspace,
+            dir.path(),
+            &["-n1", &format!("-c{column}"), "long.log"],
+            cx,
+        );
+        workspace.read_with(cx, |ws, cx| {
+            let view = ws.active_view(cx).unwrap();
+            let view = view.read(cx);
+            let row = view.buffer.read(cx).log_window().unwrap().long_row.unwrap();
+            assert_eq!(row.displayed + view.selection.primary().head as u64, column);
+        });
+    }
+    open(&workspace, dir.path(), &["-p150000", "long.log"], cx);
     open(&workspace, dir.path(), &["-n3", "-c4", "long.log"], cx);
     assert!(active_text(&workspace, cx).starts_with("byte"));
     let next = viewer.update(cx, |v, _| v.pause_after_index_prefix());
@@ -177,6 +196,16 @@ fn oversized_log_honors_byte_and_indexed_column_targets_without_quick_print(
     });
     open(&workspace, dir.path(), &["-quickPrint", "long.log"], cx);
     birchpad::print::PRINTED.with(|printed| assert!(printed.borrow().is_empty()));
+    std::fs::write(dir.path().join("small.txt"), "small").unwrap();
+    open(
+        &workspace,
+        dir.path(),
+        &["-quickPrint", "long.log", "small.txt"],
+        cx,
+    );
+    birchpad::print::PRINTED.with(|printed| {
+        assert_eq!(*printed.borrow(), [("small.txt".to_owned(), 1, false)]);
+    });
     viewer.update(cx, |v, cx| v.cancel_index(cx));
     drop(next);
 }

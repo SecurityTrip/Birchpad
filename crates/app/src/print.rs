@@ -40,7 +40,7 @@ pub struct PrintSource {
     pub title: String,
     pub text: String,
     /// The number of the first line printed, from 1.
-    pub first_line: usize,
+    pub first_line: Option<usize>,
     /// Styles of ranges of `text`, the inner one last.
     pub spans: Vec<(Range<usize>, Style)>,
     pub variables: Variables,
@@ -110,11 +110,10 @@ impl PrintSource {
         Ok(Self {
             title,
             text: rope.slice(range.clone()).to_string(),
-            first_line: line_of(rope, range.start)
-                + buffer
-                    .log_window()
-                    .and_then(|log| log.first_line)
-                    .unwrap_or(1) as usize,
+            first_line: buffer
+                .log_window()
+                .map_or(Some(1), |log| log.first_line)
+                .map(|first| first as usize + line_of(rope, range.start)),
             spans,
             variables,
             editor: theme::editor(),
@@ -126,10 +125,12 @@ impl PrintSource {
     pub fn paginate(&self, setup: &PageSetup) -> Pages {
         let document = Document {
             text: &self.text,
-            first_line: self.first_line,
+            first_line: self.first_line.unwrap_or(1),
             spans: &self.spans,
         };
-        layout::paginate(&document, setup, &self.variables, &self.editor)
+        let mut setup = setup.clone();
+        setup.line_numbers &= self.first_line.is_some();
+        layout::paginate(&document, &setup, &self.variables, &self.editor)
     }
 }
 
@@ -325,12 +326,15 @@ pub fn print_task(
         let _ = (ask, window);
         let html = layout::to_html(title, pages, setup, true);
         let path = print_path(title);
-        if let Err(error) = std::fs::write(&path, html) {
-            return Task::ready(Err(anyhow!(
-                "{}",
-                t!("print.cannot-write", path = path.display(), error = error)
-            )));
-        }
+        let path = match birchpad_io::write_browser_page(&path, &html) {
+            Ok(path) => path,
+            Err(error) => {
+                return Task::ready(Err(anyhow!(
+                    "{}",
+                    t!("print.cannot-write", path = path.display(), error = error)
+                )));
+            }
+        };
         cx.open_url(&format!(
             "file:///{}",
             path.display()
@@ -645,10 +649,7 @@ impl Workspace {
             let Ok(logs) = this.read_with(cx, |ws, cx| ws.log_sources(cx)) else {
                 return;
             };
-            if logs
-                .iter()
-                .any(|source| birchpad_io::same_source(source, &path))
-            {
+            if logs.iter().any(|source| source.protects(&path)) {
                 let error = anyhow!(birchpad_io::SaveError::ReadOnly(path));
                 cx.update(|window, cx| report_error(&error, window, cx))
                     .ok();

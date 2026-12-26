@@ -29,13 +29,85 @@ pub fn same_source(left: &Path, right: &Path) -> bool {
     }
     #[cfg(unix)]
     {
-        // Opening a FIFO to compare handles could block the caller indefinitely.
-        use std::os::unix::fs::MetadataExt as _;
-        matches!((left.metadata(), right.metadata()), (Ok(a), Ok(b))
-            if a.dev() == b.dev() && a.ino() == b.ino())
+        same_inode(left.metadata(), right)
     }
     #[cfg(not(unix))]
-    same_file::is_same_file(left, right).unwrap_or(false)
+    {
+        matches!((identity(left), identity(right)), (Ok(a), Ok(b)) if a == b)
+    }
+}
+
+/// Pick the tab for a listed file. After rotation, separate names may be
+/// hard links to one file. Prefer the directory entry, even if the listing
+/// reached it through a directory alias, before falling back to file identity.
+pub fn source_index<'a>(
+    path: &Path,
+    sources: impl Iterator<Item = &'a Path> + Clone,
+) -> Option<usize> {
+    if let Some(index) = sources.clone().position(|source| source == path) {
+        return Some(index);
+    }
+    let mut resolved = None;
+    sources
+        .enumerate()
+        .filter(|(_, source)| same_source(source, path))
+        .min_by_key(|(_, source)| {
+            let entry = source.file_name() == path.file_name()
+                && source
+                    .parent()
+                    .zip(path.parent())
+                    .is_some_and(|(a, b)| same_source(a, b));
+            let canonical = entry
+                || resolved
+                    .get_or_insert_with(|| path.canonicalize().ok())
+                    .as_ref()
+                    .is_some_and(|target| source.canonicalize().as_ref().ok() == Some(target));
+            (!entry, !canonical, *source)
+        })
+        .map(|(index, _)| index)
+}
+
+/// Comparing identities must not require read access to a writable destination
+/// or open a FIFO on the UI thread.
+#[cfg(unix)]
+pub(crate) fn same_inode(left: io::Result<fs::Metadata>, right: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    matches!((left, right.metadata()), (Ok(a), Ok(b))
+        if a.dev() == b.dev() && a.ino() == b.ino())
+}
+
+#[cfg(windows)]
+pub(crate) fn identity(path: &Path) -> io::Result<same_file::Handle> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
+    let file = OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)?;
+    same_file::Handle::from_file(file)
+}
+
+#[cfg(not(any(unix, windows)))]
+pub(crate) fn identity(path: &Path) -> io::Result<same_file::Handle> {
+    same_file::Handle::from_path(path)
+}
+
+/// The browser opens the page asynchronously. Leave it a private, newly
+/// created file, never an existing path that could alias an open log.
+pub fn write_browser_page(suggested: &Path, html: &str) -> io::Result<PathBuf> {
+    let mut page = tempfile::Builder::new()
+        .prefix("birchpad-print-")
+        .suffix(".html")
+        .tempfile_in(suggested.parent().unwrap_or_else(|| Path::new(".")))?;
+    page.write_all(html.as_bytes())?;
+    match page.persist_noclobber(suggested) {
+        Ok(_) => Ok(suggested.to_owned()),
+        Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
+            let (_, path) = error.file.keep()?;
+            Ok(path)
+        }
+        Err(error) => Err(error.error),
+    }
 }
 
 const READ_CHUNK: usize = 4 * 1024 * 1024;

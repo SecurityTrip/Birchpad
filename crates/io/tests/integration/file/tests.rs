@@ -8,6 +8,60 @@ use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
 #[test]
+fn browser_printing_never_overwrites_a_log_alias_or_an_earlier_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("trace.log");
+    let suggested = dir.path().join("birchpad-print-trace.html");
+    fs::write(&log, "original").unwrap();
+    fs::hard_link(&log, &suggested).unwrap();
+    let actual = write_browser_page(&suggested, "selection").unwrap();
+    assert_ne!(actual, suggested);
+    assert_eq!(fs::read_to_string(&actual).unwrap(), "selection");
+    assert_eq!(fs::read_to_string(&log).unwrap(), "original");
+    assert_eq!(fs::read_to_string(&suggested).unwrap(), "original");
+    fs::remove_file(&suggested).unwrap();
+    assert_eq!(write_browser_page(&suggested, "first").unwrap(), suggested);
+    let other = write_browser_page(&suggested, "second").unwrap();
+    assert_eq!(fs::read_to_string(&suggested).unwrap(), "first");
+    assert_eq!(fs::read_to_string(other).unwrap(), "second");
+}
+
+#[test]
+fn hard_links_keep_their_own_entry_through_directory_aliases() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("Logs");
+    fs::create_dir(&folder).unwrap();
+    let a = folder.join("a.log");
+    let b = folder.join("b.log");
+    fs::write(&a, "needle").unwrap();
+    fs::hard_link(&a, &b).unwrap();
+    let alias = dir.path().join("LOGS");
+    #[cfg(unix)]
+    if !alias.exists() {
+        std::os::unix::fs::symlink(&folder, &alias).unwrap();
+    }
+    for root in [&folder, &alias].into_iter().filter(|root| root.exists()) {
+        let sources = [a.as_path(), b.as_path()];
+        assert_eq!(
+            source_index(&root.join("b.log"), sources.into_iter()),
+            Some(1)
+        );
+        assert_eq!(
+            source_index(&root.join("a.log"), sources.into_iter().rev()),
+            Some(1)
+        );
+        assert_eq!(
+            source_index(&root.join("b.log"), [a.as_path()].into_iter()),
+            Some(0)
+        );
+        assert_eq!(
+            source_index(&root.join("other.log"), sources.into_iter()),
+            None
+        );
+    }
+}
+
+#[test]
 fn source_identity_includes_links_and_preserves_missing_names() {
     let dir = tempfile::tempdir().unwrap();
     let a = dir.path().join("original");

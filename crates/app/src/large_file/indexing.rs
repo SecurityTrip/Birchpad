@@ -10,6 +10,8 @@ pub(super) struct Indexing {
     pub stop: Arc<AtomicBool>,
     #[cfg(feature = "test-support")]
     pub pause: Option<futures::channel::oneshot::Receiver<()>>,
+    #[cfg(feature = "test-support")]
+    pub pause_first: bool,
 }
 
 impl Drop for Indexing {
@@ -28,6 +30,12 @@ impl LargeFileViewer {
         let (send, wait) = futures::channel::oneshot::channel();
         self.index.pause = Some(wait);
         send
+    }
+
+    #[cfg(feature = "test-support")]
+    pub fn pause_before_first_index_batch(&mut self) -> futures::channel::oneshot::Sender<()> {
+        self.index.pause_first = true;
+        self.pause_after_index_prefix()
     }
 
     pub fn cancel_index(&mut self, cx: &mut Context<Self>) {
@@ -53,9 +61,14 @@ impl LargeFileViewer {
                     .spawn(async move { source.index_batch(start, &cancelled) })
                     .await;
                 #[cfg(feature = "test-support")]
-                if start != 0
-                    && let Ok(Some(wait)) = this.update(cx, |viewer, _| viewer.index.pause.take())
-                {
+                if let Ok(Some(wait)) = this.update(cx, |viewer, _| {
+                    if !Arc::ptr_eq(&stop, &viewer.index.stop)
+                        || (start == 0 && !viewer.index.pause_first)
+                    {
+                        return None;
+                    }
+                    viewer.index.pause.take()
+                }) {
                     let _ = wait.await;
                 }
                 let Ok(Some(next)) = this.update(cx, |viewer, cx| {

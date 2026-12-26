@@ -348,12 +348,24 @@ impl Workspace {
                 buffer,
                 revision,
                 group,
+            }
+            | ResultLocation::LogFile {
+                buffer,
+                revision,
+                group,
             } => {
                 if group.upgrade().is_none() {
                     return;
                 }
+                let file_match = matches!(location, ResultLocation::LogFile { .. });
                 let Some((buffer, revision)) = buffer.upgrade().zip(revision.upgrade()) else {
-                    self.report(Some(t!("large-file.source-changed")), true, cx);
+                    let message = if !file_match {
+                        t!("io.log-source-changed")
+                    } else {
+                        t!("large-file.search-again")
+                    };
+                    birchpad_ui::report_warning(message.clone(), window, cx);
+                    self.report(Some(message), true, cx);
                     return;
                 };
                 let Some(log) = self.logs.get(&buffer.entity_id()).cloned() else {
@@ -371,7 +383,16 @@ impl Workspace {
                 };
                 self.activate_view(&view, window, cx);
                 log.update(cx, |log, cx| {
-                    log.reveal_result(&view, target, group.clone(), cx)
+                    if file_match {
+                        let jump = crate::large_file::Target::FileMatch {
+                            line,
+                            target,
+                            group: group.clone(),
+                        };
+                        log.navigate(&view, jump, cx);
+                    } else {
+                        log.reveal_result(&view, target, group.clone(), cx);
+                    }
                 });
                 return;
             }
@@ -402,17 +423,13 @@ impl Workspace {
                 view
             }
         };
-        if let Some(log) = self.logs.get(&view.read(cx).buffer.entity_id()) {
-            log.update(cx, |log, cx| {
-                log.navigate(
-                    &view,
-                    crate::large_file::Target::FileMatch { line, target },
-                    cx,
-                )
-            });
-        } else {
-            view.update(cx, |view, cx| view.select_in_line(line, target, cx));
+        if view.read(cx).buffer.read(cx).log_source().is_some() {
+            let message = t!("large-file.search-again");
+            birchpad_ui::report_warning(message.clone(), window, cx);
+            self.report(Some(message), true, cx);
+            return;
         }
+        view.update(cx, |view, cx| view.select_in_line(line, target, cx));
         let focus = view.read(cx).focus_handle.clone();
         window.focus(&focus, cx);
         cx.notify();

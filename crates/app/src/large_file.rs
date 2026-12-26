@@ -74,8 +74,12 @@ impl Workspace {
         path: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Entity<EditorView> {
+    ) -> Option<Entity<EditorView>> {
         let path = std::path::absolute(&path).unwrap_or(path);
+        if self.saves.contains(&path) {
+            birchpad_ui::report_error(&anyhow::anyhow!("{}", t!("large-file.saving")), window, cx);
+            return None;
+        }
         if let Some(view) = self.view_for_path(&path, cx).or_else(|| {
             self.all_views(cx).into_iter().find(|view| {
                 view.read(cx)
@@ -86,7 +90,7 @@ impl Workspace {
             })
         }) {
             self.activate_view(&view, window, cx);
-            return view;
+            return Some(view);
         }
         let buffer = cx.new(|_| Buffer::log(path.clone()));
         let view = self.add_buffer(buffer.clone(), window, cx);
@@ -97,6 +101,7 @@ impl Workspace {
                 buffer.clone(),
                 view.downgrade(),
                 self.find_bar.clone(),
+                self.saves.clone(),
                 window,
                 cx,
             )
@@ -115,7 +120,7 @@ impl Workspace {
         )
         .detach();
         self.logs.insert(buffer.entity_id(), viewer);
-        view
+        Some(view)
     }
 
     pub(crate) fn log_active(&self, cx: &gpui_kit::App) -> bool {
@@ -125,10 +130,10 @@ impl Workspace {
 
     /// A refreshed log may now alias an editable tab, even when that tab
     /// is the first one returned by view_for_path.
-    pub(crate) fn log_sources(&self, cx: &gpui_kit::App) -> Vec<PathBuf> {
+    pub(crate) fn log_sources(&self, cx: &gpui_kit::App) -> Vec<LogSource> {
         self.logs
             .values()
-            .map(|log| log.read(cx).path.clone())
+            .map(|log| log.read(cx).source())
             .collect()
     }
 
@@ -161,12 +166,27 @@ impl Workspace {
     }
 }
 
+/// Protect both the path (including during loading) and the original file
+/// still displayed after rotation, until the user refreshes or closes it.
+#[derive(Clone)]
+pub(crate) struct LogSource {
+    path: PathBuf,
+    identity: Arc<std::sync::OnceLock<Arc<LargeFile>>>,
+}
+
+impl LogSource {
+    pub(crate) fn protects(&self, path: &std::path::Path) -> bool {
+        birchpad_io::same_source(&self.path, path)
+            || self.identity.get().is_some_and(|file| file.owns_file(path))
+    }
+}
+
 struct FindAll;
 impl gpui_kit::EventEmitter<FindAll> for LargeFileViewer {}
 
 enum Request {
     Reveal(Arc<LargeFile>, std::ops::Range<u64>, std::sync::Weak<()>),
-    Refresh(PathBuf),
+    Refresh(LogSource),
     Page(Arc<LargeFile>, u64),
     Navigate(Arc<LargeFile>, navigation::Jump, u64),
     Find(
@@ -186,6 +206,7 @@ enum Delivery {
         Page,
         gpui_kit::WeakEntity<EditorView>,
         std::ops::Range<usize>,
+        Option<std::sync::Weak<()>>,
     ),
     Match(usize, Page, Option<std::sync::Weak<()>>),
     Missing,
@@ -197,10 +218,13 @@ impl Request {
             return Err(std::io::ErrorKind::Interrupted.into());
         }
         Ok(match self {
-            Self::Refresh(path) => {
-                let file = LargeFile::open(&path, stop)?;
+            Self::Refresh(source) => {
+                let file = Arc::new(LargeFile::open(&source.path, stop)?);
+                // Writers may already have this revision's protection record.
+                // Pin the identity before any page can reach the UI.
+                let _ = source.identity.set(file.clone());
                 let page = file.viewport(0)?;
-                Delivery::Open(Arc::new(file), page)
+                Delivery::Open(file, page)
             }
             Self::Reveal(file, span, group) => Delivery::Match(
                 (span.end - span.start) as usize,
@@ -227,13 +251,15 @@ impl Request {
 
 /// Kept by the workspace until the last view of this source closes.
 pub struct LargeFileViewer {
-    buffer: Entity<Buffer>,
+    pub(crate) buffer: Entity<Buffer>,
     pub(crate) file: Option<Arc<LargeFile>>,
+    identity: Arc<std::sync::OnceLock<Arc<LargeFile>>>,
     pub(crate) revision: Arc<()>,
     page: Option<Page>,
     pub(crate) view: gpui_kit::WeakEntity<EditorView>,
     pub(crate) bar: Entity<FindBar>,
-    path: PathBuf,
+    pub(crate) path: PathBuf,
+    saves: std::rc::Rc<crate::file_ops::PendingSaves>,
     pending: Option<Request>,
     waiting: Option<navigation::Jump>,
     #[cfg(feature = "test-support")]
@@ -266,6 +292,7 @@ impl LargeFileViewer {
         buffer: Entity<Buffer>,
         view: gpui_kit::WeakEntity<EditorView>,
         bar: Entity<FindBar>,
+        saves: std::rc::Rc<crate::file_ops::PendingSaves>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -312,12 +339,14 @@ impl LargeFileViewer {
         ];
         let mut viewer = Self {
             path,
+            saves,
             pending: None,
             waiting: None,
             #[cfg(feature = "test-support")]
             delivery_gate: None,
             buffer,
             file: None,
+            identity: Arc::default(),
             revision: Arc::new(()),
             page: None,
             view,
@@ -381,6 +410,23 @@ impl LargeFileViewer {
         self.notice.as_deref()
     }
 
+    fn show_selection(
+        &mut self,
+        page: Page,
+        view: gpui_kit::WeakEntity<EditorView>,
+        range: std::ops::Range<usize>,
+        cx: &mut Context<Self>,
+    ) {
+        if view.upgrade().is_none() {
+            return;
+        }
+        self.show_page(page, cx);
+        // Reloading the buffer resets the selection in each clone.
+        cx.defer(move |cx| {
+            view.update(cx, |v, cx| v.select_range(range, cx)).ok();
+        });
+    }
+
     fn show_page(&mut self, page: Page, cx: &mut Context<Self>) {
         self.buffer
             .update(cx, |buffer, cx| buffer.show_log_page(&page.text, cx));
@@ -424,6 +470,7 @@ impl LargeFileViewer {
         self.pending = None;
         self.revision = Arc::new(());
         self.file = None;
+        self.identity = Arc::default();
         self.searching = None;
 
         if self.page.take().is_some() {
@@ -433,10 +480,24 @@ impl LargeFileViewer {
         }
     }
 
+    fn source(&self) -> LogSource {
+        LogSource {
+            path: self.path.clone(),
+            identity: self.identity.clone(),
+        }
+    }
+
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        if self.saves.contains(&self.path) {
+            self.notice = Some(t!("large-file.saving"));
+            cx.notify();
+            return;
+        }
         self.invalidate(cx);
         self.notice = Some(t!("large-file.loading"));
-        self.request(Request::Refresh(self.path.clone()), cx);
+        let source = self.source();
+        self.saves.protect(&source);
+        self.request(Request::Refresh(source), cx);
     }
 
     /// One worker and one replaceable slot. Superseded deliveries release the
@@ -517,29 +578,19 @@ impl LargeFileViewer {
                 self.resume_navigation(cx);
             }
             Ok(Delivery::Page(page)) => self.show_page(page, cx),
-            Ok(Delivery::Positioned(page, view, range)) => {
-                if view.upgrade().is_none() {
+            Ok(Delivery::Positioned(page, view, range, group)) => {
+                if group.is_some_and(|g| g.upgrade().is_none()) {
                     return;
                 }
-                self.show_page(page, cx);
-                // Reloading the buffer resets the selection in each clone.
-                cx.defer(move |cx| {
-                    view.update(cx, |v, cx| v.select_range(range, cx)).ok();
-                });
+                self.show_selection(page, view, range, cx);
             }
             Ok(Delivery::Match(len, page, group)) => {
                 if group.is_some_and(|g| g.upgrade().is_none()) {
                     return;
                 }
                 let Some((_, view)) = search else { return };
-                if view.upgrade().is_none() {
-                    return;
-                }
                 let offset = page.bytes.start;
-                self.show_page(page, cx);
-                cx.defer(move |cx| {
-                    view.update(cx, |v, cx| v.select_range(0..len, cx)).ok();
-                });
+                self.show_selection(page, view, 0..len, cx);
                 self.notice = Some(t!("large-file.match", offset = offset));
             }
             Ok(Delivery::Rejected(message)) => self.notice = Some(message),

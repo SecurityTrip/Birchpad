@@ -55,6 +55,12 @@ pub enum ResultLocation {
         revision: std::sync::Weak<()>,
         group: std::sync::Weak<()>,
     },
+    /// Find in Files columns relative to a line in this particular UTF-8 log.
+    LogFile {
+        group: std::sync::Weak<()>,
+        buffer: WeakEntity<Buffer>,
+        revision: std::sync::Weak<()>,
+    },
     /// A file on disk (Find in Files).
     File(PathBuf),
 }
@@ -74,20 +80,31 @@ pub struct FileResults {
 
 impl FileResults {
     pub fn log(buffer: WeakEntity<Buffer>, revision: std::sync::Weak<()>, name: String) -> Self {
-        let guard = Arc::new(());
         let location = ResultLocation::Log {
             buffer,
             revision,
-            group: Arc::downgrade(&guard),
+            group: Default::default(),
         };
-        let mut file = Self::new(location, name, Vec::new(), 0);
-        file.navigation = Some(guard);
-        file
+        Self::new(location, name, Vec::new(), 0)
     }
-    pub fn new(location: ResultLocation, name: String, lines: Vec<LineHit>, hits: usize) -> Self {
+    pub fn new(
+        mut location: ResultLocation,
+        name: String,
+        lines: Vec<LineHit>,
+        hits: usize,
+    ) -> Self {
+        // A filtered search owns its jumps independently of the original group.
+        let navigation = match &mut location {
+            ResultLocation::Log { group, .. } | ResultLocation::LogFile { group, .. } => {
+                let guard = Arc::new(());
+                *group = Arc::downgrade(&guard);
+                Some(guard)
+            }
+            _ => None,
+        };
         Self {
             matching_lines: 0,
-            navigation: None,
+            navigation,
             location,
             name,
             lines,

@@ -18,6 +18,16 @@ fn searcher(pattern: &str) -> Searcher {
     .unwrap()
 }
 
+#[test]
+fn replace_rechecks_the_destination_before_writing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("trace.log");
+    fs::write(&path, "needle").unwrap();
+    let result = replace_in_file_if(&path, &searcher("needle"), "other", ANSI, None, || false);
+    assert_eq!(result, Err(Skipped::ReadOnly));
+    assert_eq!(fs::read_to_string(path).unwrap(), "needle");
+}
+
 fn fixture(name: &str) -> Vec<u8> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures")

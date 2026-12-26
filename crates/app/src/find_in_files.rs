@@ -21,7 +21,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use birchpad_config::FindInFilesState;
 use birchpad_core::Rope;
 use birchpad_core::search::{Query, Searcher};
-use birchpad_io::search_files::{Skipped, read_for_search, replace_in_file, search_text};
+use birchpad_io::large_file::FileSearchError;
+use birchpad_io::search_files::{Skipped, read_for_search, replace_in_file_if, search_text};
 use birchpad_io::{Filters, FolderOptions};
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, PromptLevel, WeakEntity, Window};
 
@@ -378,7 +379,25 @@ impl Workspace {
             .map(|(path, view)| (path, view.read(cx).buffer.downgrade()))
             .collect();
         let ansi = AppState::global(cx).ansi;
-        let logs = Arc::new(self.log_sources(cx));
+        // A file result carries the log revision from the start of the search,
+        // even if that tab is refreshed or closed before results are published.
+        let logs = Arc::new(
+            self.logs
+                .values()
+                .map(|viewer| {
+                    let log = viewer.read(cx);
+                    (
+                        log.path.clone(),
+                        log.file.clone(),
+                        ResultLocation::LogFile {
+                            group: Default::default(),
+                            buffer: log.buffer.downgrade(),
+                            revision: Arc::downgrade(&log.revision),
+                        },
+                    )
+                })
+                .collect::<Vec<_>>(),
+        );
         let cancel = self.start_files(cx);
         let listing = SearchRun::new(&query.pattern, Vec::new(), 0);
         self.report(
@@ -406,36 +425,53 @@ impl Workspace {
                 }
                 let (batch, searcher, texts) = (batch.to_vec(), searcher.clone(), texts.clone());
                 let logs = logs.clone();
-                let results = cx
+                let (results, failures) = cx
                     .background_spawn(async move {
-                        batch
+                        let mut failures = Vec::new();
+                        let results = batch
                             .into_iter()
                             .map(|path| {
-                                let result = match texts.get(&path) {
-                                    Some(text) => Ok(search_text(text, &searcher)),
-                                    None => read_for_search(&path, ansi).and_then(|loaded| {
-                                        // Decoded columns in a legacy encoding cannot be used
-                                        // as byte offsets into the original UTF-8 log source.
-                                        if (loaded.format.encoding != birchpad_core::Encoding::Utf8
-                                            || loaded.problem.is_some())
-                                            && logs
-                                                .iter()
-                                                .any(|log| birchpad_io::same_source(log, &path))
-                                        {
-                                            return Err(Skipped::NotExact);
-                                        }
-                                        Ok(search_text(&loaded.text, &searcher))
-                                    }),
+                                if let Some(text) = texts.get(&path) {
+                                    return (path, None, Ok(search_text(text, &searcher)));
+                                }
+                                let log = birchpad_io::source_index(
+                                    &path,
+                                    logs.iter().map(|(source, ..)| source.as_path()),
+                                )
+                                .map(|index| &logs[index]);
+                                let Some((source, file, location)) = log else {
+                                    let result = read_for_search(&path, ansi)
+                                        .map(|loaded| search_text(&loaded.text, &searcher));
+                                    return (path, None, result);
                                 };
-                                (path, result)
+                                let Some(file) = file else {
+                                    return (path, None, Err(Skipped::Failed));
+                                };
+                                let result = file.read_for_search().and_then(|text| {
+                                    let hits = search_text(&text, &searcher);
+                                    file.verify_revision().map_err(FileSearchError::Source)?;
+                                    if !birchpad_io::same_source(source, &path) {
+                                        return Err(FileSearchError::Skipped(Skipped::Failed));
+                                    }
+                                    Ok(hits)
+                                });
+                                let result = result.map_err(|error| match error {
+                                    FileSearchError::Skipped(why) => why,
+                                    FileSearchError::Source(error) => {
+                                        failures.push((location.clone(), error));
+                                        Skipped::Failed
+                                    }
+                                });
+                                (path, Some(location.clone()), result)
                             })
-                            .collect::<Vec<_>>()
+                            .collect::<Vec<_>>();
+                        (results, failures)
                     })
                     .await;
-                for (path, result) in results {
+                for (path, log, result) in results {
                     searched += 1;
                     match result {
-                        Ok(Some((lines, hits))) => found.push((path, lines, hits)),
+                        Ok(Some((lines, hits))) => found.push((path, log, lines, hits)),
                         Ok(None) => {}
                         Err(why) => skipped.add(why),
                     }
@@ -446,6 +482,18 @@ impl Workspace {
                     t!("find-file-status.searched", done = searched, total = total)
                 );
                 this.update(cx, |this, cx| {
+                    for (location, error) in failures {
+                        if let ResultLocation::LogFile {
+                            buffer, revision, ..
+                        } = location
+                            && let Some(buffer) = buffer.upgrade()
+                            && let Some(log) = this.logs.get(&buffer.entity_id())
+                            && let Some(revision) = revision.upgrade()
+                            && Arc::ptr_eq(&revision, &log.read(cx).revision)
+                        {
+                            log.update(cx, |v, cx| v.source_failure(error.to_string(), cx));
+                        }
+                    }
                     if this.search_results.read(cx).is_current(&listing) {
                         this.report(Some(progress), false, cx);
                     }
@@ -463,10 +511,10 @@ impl Workspace {
                 }
                 let files: Vec<FileResults> = found
                     .into_iter()
-                    .map(|(path, lines, hits)| {
+                    .map(|(path, log, lines, hits)| {
                         let location = match buffers.get(&path) {
                             Some(buffer) => ResultLocation::Buffer(buffer.clone()),
-                            None => ResultLocation::File(path.clone()),
+                            None => log.unwrap_or_else(|| ResultLocation::File(path.clone())),
                         };
                         FileResults::new(location, path.display().to_string(), lines, hits)
                     })
@@ -569,9 +617,7 @@ impl Workspace {
             // Open documents, as Replace All in All Opened Documents does.
             // A log page is not the whole file. Protect the source even if the only
             // match is outside the displayed page.
-            let Ok((open, logs)) = this.update(cx, |this, cx| {
-                (this.open_files(cx), Arc::new(this.log_sources(cx)))
-            }) else {
+            let Ok(open) = this.read_with(cx, |this, cx| this.open_files(cx)) else {
                 return;
             };
             let mut closed = Vec::new();
@@ -602,30 +648,34 @@ impl Workspace {
                 if cancel.load(Ordering::Relaxed) {
                     break;
                 }
-                let logs = logs.clone();
-                let (batch, searcher, template, recovery) = (
-                    batch.to_vec(),
-                    searcher.clone(),
-                    template.clone(),
-                    recovery.clone(),
-                );
+                // Tabs can open while the previous batch is being written.
+                // Reserve just this batch until its worker has finished.
+                let Ok(batch) = this.read_with(cx, |ws, cx| ws.reserve_writes(batch.to_vec(), cx))
+                else {
+                    return;
+                };
+                #[cfg(feature = "test-support")]
+                if let Ok(Some(gate)) = this.update(cx, |ws, _| ws.save_gate.take()) {
+                    let _ = gate.await;
+                }
+                let (searcher, template, recovery) =
+                    (searcher.clone(), template.clone(), recovery.clone());
                 let results = cx
                     .background_spawn(async move {
                         batch
+                            .paths
                             .iter()
                             .map(|path| {
-                                if logs
-                                    .iter()
-                                    .any(|source| birchpad_io::same_source(source, path))
-                                {
+                                if batch.protects(path) {
                                     return Err(Skipped::ReadOnly);
                                 }
-                                replace_in_file(
+                                replace_in_file_if(
                                     path,
                                     &searcher,
                                     &template,
                                     ansi,
                                     recovery.as_deref(),
+                                    || !batch.protects(path),
                                 )
                             })
                             .collect::<Vec<_>>()

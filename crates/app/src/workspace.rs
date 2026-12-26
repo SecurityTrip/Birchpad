@@ -70,6 +70,9 @@ pub struct Workspace {
     /// `-quickPrint`: the printings of the files, for a launch that quits after them.
     pub quick_prints: Vec<gpui_kit::Task<()>>,
     pub(crate) remote: HashMap<EntityId, crate::remote::RemoteOrigin>,
+    pub(crate) saves: std::rc::Rc<crate::file_ops::PendingSaves>,
+    #[cfg(feature = "test-support")]
+    pub(crate) save_gate: Option<futures::channel::oneshot::Receiver<()>>,
     pub(crate) logs: HashMap<EntityId, Entity<crate::large_file::LargeFileViewer>>,
     buffer_subscriptions: HashMap<EntityId, Subscription>,
     /// Focus and scroll events of each view, and its changes for the navigation history.
@@ -135,6 +138,9 @@ impl Workspace {
             admin_restart_pending: false,
             quick_prints: Vec::new(),
             remote: HashMap::new(),
+            saves: Default::default(),
+            #[cfg(feature = "test-support")]
+            save_gate: None,
             logs: HashMap::new(),
             buffer_subscriptions: HashMap::new(),
             view_subscriptions: HashMap::new(),

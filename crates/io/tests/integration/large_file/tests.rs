@@ -4,7 +4,7 @@ use std::{
     sync::atomic::AtomicBool,
 };
 
-use birchpad_io::large_file::{LargeFile, MAX_QUERY_BYTES, PAGE_BYTES};
+use birchpad_io::large_file::{FileSearchError, LargeFile, MAX_QUERY_BYTES, PAGE_BYTES};
 
 #[cfg(windows)]
 #[test]
@@ -28,6 +28,87 @@ fn preview_does_not_read_a_locked_suffix() {
     assert!(file.page(8192).is_err());
     drop(gate);
     assert!(file.page(8192).is_ok());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_rotated_log_still_owns_a_write_only_alias() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("current");
+    let alias = dir.path().join("alias");
+    fs::write(&path, "original").unwrap();
+    let file = LargeFile::open(&path, &AtomicBool::new(false)).unwrap();
+    fs::hard_link(&path, &alias).unwrap();
+    fs::rename(&path, dir.path().join("previous")).unwrap();
+    fs::write(&path, "replacement").unwrap();
+    fs::set_permissions(&alias, fs::Permissions::from_mode(0o200)).unwrap();
+    assert!(OpenOptions::new().write(true).open(&alias).is_ok());
+    assert!(file.owns_file(&alias));
+    assert!(!file.owns_file(&path));
+}
+
+#[test]
+fn file_search_only_reads_the_open_log_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("current.log");
+    let original = dir.path().join("original");
+    fs::write(&path, "\u{feff}sunset").unwrap();
+    let file = LargeFile::open(&path, &AtomicBool::new(false)).unwrap();
+    fs::rename(&path, &original).unwrap();
+    fs::write(&path, "\u{feff}needle").unwrap();
+    let result = file.read_for_search();
+    fs::remove_file(&path).unwrap();
+    fs::rename(&original, &path).unwrap();
+    file.verify_revision().unwrap();
+    assert!(matches!(result, Err(FileSearchError::Source(_))));
+    assert_eq!(file.read_for_search().unwrap().to_string(), "sunset");
+}
+
+#[test]
+fn file_search_distinguishes_binary_and_lossy_logs_from_read_errors() {
+    use birchpad_io::search_files::Skipped;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("current.log");
+    for (bytes, reason) in [(b"a\0b", Skipped::Binary), (b"a\xffb", Skipped::NotExact)] {
+        fs::write(&path, bytes).unwrap();
+        let file = LargeFile::open(&path, &AtomicBool::new(false)).unwrap();
+        assert!(
+            matches!(file.read_for_search(), Err(FileSearchError::Skipped(why)) if why == reason)
+        );
+    }
+}
+
+#[test]
+fn first_line_file_match_excludes_the_bom_even_before_index_delivery() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bom.log");
+    fs::write(&path, "\u{feff}abcneedle").unwrap();
+    let file = LargeFile::open(&path, &AtomicBool::new(false)).unwrap();
+    for line_start in [0, 3] {
+        let page = file.file_match(line_start, 3..9).unwrap();
+        assert_eq!(page.bytes, 6..12);
+        assert_eq!(page.text, "needle");
+    }
+}
+
+#[test]
+fn file_match_keeps_multiline_spans_up_to_one_viewport_and_checks_byte_boundaries() {
+    use birchpad_io::large_file::{ScanError, VIEWPORT_BYTES};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("multiline.log");
+    let limit = VIEWPORT_BYTES as usize;
+    let text = format!("한X\n{}", "Y".repeat(limit * 2));
+    fs::write(&path, &text).unwrap();
+    let file = LargeFile::open(&path, &AtomicBool::new(false)).unwrap();
+    for len in [4097, limit] {
+        let page = file.file_match(0, 3..3 + len).unwrap();
+        assert_eq!(&page.text[..len], &text[3..3 + len]);
+    }
+    for span in [1..4, 0..2, 3..4 + limit] {
+        assert!(matches!(file.file_match(0, span), Err(ScanError::Query(_))));
+    }
+    assert!(file.file_match(u64::MAX, 1..2).is_err());
 }
 
 #[test]
@@ -475,6 +556,12 @@ fn sparse_multigigabyte_file_can_preview_and_search_offsets_past_two_gibibytes()
     let cancel = AtomicBool::new(false);
     let file = LargeFile::open(&path, &cancel).unwrap();
     assert_eq!(file.len(), offset + 18);
+    assert!(matches!(
+        file.read_for_search(),
+        Err(FileSearchError::Skipped(
+            birchpad_io::search_files::Skipped::Failed
+        ))
+    ));
     let mut index = birchpad_io::large_file::LineIndex::default();
     while index.scanned() < file.len() {
         index.extend(file.index_batch(index.scanned(), &cancel).unwrap());

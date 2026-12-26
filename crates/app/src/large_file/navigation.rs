@@ -12,7 +12,11 @@ use std::{
 pub(crate) enum Target {
     End,
     Caret(CaretTarget),
-    FileMatch { line: usize, target: Range<usize> },
+    FileMatch {
+        line: usize,
+        target: Range<usize>,
+        group: std::sync::Weak<()>,
+    },
 }
 
 pub(super) struct Jump {
@@ -54,7 +58,14 @@ impl LargeFileViewer {
         };
         let line = match jump.target {
             Target::Caret(CaretTarget::LineColumn { line, .. }) => Some(line as u64),
-            Target::FileMatch { line, .. } => Some(line as u64 + 1),
+            Target::FileMatch {
+                line, ref group, ..
+            } => {
+                if group.upgrade().is_none() {
+                    return;
+                }
+                Some(line as u64 + 1)
+            }
             _ => None,
         };
         let index = &self.index.lines;
@@ -69,7 +80,7 @@ impl LargeFileViewer {
                 return;
             }
             if line > index.available() && matches!(jump.target, Target::FileMatch { .. }) {
-                self.search_error(t!("large-file.source-changed"), cx);
+                self.search_error(t!("io.log-source-changed"), cx);
                 return;
             }
             start = index.line_start(line.clamp(1, index.available())).unwrap();
@@ -93,6 +104,7 @@ impl Jump {
         start: u64,
         stop: &AtomicBool,
     ) -> io::Result<Delivery> {
+        let mut group = None;
         let (page, range) = match self.target {
             Target::Caret(CaretTarget::Position(byte)) if (byte as u64) < file.len() => {
                 (file.viewport(byte as u64)?, 0..0)
@@ -102,21 +114,17 @@ impl Jump {
                 let end = page.text.len();
                 (page, end..end)
             }
-            Target::FileMatch { target, .. } => {
-                let from = start.saturating_add(target.start as u64);
-                let to = start.saturating_add(target.end as u64);
-                if to > file.len() || target.len() as u64 > VIEWPORT_BYTES {
-                    return Ok(Delivery::Rejected(t!("large-file.invalid-offset")));
+            Target::FileMatch {
+                target,
+                group: guard,
+                ..
+            } => {
+                group = Some(guard);
+                match file.file_match(start, target.clone()) {
+                    Ok(page) => (page, 0..target.len()),
+                    Err(birchpad_io::large_file::ScanError::Source(error)) => return Err(error),
+                    Err(error) => return Ok(Delivery::Rejected(error.to_string())),
                 }
-                let page = file.match_viewport(from..to)?;
-                let len = target.len();
-                if page.bytes.start != from
-                    || !page.text.is_char_boundary(len)
-                    || page.source_offset(len) != to
-                {
-                    return Ok(Delivery::Rejected(t!("large-file.source-changed")));
-                }
-                (page, 0..len)
             }
             Target::Caret(CaretTarget::LineColumn { column, .. }) => {
                 // Carry the visual column across fragments of an unbroken row.
@@ -144,6 +152,6 @@ impl Jump {
                 }
             }
         };
-        Ok(Delivery::Positioned(page, self.view, range))
+        Ok(Delivery::Positioned(page, self.view, range, group))
     }
 }

@@ -3,6 +3,7 @@
 //! recent files.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, Weak};
 
 use anyhow::{Result, anyhow, bail};
 use birchpad_io::{SaveError, Unencodable};
@@ -17,6 +18,7 @@ use crate::buffer::{Buffer, ReadOnly};
 use crate::commands::{CommandRegistry, Register as _};
 use crate::editor::EditorView;
 use crate::encoding_ui::first_position;
+use crate::large_file::LogSource;
 use crate::workspace::{Workspace, report_error};
 
 #[derive(Deserialize)]
@@ -465,6 +467,67 @@ impl Workspace {
     }
 }
 
+/// The worker owns the reservation even if the caller drops its task.
+/// A new log can become an alias of a destination after admission.
+pub(crate) struct WriteReservation {
+    pub(crate) paths: Vec<PathBuf>,
+    logs: Mutex<Vec<LogSource>>,
+}
+
+impl WriteReservation {
+    pub(crate) fn protects(&self, path: &Path) -> bool {
+        // Never hold the lock across filesystem calls on the worker.
+        let logs = self.logs.lock().unwrap().clone();
+        logs.iter().any(|source| source.protects(path))
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct PendingSaves(std::cell::RefCell<Vec<Weak<WriteReservation>>>);
+
+impl PendingSaves {
+    pub(crate) fn contains(&self, path: &Path) -> bool {
+        self.0
+            .borrow()
+            .iter()
+            .filter_map(Weak::upgrade)
+            .any(|write| {
+                write
+                    .paths
+                    .iter()
+                    .any(|p| birchpad_io::same_source(p, path))
+            })
+    }
+
+    pub(crate) fn protect(&self, source: &LogSource) {
+        for write in self.0.borrow().iter().filter_map(Weak::upgrade) {
+            write.logs.lock().unwrap().push(source.clone());
+        }
+    }
+}
+
+impl Workspace {
+    pub(crate) fn reserve_writes(&self, paths: Vec<PathBuf>, cx: &App) -> Arc<WriteReservation> {
+        let write = Arc::new(WriteReservation {
+            paths,
+            logs: Mutex::new(self.log_sources(cx)),
+        });
+        let mut writes = self.saves.0.borrow_mut();
+        writes.retain(|entry| entry.strong_count() > 0);
+        writes.push(Arc::downgrade(&write));
+        write
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl Workspace {
+    pub fn pause_next_save(&mut self) -> futures::channel::oneshot::Sender<()> {
+        let (release, gate) = futures::channel::oneshot::channel();
+        self.save_gate = Some(gate);
+        release
+    }
+}
+
 /// Encodes the buffer's current revision and writes it in the background.
 async fn write_buffer(
     workspace: &WeakEntity<Workspace>,
@@ -500,37 +563,47 @@ async fn write_buffer(
             jiff::ZonedDateTime::now().datetime(),
         )
     })?;
-    let protected = workspace.read_with(cx, |workspace, cx| workspace.log_sources(cx))?;
+    let reservation = workspace.read_with(cx, |workspace, cx| {
+        let paths = std::iter::once(path.clone())
+            .chain(backup.clone())
+            .collect();
+        workspace.reserve_writes(paths, cx)
+    })?;
+    #[cfg(feature = "test-support")]
+    let gate = workspace.update(cx, |ws, _| ws.save_gate.take())?;
     let target = path.clone();
     let encoded_text = text.clone();
     buffer.update(cx, |buffer, _| buffer.begin_save());
     let written = cx
         .background_spawn(async move {
+            #[cfg(feature = "test-support")]
+            if let Some(gate) = gate {
+                let _ = gate.await;
+            }
             let bytes = birchpad_io::encode_document(&encoded_text, format)
                 .map_err(WriteFailure::Unencodable)?;
-            if protected
-                .iter()
-                .any(|source| birchpad_io::same_source(source, &target))
-            {
+            if reservation.protects(&target) {
                 return Err(WriteFailure::Save(SaveError::ReadOnly(target)));
             }
             // The file as it was, before it is overwritten.
             if let Some(backup) = backup.filter(|_| target.is_file()) {
-                if protected
-                    .iter()
-                    .any(|source| birchpad_io::same_source(source, &backup))
-                {
+                // Creating a missing ancestor may make an alias resolvable.
+                if let Some(folder) = backup.parent() {
+                    let _ = std::fs::create_dir_all(folder);
+                }
+                if reservation.protects(&backup) {
                     let error = std::io::Error::other(t!(
                         "file-ops.is-open-in-another-tab-close-it-first-or-choose",
                         path = backup.display()
                     ));
                     return Err(WriteFailure::Backup(backup, error));
                 }
-                if let Some(folder) = backup.parent() {
-                    let _ = std::fs::create_dir_all(folder);
-                }
                 std::fs::copy(&target, &backup)
                     .map_err(|error| WriteFailure::Backup(backup.clone(), error))?;
+                // Copying a large backup can take time. Recheck before the main write.
+                if reservation.protects(&target) {
+                    return Err(WriteFailure::Save(SaveError::ReadOnly(target)));
+                }
             }
             let written = birchpad_io::save(&target, &bytes, recovery.as_deref())
                 .map_err(WriteFailure::Save)?;
