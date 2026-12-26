@@ -364,11 +364,19 @@ impl InResultsDialog {
             let results = workspace.search_results.clone();
             results.update(cx, |results, cx| {
                 let run = results.run_of(results.selected)?;
-                Some(results.search_within(run, &searcher, &pattern, cx))
+                Some(if results.has_log(run) {
+                    None
+                } else {
+                    Some(results.search_within(run, &searcher, &pattern, cx))
+                })
             })
         });
         match found {
-            Ok(Some(hits)) if hits > 0 => window.close_dialog(cx),
+            Ok(Some(None)) => {
+                self.error = Some(t!("large-file.no-filter"));
+                cx.notify();
+            }
+            Ok(Some(Some(hits))) if hits > 0 => window.close_dialog(cx),
             Ok(Some(_)) => {
                 self.error = Some(t!("search-extras.nothing-found-in-the-results"));
                 cx.notify();

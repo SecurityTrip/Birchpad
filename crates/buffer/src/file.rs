@@ -34,6 +34,8 @@ impl Buffer {
             file_read_only: false,
             requested_read_only: read_only,
             forced_read_only: false,
+            log_source: None,
+            log_window: None,
             chosen_encoding: None,
             loading: None,
             marks: DocumentMarks::default(),
@@ -196,6 +198,9 @@ impl Buffer {
 
     /// Edit > Set Read-Only: the document cannot be edited, whatever its file allows.
     pub fn set_requested_read_only(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.log_source.is_some() {
+            return;
+        }
         self.requested_read_only = on;
         cx.emit(BufferEvent::StateChanged);
         cx.notify();
@@ -445,6 +450,9 @@ impl Buffer {
     }
 
     pub fn read_only(&self) -> Option<ReadOnly> {
+        if self.log_source.is_some() {
+            return Some(ReadOnly::Log);
+        }
         if self.loading.is_some() {
             Some(ReadOnly::Loading)
         } else if let Some(problem) = self.problem {

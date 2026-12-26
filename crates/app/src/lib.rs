@@ -419,7 +419,6 @@ pub fn run() {
                         }
                     })
                     .ok();
-                // `-quickPrint`: Birchpad quits once the files are printed.
                 if command_line.quick_print {
                     let printing = workspace.update(cx, |workspace, _| {
                         std::mem::take(&mut workspace.quick_prints)

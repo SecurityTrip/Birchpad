@@ -176,7 +176,7 @@ impl Workspace {
         let enabled: Vec<bool> = items
             .iter()
             .map(|item| match item {
-                Item::Button(id) => registry.is_enabled(id, cx),
+                Item::Button(id) => !self.log_blocks(id, cx) && registry.is_enabled(id, cx),
                 Item::Separator => true,
             })
             .collect();

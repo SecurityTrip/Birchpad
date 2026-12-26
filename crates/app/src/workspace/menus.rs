@@ -155,7 +155,9 @@ impl Workspace {
         let scripts = crate::extensions::scripts::scripts(cx);
         let plugin_menus = crate::extensions::plugins::menus(cx);
         let (documents, active_document) = crate::window_menu::menu_documents(self, cx);
+        let log = self.log_active(cx);
         let state = MenuState {
+            blocked: &|id| log && Self::log_write(id),
             documents: &documents,
             active_document,
             user_languages: &user_languages,

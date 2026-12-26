@@ -72,9 +72,18 @@ impl Workspace {
         self.add_buffer(buffer, window, cx);
     }
 
+    fn oversized(path: &Path) -> bool {
+        path.metadata()
+            .is_ok_and(|meta| meta.is_file() && birchpad_io::exceeds_editable_limit(meta.len()))
+    }
+
     /// Opens a file in a new tab, or switches to its tab if it is already open. The file is read
     /// in the background.
     pub fn open_path(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        if Self::oversized(path) {
+            self.open_log(path.to_owned(), window, cx);
+            return;
+        }
         if self.open_by_extension(path, window, cx) {
             return;
         }
@@ -89,9 +98,40 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let view = self.open_path_with(path, false, window, cx);
+        let Some(view) = self.open_file_view(path, false, window, cx) else {
+            return;
+        };
         let target = birchpad_cli::CaretTarget::LineColumn { line, column: 1 };
-        view.update(cx, |view, cx| view.set_caret_target(target, cx));
+        self.set_open_target(&view, target, cx);
+    }
+
+    fn open_file_view(
+        &mut self,
+        path: &Path,
+        read_only: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<EditorView>> {
+        if Self::oversized(path) {
+            self.open_log(path.to_owned(), window, cx)
+        } else {
+            Some(self.open_path_with(path, read_only, window, cx))
+        }
+    }
+
+    fn set_open_target(
+        &self,
+        view: &Entity<EditorView>,
+        target: birchpad_cli::CaretTarget,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(log) = self.logs.get(&view.read(cx).buffer.entity_id()) {
+            log.update(cx, |log, cx| {
+                log.navigate(view, crate::large_file::Target::Caret(target), cx)
+            });
+        } else {
+            view.update(cx, |view, cx| view.set_caret_target(target, cx));
+        }
     }
 
     /// MISC > Session file ext. and Workspace file ext.: a file with one of them opens as a
@@ -159,6 +199,18 @@ impl Workspace {
         if command_line.quick_print {
             for view in &views {
                 self.activate_view(view, window, cx);
+                // A previous selection in an already open log is not a
+                // request to print that selection from the command line.
+                if self.log_active(cx) {
+                    let message = t!("large-file.output-selection");
+                    eprintln!("{message}");
+                    // The startup command runs before the window's notification
+                    // layer exists. A forwarded request also needs a visible error.
+                    cx.defer_in(window, move |_, window, cx| {
+                        report_error(&anyhow::anyhow!(message), window, cx);
+                    });
+                    continue;
+                }
                 let source = match crate::print::PrintSource::active(self, cx) {
                     Ok(source) => source,
                     Err(error) => {
@@ -229,9 +281,15 @@ impl Workspace {
                 self.add_workspace_folder(path, window, cx);
                 continue;
             }
-            let view = self.open_path_with(path, command_line.read_only, window, cx);
+            let Some(view) = self.open_file_view(path, command_line.read_only, window, cx) else {
+                continue;
+            };
             if let Some(target) = target {
-                view.update(cx, |view, cx| view.set_caret_target(target, cx));
+                self.set_open_target(&view, target, cx);
+            }
+            if view.read(cx).buffer.read(cx).log_source().is_some() {
+                views.push(view);
+                continue;
             }
             if let Some(language) = language {
                 let buffer = view.read(cx).buffer.clone();
@@ -333,6 +391,7 @@ impl Workspace {
         let pristine = self.active_view(cx).filter(|view| {
             let buffer = view.read(cx).buffer.read(cx);
             buffer.path().is_none()
+                && buffer.log_source().is_none()
                 && buffer.doc().text().len() == 0
                 && !buffer.is_modified()
                 && !buffer.doc().history().can_undo()
@@ -426,19 +485,21 @@ impl Workspace {
 
     pub fn view_for_path(&self, path: &Path, cx: &App) -> Option<Entity<EditorView>> {
         let views = self.all_views(cx);
-        if let Some(exact) = views
-            .iter()
-            .find(|v| v.read(cx).buffer.read(cx).path() == Some(path))
-        {
+        if let Some(exact) = views.iter().find(|v| {
+            let buffer = v.read(cx).buffer.read(cx);
+            buffer.path().or_else(|| buffer.log_source()) == Some(path)
+        }) {
             return Some(exact.clone());
         }
         let key = birchpad_io::file_key(path);
         views.into_iter().find(|v| {
-            v.read(cx)
-                .buffer
-                .read(cx)
-                .path()
-                .is_some_and(|p| birchpad_io::file_key(p) == key)
+            let buffer = v.read(cx).buffer.read(cx);
+            buffer
+                .log_source()
+                .is_some_and(|source| birchpad_io::same_source(source, path))
+                || buffer
+                    .path()
+                    .is_some_and(|p| birchpad_io::file_key(p) == key)
         })
     }
 
@@ -506,7 +567,9 @@ impl Workspace {
                 }
             }
             BufferEvent::StateChanged | BufferEvent::Reloaded { .. } => {
-                if matches!(event, BufferEvent::Reloaded { .. }) {
+                if matches!(event, BufferEvent::Reloaded { .. })
+                    && !self.same_log_search(buffer, cx)
+                {
                     self.invalidate_search(buffer, cx);
                 }
                 if let BufferEvent::Reloaded { previous: Some(_) } = event {
@@ -515,6 +578,7 @@ impl Workspace {
                 // Opened, read again, saved, renamed: the language server follows.
                 self.sync_document_tools(window, cx);
                 if let BufferEvent::Reloaded { previous: None } = event
+                    && buffer.read(cx).log_source().is_none()
                     && let Some(view) = self.view_of_buffer(buffer, cx)
                 {
                     cx.defer_in(window, move |this, window, cx| {
@@ -573,6 +637,7 @@ impl Workspace {
             .map(|view| view.read(cx).buffer.entity_id())
             .collect();
         self.buffer_subscriptions.retain(|id, _| live.contains(id));
+        self.logs.retain(|id, _| live.contains(id));
         self.remote.retain(|id, _| live.contains(id));
         self.view_subscriptions.remove(&view.entity_id());
         self.sync_watches(cx);

@@ -275,6 +275,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         let buffer = view.read(cx).buffer.clone();
+        if let Some(log) = self.logs.get(&buffer.entity_id()) {
+            log.update(cx, |log, cx| log.refresh(cx));
+            return Ok(());
+        }
         let (name, path, modified) = {
             let buffer = buffer.read(cx);
             (
@@ -359,7 +363,12 @@ impl Workspace {
                 .detach();
             return Ok(());
         }
-        if self.view_for_path(target, cx).is_some() {
+        if self.view_for_path(target, cx).is_some()
+            || self
+                .log_sources(cx)
+                .iter()
+                .any(|source| source.protects(target))
+        {
             bail!(
                 "{}",
                 t!(
@@ -369,6 +378,7 @@ impl Workspace {
             );
         }
         let lease = self.saves.reserve(target)?;
+        let reservation = self.reserve_writes(vec![target.to_owned()], cx);
         let doc = buffer.read(cx).doc();
         let (text, format) = (doc.text().clone(), doc.format());
         let recovery = AppState::global(cx).recovery_dir();
@@ -378,6 +388,9 @@ impl Workspace {
             let result = cx
                 .background_spawn(async move {
                     let bytes = birchpad_io::encode_document(&text, format)?;
+                    if reservation.protects(&target) {
+                        bail!("{}", t!("large-file.title"));
+                    }
                     birchpad_io::save(&target, &bytes, recovery.as_deref())?;
                     Ok::<_, anyhow::Error>(())
                 })

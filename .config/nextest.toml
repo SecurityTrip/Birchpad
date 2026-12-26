@@ -11,3 +11,19 @@ slow-timeout = { period = "60s", terminate-after = 5 }
 fail-fast = false
 failure-output = "immediate-final"
 slow-timeout = { period = "60s", terminate-after = 10 }
+
+# These E2E tests copy through the same desktop clipboard. The in-process
+# mutex used by cargo test cannot coordinate nextest's separate processes.
+[test-groups.log-clipboard]
+max-threads = 1
+
+[[profile.default.overrides]]
+filter = """
+binary(=e2e) & (
+    test(=log_find_copies_the_wrapped_selection_in_both_directions) |
+    test(=log_find_all_navigates_beyond_two_gibibytes) |
+    test(=protected_log_opens_beside_unsaved_work) |
+    test(=log_regex_rejects_unsafe_queries_then_recovers_and_wraps)
+)
+"""
+test-group = "log-clipboard"

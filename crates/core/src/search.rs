@@ -1046,4 +1046,4 @@ impl LineHits {
 }
 
 mod blocks;
-pub use blocks::DocumentBlocks;
+pub use blocks::{DocumentBlocks, LineRegex};

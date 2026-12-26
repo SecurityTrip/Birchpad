@@ -129,28 +129,7 @@ impl Searcher {
                 Some(memmem::Finder::new(needle.iter().collect::<String>().as_bytes()).into_owned())
             }
             Matcher::Regex(_) => {
-                let q = &self.query;
-                // Only use the common grammar. Keep the original validated engine
-                // for matching, including Unicode word boundaries and error reporting.
-                if q.pattern.contains("(?")
-                    || q.pattern.contains("++")
-                    || q.pattern.contains("*+")
-                    || q.pattern.contains("?+")
-                    || q.pattern.contains("}+")
-                {
-                    return None;
-                }
-                let hir = regex_syntax::ParserBuilder::new()
-                    .multi_line(true)
-                    .crlf(true)
-                    .case_insensitive(!q.match_case)
-                    .dot_matches_new_line(q.dot_matches_newline)
-                    .build()
-                    .parse(&q.pattern)
-                    .ok()?;
-                if hir.properties().minimum_len()? == 0 || !local(&hir) {
-                    return None;
-                }
+                self.line_regex()?;
                 None
             }
         };
@@ -364,5 +343,55 @@ impl Plan {
             return Ok(Vec::new());
         }
         Ok(hits.rows)
+    }
+}
+impl Searcher {
+    /// Share the document block safety proof with streaming line readers.
+    pub fn line_regex(&self) -> Option<LineRegex> {
+        let Matcher::Regex(regex) = &self.matcher else {
+            return None;
+        };
+        let q = &self.query;
+        // Only use the common grammar. Keep the original validated engine
+        // for matching, including Unicode word boundaries and error reporting.
+        if q.pattern.contains("(?")
+            || q.pattern.contains("++")
+            || q.pattern.contains("*+")
+            || q.pattern.contains("?+")
+            || q.pattern.contains("}+")
+        {
+            return None;
+        }
+        let hir = regex_syntax::ParserBuilder::new()
+            .multi_line(true)
+            .crlf(true)
+            .case_insensitive(!q.match_case)
+            .dot_matches_new_line(q.dot_matches_newline)
+            .build()
+            .parse(&q.pattern)
+            .ok()?;
+        if hir.properties().minimum_len()? == 0 || !local(&hir) {
+            return None;
+        }
+
+        Some(LineRegex(regex.clone()))
+    }
+}
+
+/// A non-empty matcher independent of the context across CR and LF.
+pub struct LineRegex(Arc<fancy_regex::Regex>);
+
+impl LineRegex {
+    pub fn matches<'a>(
+        &'a self,
+        line: &'a str,
+        range: Range<usize>,
+    ) -> impl Iterator<Item = Result<Range<usize>, SearchError>> + 'a {
+        self.0
+            .find_iter_input(super::search_input(line, range))
+            .map(|m| {
+                m.map(|m| m.range())
+                    .map_err(|e| SearchError::RegexFailed(e.to_string()))
+            })
     }
 }

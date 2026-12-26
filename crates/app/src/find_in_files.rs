@@ -21,7 +21,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use birchpad_config::FindInFilesState;
 use birchpad_core::Rope;
 use birchpad_core::search::{Query, Searcher};
-use birchpad_io::search_files::{Skipped, read_for_search, replace_in_file, search_text};
+use birchpad_io::large_file::FileSearchError;
+use birchpad_io::search_files::{Skipped, read_for_search, replace_in_file_if, search_text};
 use birchpad_io::{Filters, FolderOptions};
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, Entity, PromptLevel, WeakEntity, Window};
 
@@ -100,6 +101,7 @@ impl SkipCounts {
 async fn unique_files(
     files: Vec<PathBuf>,
     open: Vec<PathBuf>,
+    logs: Vec<PathBuf>,
     cancel: &Arc<AtomicBool>,
     cx: &AsyncApp,
 ) -> Vec<PathBuf> {
@@ -109,14 +111,30 @@ async fn unique_files(
             .into_iter()
             .map(|p| (birchpad_io::file_key(&p), p))
             .collect();
+        // Two log tabs can share a file after rotation but still have
+        // independent revisions and F4 targets. Replacement passes no logs.
+        let mut log_paths = HashMap::new();
+        for path in logs {
+            log_paths
+                .entry(birchpad_io::file_key(&path))
+                .or_insert_with(Vec::new)
+                .push(path);
+        }
         let mut seen = HashSet::new();
         files
             .into_iter()
             .take_while(|_| !cancel.load(Ordering::Relaxed))
             .filter_map(|p| {
                 let key = birchpad_io::file_key(&p);
+                let log = if open.contains_key(&key) {
+                    None
+                } else {
+                    log_paths.get(&key).and_then(|paths| {
+                        birchpad_io::source_index(&p, paths.iter().map(PathBuf::as_path))
+                    })
+                };
                 let path = open.get(&key).cloned().unwrap_or(p);
-                seen.insert(key).then_some(path)
+                seen.insert((key, log)).then_some(path)
             })
             .collect()
     })
@@ -403,6 +421,25 @@ impl Workspace {
             .map(|(path, view)| (path, view.read(cx).buffer.downgrade()))
             .collect();
         let ansi = AppState::global(cx).ansi;
+        // A file result carries the log revision from the start of the search,
+        // even if that tab is refreshed or closed before results are published.
+        let logs = Arc::new(
+            self.logs
+                .values()
+                .map(|viewer| {
+                    let log = viewer.read(cx);
+                    (
+                        log.path.clone(),
+                        log.file.clone(),
+                        ResultLocation::LogFile {
+                            group: Default::default(),
+                            buffer: log.buffer.downgrade(),
+                            revision: Arc::downgrade(&log.revision),
+                        },
+                    )
+                })
+                .collect::<Vec<_>>(),
+        );
         let cancel = self.start_files(cx);
         let listing = SearchRun::new(&query.pattern, Vec::new(), 0);
         self.report(
@@ -422,7 +459,14 @@ impl Workspace {
                 }
                 FileSource::Files(files) => files,
             };
-            let files = unique_files(files, texts.keys().cloned().collect(), &cancel, cx).await;
+            let files = unique_files(
+                files,
+                texts.keys().cloned().collect(),
+                logs.iter().map(|(path, ..)| path.clone()).collect(),
+                &cancel,
+                cx,
+            )
+            .await;
             let total = files.len();
             let (mut found, mut skipped, mut searched) = (Vec::new(), SkipCounts::default(), 0);
             for batch in files.chunks(BATCH) {
@@ -430,25 +474,54 @@ impl Workspace {
                     break;
                 }
                 let (batch, searcher, texts) = (batch.to_vec(), searcher.clone(), texts.clone());
-                let results = cx
+                let logs = logs.clone();
+                let (results, failures) = cx
                     .background_spawn(async move {
-                        batch
+                        let mut failures = Vec::new();
+                        let results = batch
                             .into_iter()
                             .map(|path| {
-                                let result = match texts.get(&path) {
-                                    Some(text) => Ok(search_text(text, &searcher)),
-                                    None => read_for_search(&path, ansi)
-                                        .map(|loaded| search_text(&loaded.text, &searcher)),
+                                if let Some(text) = texts.get(&path) {
+                                    return (path, None, Ok(search_text(text, &searcher)));
+                                }
+                                let log = birchpad_io::source_index(
+                                    &path,
+                                    logs.iter().map(|(source, ..)| source.as_path()),
+                                )
+                                .map(|index| &logs[index]);
+                                let Some((source, file, location)) = log else {
+                                    let result = read_for_search(&path, ansi)
+                                        .map(|loaded| search_text(&loaded.text, &searcher));
+                                    return (path, None, result);
                                 };
-                                (path, result)
+                                let Some(file) = file else {
+                                    return (path, None, Err(Skipped::Failed));
+                                };
+                                let result = file.read_for_search().and_then(|text| {
+                                    let hits = search_text(&text, &searcher);
+                                    file.verify_revision().map_err(FileSearchError::Source)?;
+                                    if !birchpad_io::same_source(source, &path) {
+                                        return Err(FileSearchError::Skipped(Skipped::Failed));
+                                    }
+                                    Ok(hits)
+                                });
+                                let result = result.map_err(|error| match error {
+                                    FileSearchError::Skipped(why) => why,
+                                    FileSearchError::Source(error) => {
+                                        failures.push((location.clone(), error));
+                                        Skipped::Failed
+                                    }
+                                });
+                                (path, Some(location.clone()), result)
                             })
-                            .collect::<Vec<_>>()
+                            .collect::<Vec<_>>();
+                        (results, failures)
                     })
                     .await;
-                for (path, result) in results {
+                for (path, log, result) in results {
                     searched += 1;
                     match result {
-                        Ok(Some((lines, hits))) => found.push((path, lines, hits)),
+                        Ok(Some((lines, hits))) => found.push((path, log, lines, hits)),
                         Ok(None) => {}
                         Err(why) => skipped.add(why),
                     }
@@ -459,6 +532,18 @@ impl Workspace {
                     t!("find-file-status.searched", done = searched, total = total)
                 );
                 this.update(cx, |this, cx| {
+                    for (location, error) in failures {
+                        if let ResultLocation::LogFile {
+                            buffer, revision, ..
+                        } = location
+                            && let Some(buffer) = buffer.upgrade()
+                            && let Some(log) = this.logs.get(&buffer.entity_id())
+                            && let Some(revision) = revision.upgrade()
+                            && Arc::ptr_eq(&revision, &log.read(cx).revision)
+                        {
+                            log.update(cx, |v, cx| v.source_failure(error.to_string(), cx));
+                        }
+                    }
                     if this.search_results.read(cx).is_current(&listing) {
                         this.report(Some(progress), false, cx);
                     }
@@ -476,10 +561,10 @@ impl Workspace {
                 }
                 let files: Vec<FileResults> = found
                     .into_iter()
-                    .map(|(path, lines, hits)| {
+                    .map(|(path, log, lines, hits)| {
                         let location = match buffers.get(&path) {
                             Some(buffer) => ResultLocation::Buffer(buffer.clone()),
-                            None => ResultLocation::File(path.clone()),
+                            None => log.unwrap_or_else(|| ResultLocation::File(path.clone())),
                         };
                         FileResults::new(location, path.display().to_string(), lines, hits)
                     })
@@ -592,7 +677,14 @@ impl Workspace {
             let open = this
                 .update(cx, |this, cx| this.open_files(cx))
                 .unwrap_or_default();
-            let files = unique_files(files, open.keys().cloned().collect(), &cancel, cx).await;
+            let files = unique_files(
+                files,
+                open.keys().cloned().collect(),
+                Vec::new(),
+                &cancel,
+                cx,
+            )
+            .await;
             #[cfg(feature = "test-support")]
             if let Ok(Some(pause)) = this.update(cx, |this, _| this.pause_after_listing.take()) {
                 let _ = pause.await;
@@ -636,8 +728,17 @@ impl Workspace {
                 if failed_path.is_some() || cancel.load(Ordering::Relaxed) {
                     break;
                 }
-                let (batch, searcher, template, recovery, stop) = (
-                    batch.to_vec(),
+                // Tabs can open while the previous batch is being written.
+                // Reserve just this batch until its worker has finished.
+                let Ok(batch) = this.read_with(cx, |ws, cx| ws.reserve_writes(batch.to_vec(), cx))
+                else {
+                    return;
+                };
+                #[cfg(feature = "test-support")]
+                if let Ok(Some(gate)) = this.update(cx, |ws, _| ws.saves.pause.take()) {
+                    let _ = gate.await;
+                }
+                let (searcher, template, recovery, stop) = (
                     searcher.clone(),
                     template.clone(),
                     recovery.clone(),
@@ -646,19 +747,24 @@ impl Workspace {
                 let (results, failure) = cx
                     .background_spawn(async move {
                         let mut results = Vec::new();
-                        for path in batch {
+                        for path in &batch.paths {
                             if stop.load(Ordering::Relaxed) {
                                 break;
                             }
-                            let result = replace_in_file(
-                                &path,
+                            if batch.protects(path) {
+                                results.push(Err(Skipped::ReadOnly));
+                                continue;
+                            }
+                            let result = replace_in_file_if(
+                                path,
                                 &searcher,
                                 &template,
                                 ansi,
                                 recovery.as_deref(),
+                                || !batch.protects(path),
                             );
                             if searcher.failure().is_some() {
-                                return (results, Some(path));
+                                return (results, Some(path.clone()));
                             }
                             results.push(result);
                         }
