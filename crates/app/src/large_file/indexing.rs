@@ -33,6 +33,7 @@ impl LargeFileViewer {
     pub fn cancel_index(&mut self, cx: &mut Context<Self>) {
         self.index.stop.store(true, Ordering::Relaxed);
         self.index.running = false;
+        self.resume_navigation(cx);
         cx.notify();
     }
 
@@ -74,6 +75,7 @@ impl LargeFileViewer {
                     let scanned = viewer.index.lines.scanned();
                     viewer.index.running = scanned < file.len();
                     viewer.update_coordinates(cx);
+                    viewer.resume_navigation(cx);
                     cx.notify();
                     viewer.index.running.then_some(scanned)
                 }) else {

@@ -129,6 +129,12 @@ impl SearchRun {
         }
     }
 
+    /// Keep a completion notice alongside the result counts in history.
+    pub fn with_status(mut self, status: String) -> Self {
+        self.status = Some(status);
+        self
+    }
+
     /// Fill a previously submitted background search without changing its identity.
     pub fn with_results(mut self, files: Vec<FileResults>, searched: usize) -> Self {
         self.files = files;

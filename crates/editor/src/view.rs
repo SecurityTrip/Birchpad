@@ -88,6 +88,7 @@ pub enum EditorEvent {
     LogLine(u64),
     LogByte(u64),
     LogTail(usize),
+    LogEnd,
     /// The view scrolled by this many rows and pixels since the last frame (for synchronized
     /// scrolling).
     Scrolled {

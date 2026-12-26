@@ -419,8 +419,8 @@ pub fn run() {
                         }
                     })
                     .ok();
-                // `-quickPrint`: Birchpad quits once the files are printed.
-                if command_line.quick_print {
+                // Keep the rejection visible if a log could not be printed.
+                if command_line.quick_print && workspace.read(cx).logs.is_empty() {
                     let printing = workspace.update(cx, |workspace, _| {
                         std::mem::take(&mut workspace.quick_prints)
                     });

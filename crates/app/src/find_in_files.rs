@@ -378,6 +378,7 @@ impl Workspace {
             .map(|(path, view)| (path, view.read(cx).buffer.downgrade()))
             .collect();
         let ansi = AppState::global(cx).ansi;
+        let logs = Arc::new(self.log_sources(cx));
         let cancel = self.start_files(cx);
         let listing = SearchRun::new(&query.pattern, Vec::new(), 0);
         self.report(
@@ -404,6 +405,7 @@ impl Workspace {
                     break;
                 }
                 let (batch, searcher, texts) = (batch.to_vec(), searcher.clone(), texts.clone());
+                let logs = logs.clone();
                 let results = cx
                     .background_spawn(async move {
                         batch
@@ -411,8 +413,19 @@ impl Workspace {
                             .map(|path| {
                                 let result = match texts.get(&path) {
                                     Some(text) => Ok(search_text(text, &searcher)),
-                                    None => read_for_search(&path, ansi)
-                                        .map(|loaded| search_text(&loaded.text, &searcher)),
+                                    None => read_for_search(&path, ansi).and_then(|loaded| {
+                                        // Decoded columns in a legacy encoding cannot be used
+                                        // as byte offsets into the original UTF-8 log source.
+                                        if (loaded.format.encoding != birchpad_core::Encoding::Utf8
+                                            || loaded.problem.is_some())
+                                            && logs
+                                                .iter()
+                                                .any(|log| birchpad_io::same_source(log, &path))
+                                        {
+                                            return Err(Skipped::NotExact);
+                                        }
+                                        Ok(search_text(&loaded.text, &searcher))
+                                    }),
                                 };
                                 (path, result)
                             })
@@ -557,18 +570,7 @@ impl Workspace {
             // A log page is not the whole file. Protect the source even if the only
             // match is outside the displayed page.
             let Ok((open, logs)) = this.update(cx, |this, cx| {
-                let logs = this
-                    .document_views(cx)
-                    .into_iter()
-                    .filter_map(|view| {
-                        view.read(cx)
-                            .buffer
-                            .read(cx)
-                            .log_source()
-                            .map(Path::to_owned)
-                    })
-                    .collect::<Vec<_>>();
-                (this.open_files(cx), Arc::new(logs))
+                (this.open_files(cx), Arc::new(this.log_sources(cx)))
             }) else {
                 return;
             };

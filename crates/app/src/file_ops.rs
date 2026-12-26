@@ -500,19 +500,7 @@ async fn write_buffer(
             jiff::ZonedDateTime::now().datetime(),
         )
     })?;
-    let protected = workspace.read_with(cx, |workspace, cx| {
-        workspace
-            .all_views(cx)
-            .into_iter()
-            .filter_map(|view| {
-                view.read(cx)
-                    .buffer
-                    .read(cx)
-                    .log_source()
-                    .map(Path::to_owned)
-            })
-            .collect::<Vec<_>>()
-    })?;
+    let protected = workspace.read_with(cx, |workspace, cx| workspace.log_sources(cx))?;
     let target = path.clone();
     let encoded_text = text.clone();
     buffer.update(cx, |buffer, _| buffer.begin_save());
@@ -520,6 +508,12 @@ async fn write_buffer(
         .background_spawn(async move {
             let bytes = birchpad_io::encode_document(&encoded_text, format)
                 .map_err(WriteFailure::Unencodable)?;
+            if protected
+                .iter()
+                .any(|source| birchpad_io::same_source(source, &target))
+            {
+                return Err(WriteFailure::Save(SaveError::ReadOnly(target)));
+            }
             // The file as it was, before it is overwritten.
             if let Some(backup) = backup.filter(|_| target.is_file()) {
                 if protected

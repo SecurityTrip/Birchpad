@@ -2137,6 +2137,7 @@ update:
   untrusted: "el manifiesto de actualización no está firmado con una clave que este Birchpad confíe"
 
 large-file:
+  output-selection: "Seleccione texto para imprimir en un registro de solo lectura. No se puede imprimir el archivo completo ni exportarlo a HTML."
   title: "Archivo grande (solo lectura)"
   open-failed: "No se puede leer el registro: {error}"
   query: "Buscar (distinguir mayúsculas)"

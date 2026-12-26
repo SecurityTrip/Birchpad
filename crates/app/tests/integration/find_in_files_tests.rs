@@ -188,6 +188,70 @@ fn finds_in_the_files_that_the_filters_take(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn f4_loads_a_log_match_beyond_the_first_fragment(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("trace.log");
+    fs::write(
+        &path,
+        format!("\u{feff}{}한 needle", "line\r\n".repeat(30_000)),
+    )
+    .unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.dispatch(
+            &birchpad_commands::Invocation::with_args(
+                "file.open-large",
+                serde_json::json!({"path":path}),
+            ),
+            window,
+            cx,
+        )
+        .unwrap();
+    });
+    cx.run_until_parked();
+    search_files(&workspace, "needle", dir.path(), "*.log", cx);
+    find_all(&workspace, cx);
+    cx.simulate_keystrokes("f4");
+    cx.run_until_parked();
+    let (start, end) = selection(&workspace, cx);
+    assert_eq!(&active_text(&workspace, cx)[start..end], "needle");
+    workspace.read_with(cx, |ws, cx| {
+        let view = ws.active_view(cx).unwrap();
+        let buffer = view.read(cx).buffer.read(cx);
+        assert_eq!(buffer.log_window().unwrap().first_line, Some(30_001));
+    });
+}
+
+#[gpui_kit::test]
+fn a_log_with_non_utf8_columns_is_reported_instead_of_selecting_unrelated_bytes(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("legacy.log");
+    fs::write(&path, b"\xe9 needle here").unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.dispatch(
+            &birchpad_commands::Invocation::with_args(
+                "file.open-large",
+                serde_json::json!({"path":path}),
+            ),
+            window,
+            cx,
+        )
+        .unwrap();
+    });
+    cx.run_until_parked();
+    search_files(&workspace, "needle", dir.path(), "*.log", cx);
+    let message = find_all(&workspace, cx).unwrap();
+    assert!(
+        message.ends_with("1 not exactly decodable file skipped"),
+        "{message}"
+    );
+    assert_eq!(rows(&workspace, cx).len(), 1);
+}
+
+#[gpui_kit::test]
 fn f4_opens_a_file_result_and_selects_its_match(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("notes.txt");

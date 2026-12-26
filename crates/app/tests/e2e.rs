@@ -549,6 +549,9 @@ fn indexed_log_navigation_handles_small_and_multigigabyte_sources() {
         assert_eq!(report["log_lines"], total, "{name}");
         let i = report["active"].as_u64().unwrap() as usize;
         assert_eq!(report["tabs"][i]["text"], text);
+        if name == "end" {
+            assert_eq!(report["tabs"][i]["caret"], text.len());
+        }
     }
 }
 

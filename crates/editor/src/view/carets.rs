@@ -33,7 +33,10 @@ impl EditorView {
             let here = line_of(&text, self.selection.primary().head);
             let destination = match motion {
                 Motion::DocumentStart => Some(1),
-                Motion::DocumentEnd if log.available > 0 => Some(log.available),
+                Motion::DocumentEnd => {
+                    cx.emit(super::EditorEvent::LogEnd);
+                    return;
+                }
                 _ => vertical.and_then(|rows| {
                     let next = here as isize + rows;
                     if next >= 0 && next < motion::line_count(&text) as isize {

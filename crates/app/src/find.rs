@@ -309,7 +309,6 @@ impl Workspace {
                 }
             }
             FindBarEvent::Count
-            | FindBarEvent::FindAll { .. }
             | FindBarEvent::Replace
             | FindBarEvent::ReplaceAll
             | FindBarEvent::MarkAll

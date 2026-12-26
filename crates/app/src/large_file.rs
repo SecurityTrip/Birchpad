@@ -1,6 +1,8 @@
 //! File > Open Large File Read-Only, outside the mutable editor document and its session.
 
 mod indexing;
+mod navigation;
+pub(crate) use navigation::Target;
 mod search;
 use crate::{editor::EditorView, find::FindBar};
 use birchpad_core::search::Direction;
@@ -67,7 +69,12 @@ thread_local! {
 }
 
 impl Workspace {
-    pub(crate) fn open_log(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_log(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<EditorView> {
         let path = std::path::absolute(&path).unwrap_or(path);
         if let Some(view) = self.view_for_path(&path, cx).or_else(|| {
             self.all_views(cx).into_iter().find(|view| {
@@ -79,7 +86,7 @@ impl Workspace {
             })
         }) {
             self.activate_view(&view, window, cx);
-            return;
+            return view;
         }
         let buffer = cx.new(|_| Buffer::log(path.clone()));
         let view = self.add_buffer(buffer.clone(), window, cx);
@@ -108,11 +115,21 @@ impl Workspace {
         )
         .detach();
         self.logs.insert(buffer.entity_id(), viewer);
+        view
     }
 
     pub(crate) fn log_active(&self, cx: &gpui_kit::App) -> bool {
         self.active_view(cx)
             .is_some_and(|view| view.read(cx).buffer.read(cx).log_source().is_some())
+    }
+
+    /// A refreshed log may now alias an editable tab, even when that tab
+    /// is the first one returned by view_for_path.
+    pub(crate) fn log_sources(&self, cx: &gpui_kit::App) -> Vec<PathBuf> {
+        self.logs
+            .values()
+            .map(|log| log.read(cx).path.clone())
+            .collect()
     }
 
     pub(crate) fn log_blocks(&self, id: &str, cx: &gpui_kit::App) -> bool {
@@ -151,6 +168,7 @@ enum Request {
     Reveal(Arc<LargeFile>, std::ops::Range<u64>, std::sync::Weak<()>),
     Refresh(PathBuf),
     Page(Arc<LargeFile>, u64),
+    Navigate(Arc<LargeFile>, navigation::Jump, u64),
     Find(
         Arc<LargeFile>,
         birchpad_core::search::Query,
@@ -164,6 +182,11 @@ enum Delivery {
     Rejected(String),
     Open(Arc<LargeFile>, Page),
     Page(Page),
+    Positioned(
+        Page,
+        gpui_kit::WeakEntity<EditorView>,
+        std::ops::Range<usize>,
+    ),
     Match(usize, Page, Option<std::sync::Weak<()>>),
     Missing,
 }
@@ -185,6 +208,7 @@ impl Request {
                 Some(group),
             ),
             Self::Page(file, offset) => Delivery::Page(file.viewport(offset)?),
+            Self::Navigate(file, jump, start) => jump.read(&file, start, stop)?,
             Self::Find(file, query, from, direction, wrap) => {
                 match file.find_query(&query, from, direction, wrap, stop) {
                     Ok(Some(span)) => Delivery::Match(
@@ -211,6 +235,7 @@ pub struct LargeFileViewer {
     pub(crate) bar: Entity<FindBar>,
     path: PathBuf,
     pending: Option<Request>,
+    waiting: Option<navigation::Jump>,
     #[cfg(feature = "test-support")]
     delivery_gate: Option<(
         futures::channel::oneshot::Sender<bool>,
@@ -288,6 +313,7 @@ impl LargeFileViewer {
         let mut viewer = Self {
             path,
             pending: None,
+            waiting: None,
             #[cfg(feature = "test-support")]
             delivery_gate: None,
             buffer,
@@ -392,6 +418,7 @@ impl LargeFileViewer {
     }
 
     fn invalidate(&mut self, cx: &mut Context<Self>) {
+        self.waiting = None;
         self.index = indexing::Indexing::default();
         self.cancelled.store(true, Ordering::Relaxed);
         self.pending = None;
@@ -415,6 +442,9 @@ impl LargeFileViewer {
     /// One worker and one replaceable slot. Superseded deliveries release the
     /// slot without publishing even if cancellation arrived after the read.
     fn request(&mut self, request: Request, cx: &mut Context<Self>) {
+        if !matches!(request, Request::Refresh(_)) {
+            self.waiting = None;
+        }
         self.results_own_notice = false;
         cx.notify();
         if self.busy {
@@ -437,8 +467,10 @@ impl LargeFileViewer {
                 let _ = ready.send(result.is_ok());
                 let _ = wait.await;
             }
-            if matches!(result, Ok(Delivery::Match(..) | Delivery::Missing))
-                && let Ok(Some(file)) = this.update(cx, |viewer, _| viewer.file.clone())
+            if matches!(
+                result,
+                Ok(Delivery::Match(..) | Delivery::Positioned(..) | Delivery::Missing)
+            ) && let Ok(Some(file)) = this.update(cx, |viewer, _| viewer.file.clone())
                 && let Err(error) = cx
                     .background_executor()
                     .spawn(async move { file.verify_revision() })
@@ -482,8 +514,19 @@ impl LargeFileViewer {
                 self.start_index(file.clone(), cx);
                 self.file = Some(file);
                 self.show_page(page, cx);
+                self.resume_navigation(cx);
             }
             Ok(Delivery::Page(page)) => self.show_page(page, cx),
+            Ok(Delivery::Positioned(page, view, range)) => {
+                if view.upgrade().is_none() {
+                    return;
+                }
+                self.show_page(page, cx);
+                // Reloading the buffer resets the selection in each clone.
+                cx.defer(move |cx| {
+                    view.update(cx, |v, cx| v.select_range(range, cx)).ok();
+                });
+            }
             Ok(Delivery::Match(len, page, group)) => {
                 if group.is_some_and(|g| g.upgrade().is_none()) {
                     return;

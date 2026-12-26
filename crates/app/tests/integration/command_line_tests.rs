@@ -133,6 +133,55 @@ fn ghost_typing_types_the_text_or_the_file(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn oversized_log_honors_byte_and_indexed_column_targets_without_quick_print(
+    cx: &mut TestAppContext,
+) {
+    use std::io::{Seek as _, SeekFrom, Write as _};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("long.log");
+    let mut file = std::fs::File::create(&path).unwrap();
+    file.set_len(birchpad_io::MAX_FILE_SIZE + 1).unwrap();
+    file.seek(SeekFrom::Start(150_000)).unwrap();
+    file.write_all(b"byte\n").unwrap();
+    file.seek(SeekFrom::Start(9 * 1024 * 1024)).unwrap();
+    file.write_all("\r\n한abc\n".as_bytes()).unwrap();
+    drop(file);
+    let (workspace, cx) = open_workspace(cx);
+    birchpad::print::PRINTED.with(|printed| printed.borrow_mut().clear());
+    let args = ["-quickPrint", "-p150000", "long.log"].map(std::ffi::OsString::from);
+    let command = CommandLine::parse(args, dir.path());
+    let (viewer, release) = workspace.update_in(cx, |ws, window, cx| {
+        ws.open_command_line(&command, window, cx);
+        let viewer =
+            birchpad::large_file::OPENED.with(|o| o.borrow().as_ref().unwrap().upgrade().unwrap());
+        let release = viewer.update(cx, |v, _| v.pause_after_index_prefix());
+        (viewer, release)
+    });
+    cx.run_until_parked();
+    assert!(active_text(&workspace, cx).starts_with("byte"));
+    birchpad::print::PRINTED.with(|printed| assert!(printed.borrow().is_empty()));
+    open(&workspace, dir.path(), &["-n3", "-c4", "long.log"], cx);
+    assert!(active_text(&workspace, cx).starts_with("byte"));
+    let next = viewer.update(cx, |v, _| v.pause_after_index_prefix());
+    release.send(()).unwrap();
+    cx.run_until_parked();
+    assert!(active_text(&workspace, cx).starts_with("한abc"));
+    workspace.read_with(cx, |ws, cx| {
+        let view = ws.active_view(cx).unwrap();
+        assert_eq!(view.read(cx).selection.primary().head, "한a".len());
+    });
+    workspace.update(cx, |ws, cx| {
+        ws.active_view(cx)
+            .unwrap()
+            .update(cx, |v, cx| v.select_range(0..3, cx));
+    });
+    open(&workspace, dir.path(), &["-quickPrint", "long.log"], cx);
+    birchpad::print::PRINTED.with(|printed| assert!(printed.borrow().is_empty()));
+    viewer.update(cx, |v, cx| v.cancel_index(cx));
+    drop(next);
+}
+
+#[gpui_kit::test]
 fn quick_print_prints_each_file_without_asking(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("a.txt"), "a").unwrap();

@@ -112,7 +112,10 @@ pre-releases; set `updates.channel = "nightly"` to get them as updates.
   lines are unsupported. Invalid UTF-8 or a line over 128 KiB stops the regex scan.
   Regex rows show up to 128 bytes from the match, then an ellipsis once the
   16 MiB preview budget runs out. Navigation still selects the full match.
-  Save All skips this tab. Text loads on demand without a temporary copy.
+  **Find All in All Opened Documents** skips log tabs and reports how many
+  it skipped. Use **Find All** in a log to search the entire source.
+  You can print selected text. Whole-file printing and HTML export are unavailable
+  for log tabs. Save All skips this tab. Text loads on demand without a temporary copy.
   While lines are indexed, **Ctrl+G** jumps within the indexed prefix. Cancel stops
   indexing and Refresh starts it again. Once complete, use the wheel, scrollbars,
   Page Up/Down or Ctrl+Home/End to browse the file. Long lines scroll horizontally

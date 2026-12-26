@@ -2125,6 +2125,7 @@ update:
   untrusted: "the update manifest is not signed with a key this Birchpad trusts"
 
 large-file:
+  output-selection: "Select text to print from a read-only log. Whole-file printing and HTML export are unavailable."
   title: "Large File (Read-Only)"
   open-failed: "Cannot read the log: {error}"
   query: "Find (case-sensitive)"

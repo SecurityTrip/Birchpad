@@ -2125,6 +2125,7 @@ update:
   untrusted: "le manifeste de mise à jour n'est pas signé avec une clé à laquelle ce Birchpad fait confiance"
 
 large-file:
+  output-selection: "Sélectionnez du texte à imprimer dans le journal en lecture seule. L’impression du fichier entier et l’exportation HTML sont indisponibles."
   title: "Gros fichier (lecture seule)"
   open-failed: "Impossible de lire le journal : {error}"
   query: "Chercher (sensible à la casse)"

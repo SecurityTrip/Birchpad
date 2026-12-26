@@ -2123,6 +2123,7 @@ update:
   untrusted: "das Aktualisierungsmanifest ist nicht mit einem Schlüssel signiert, dem dieses Birchpad vertraut"
 
 large-file:
+  output-selection: "Wählen Sie im schreibgeschützten Protokoll Text zum Drucken aus. Das Drucken der gesamten Datei und der HTML-Export sind nicht verfügbar."
   title: "Große Datei (schreibgeschützt)"
   open-failed: "Protokoll nicht lesbar: {error}"
   query: "Suchen (Groß-/Kleinschreibung beachten)"

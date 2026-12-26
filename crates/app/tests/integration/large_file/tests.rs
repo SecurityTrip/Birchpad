@@ -5,6 +5,132 @@ use serde_json::json;
 
 use crate::workspace::{active_text, open_workspace, secondary, tab_names};
 
+fn open_log(
+    workspace: &gpui_kit::Entity<birchpad::workspace::Workspace>,
+    path: &std::path::Path,
+    cx: &mut gpui_kit::VisualTestContext,
+) {
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.dispatch(
+            &Invocation::with_args("file.open-large", json!({"path":path})),
+            window,
+            cx,
+        )
+        .unwrap();
+    });
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn log_refresh_protects_a_save_target_even_when_the_editor_opened_first(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let edit = dir.path().join("edit.txt");
+    let log = dir.path().join("current.log");
+    std::fs::write(&edit, "original").unwrap();
+    std::fs::write(&log, "old").unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    cx.update(|_, cx| {
+        cx.global_mut::<birchpad::app_state::AppState>()
+            .settings
+            .files
+            .backup_on_save = birchpad_config::BackupOnSave::Simple;
+    });
+    workspace.update_in(cx, |ws, window, cx| ws.open_path(&edit, window, cx));
+    cx.run_until_parked();
+    cx.simulate_input("new ");
+    open_log(&workspace, &log, cx);
+    std::fs::rename(&log, dir.path().join("old.log")).unwrap();
+    std::fs::hard_link(&edit, &log).unwrap();
+    let viewer = OPENED.with(|o| o.borrow().as_ref().unwrap().upgrade().unwrap());
+    viewer.update(cx, |v, cx| v.refresh(cx));
+    cx.run_until_parked();
+    assert_eq!(active_text(&workspace, cx), "original");
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.dispatch(&Invocation::new("file.save-all"), window, cx)
+            .unwrap();
+    });
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_to_string(log).unwrap(), "original");
+    assert!(!dir.path().join("edit.txt.bak").exists());
+    assert_eq!(active_text(&workspace, cx), "new original");
+    assert!(workspace.read_with(cx, |ws, cx| ws.has_unsaved_changes(cx)));
+}
+
+#[gpui_kit::test]
+fn log_export_from_a_neighbor_cannot_overwrite_the_source_or_an_alias(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("trace.html");
+    let alias = dir.path().join("alias.html");
+    std::fs::write(&path, "original").unwrap();
+    std::fs::hard_link(&path, &alias).unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    open_log(&workspace, &path, cx);
+    workspace.update_in(cx, |ws, window, cx| ws.new_file(window, cx));
+    cx.simulate_input("neighbor");
+    for target in [&path, &alias] {
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.dispatch(
+                &Invocation::with_args("file.export-html", json!({"path":target})),
+                window,
+                cx,
+            )
+            .unwrap();
+        });
+        cx.run_until_parked();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "original");
+    }
+}
+
+#[gpui_kit::test]
+fn log_output_requires_a_print_selection_and_rejects_html(cx: &mut TestAppContext) {
+    use birchpad::print::{PrintSource, active_html};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("trace.html");
+    std::fs::write(&path, format!("{}needle", "line\n".repeat(30_000))).unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    open_log(&workspace, &path, cx);
+    workspace.update(cx, |ws, cx| {
+        assert!(PrintSource::active(ws, cx).is_err());
+        let view = ws.active_view(cx).unwrap();
+        view.update(cx, |v, cx| v.select_range(5..9, cx));
+        let source = PrintSource::active(ws, cx).unwrap();
+        assert_eq!(source.text, "line");
+        assert_eq!(source.first_line, 2);
+        assert!(active_html(ws, false, cx).is_err());
+    });
+}
+
+#[gpui_kit::test]
+fn log_document_end_reaches_eof_in_one_motion(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (workspace, cx) = open_workspace(cx);
+    for (i, text) in [
+        "one\ntwo\nlast".to_owned(),
+        "one\r\ntwo\r\n".to_owned(),
+        format!("{}終", "x".repeat(150_000)),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let path = dir.path().join(format!("{i}.log"));
+        std::fs::write(&path, text).unwrap();
+        open_log(&workspace, &path, cx);
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.dispatch(&Invocation::new("cursor.document-end"), window, cx)
+                .unwrap();
+        });
+        cx.run_until_parked();
+        let page = active_text(&workspace, cx);
+        assert!(text.ends_with(&page) && !page.is_empty());
+        workspace.read_with(cx, |ws, cx| {
+            let view = ws.active_view(cx).unwrap();
+            let caret = view.read(cx).selection.primary();
+            assert!(caret.is_empty());
+            assert_eq!(caret.head, page.len());
+        });
+    }
+}
+
 #[gpui_kit::test]
 fn opening_another_file_keeps_the_pending_log_out_of_backups(cx: &mut TestAppContext) {
     let directory = tempfile::tempdir().unwrap();

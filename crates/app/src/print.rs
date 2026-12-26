@@ -60,6 +60,9 @@ impl PrintSource {
         let buffer = view.buffer.read(cx);
         let rope = buffer.doc().text();
         let selection = !primary.is_empty();
+        if buffer.log_source().is_some() && !selection {
+            anyhow::bail!("{}", t!("large-file.output-selection"));
+        }
         let range = if selection {
             primary.from()..primary.to()
         } else {
@@ -107,7 +110,11 @@ impl PrintSource {
         Ok(Self {
             title,
             text: rope.slice(range.clone()).to_string(),
-            first_line: line_of(rope, range.start) + 1,
+            first_line: line_of(rope, range.start)
+                + buffer
+                    .log_window()
+                    .and_then(|log| log.first_line)
+                    .unwrap_or(1) as usize,
             spans,
             variables,
             editor: theme::editor(),
@@ -182,6 +189,9 @@ pub fn active_html(workspace: &Workspace, print: bool, cx: &App) -> Result<(Stri
         .active_view(cx)
         .ok_or_else(|| anyhow!("{}", t!("print.there-is-no-document")))?;
     let buffer = view.read(cx).buffer.read(cx);
+    if buffer.log_source().is_some() {
+        anyhow::bail!("{}", t!("large-file.output-selection"));
+    }
     let text = buffer.doc().text().clone();
     let title = buffer.display_name();
     let mut spans: Vec<(Range<usize>, Style)> = Vec::new();
@@ -620,7 +630,7 @@ impl Workspace {
             }
         };
         let start = self.default_directory(cx);
-        cx.spawn_in(window, async move |_, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let path = match to {
                 Some(path) => path,
                 None => {
@@ -631,6 +641,19 @@ impl Workspace {
                     path
                 }
             };
+            // The set of open logs can change while the dialog is up.
+            let Ok(logs) = this.read_with(cx, |ws, cx| ws.log_sources(cx)) else {
+                return;
+            };
+            if logs
+                .iter()
+                .any(|source| birchpad_io::same_source(source, &path))
+            {
+                let error = anyhow!(birchpad_io::SaveError::ReadOnly(path));
+                cx.update(|window, cx| report_error(&error, window, cx))
+                    .ok();
+                return;
+            }
             if let Err(error) = std::fs::write(&path, html) {
                 let error = anyhow!(
                     "{}",
