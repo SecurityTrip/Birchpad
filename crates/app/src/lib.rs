@@ -214,8 +214,18 @@ pub fn run() {
             .new_instance(command_line.open_session);
     let server = match (&paths.user_data, own_instance) {
         (Some(data), false) => {
-            match birchpad_cli::start(&Address::for_installation(data), &command_line) {
-                Instance::Secondary => return,
+            let address = Address::for_installation(data);
+            match birchpad_cli::start(&address, &command_line) {
+                Instance::Secondary => {
+                    // A forced-new LaunchServices process sends its documents in an Apple
+                    // event, even though the initial argv handoff was acknowledged.
+                    // Ordinary CLI file launches still exit immediately.
+                    #[cfg(target_os = "macos")]
+                    if command_line.files.is_empty() {
+                        forward_secondary_file_events(address);
+                    }
+                    return;
+                }
                 Instance::Primary(server) => Some(server),
                 Instance::Standalone(error) => {
                     eprintln!("birchpad: running without single-instance support: {error}");
@@ -469,6 +479,48 @@ pub fn run() {
             })
             .detach();
         });
+}
+
+/// A secondary macOS launch has no workspace of its own. Run the native event loop long
+/// enough to receive the initial document-open events, forwarding each batch to the primary.
+#[cfg(target_os = "macos")]
+fn forward_secondary_file_events(address: Address) {
+    use futures::future::{Either, select};
+    use std::time::{Duration, Instant};
+
+    let application = gpui_kit::application();
+    let (sender, mut requests) = futures::channel::mpsc::unbounded::<CommandLine>();
+    application.on_open_urls(move |urls| {
+        if let Some(request) = CommandLine::from_file_urls(&urls) {
+            let _ = sender.unbounded_send(request);
+        }
+    });
+    application.run(move |cx: &mut App| {
+        cx.spawn(async move |cx| {
+            // LaunchServices may deliver the event just before or just after didFinishLaunching.
+            // A bounded grace period also lets a document-free secondary launch exit.
+            let deadline = Instant::now() + Duration::from_secs(2);
+            loop {
+                let delay = cx
+                    .background_executor()
+                    .timer(deadline.saturating_duration_since(Instant::now()));
+                futures::pin_mut!(delay);
+                let Either::Left((Some(request), _)) = select(requests.next(), delay).await else {
+                    break;
+                };
+                let address = address.clone();
+                let result = cx
+                    .background_executor()
+                    .spawn(async move { birchpad_cli::hand_off(&address, &request) })
+                    .await;
+                if let Err(error) = result {
+                    eprintln!("birchpad: cannot forward macOS file-open event: {error}");
+                }
+            }
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
+    });
 }
 
 /// Opens queued file events and later launches in this window and brings it to the front.

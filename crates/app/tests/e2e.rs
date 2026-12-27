@@ -1148,6 +1148,10 @@ fn macos_open_with_opens_files_on_cold_and_warm_launches() {
         let cold = install.path("лог с пробелом #%.txt");
         let second = install.path("second.txt");
         let warm = install.path("warm.txt");
+        let forced = install.path("forced #%.txt");
+        let forced_second = install.path("forced-second.txt");
+        fs::write(&forced, "forced").unwrap();
+        fs::write(&forced_second, "forced second").unwrap();
         fs::write(install.path("restored.txt"), "restored").unwrap();
         fs::write(&cold, "cold").unwrap();
         fs::write(&second, "second").unwrap();
@@ -1181,6 +1185,12 @@ fn macos_open_with_opens_files_on_cold_and_warm_launches() {
             [[step]]
             report = "repeat.json"
             [[step]]
+            wait_for_file = "forced-sent"
+            [[step]]
+            wait = 1500
+            [[step]]
+            report = "forced.json"
+            [[step]]
             command = "file.exit"
         "#,
         )
@@ -1196,7 +1206,7 @@ fn macos_open_with_opens_files_on_cold_and_warm_launches() {
             .arg(&cold)
             .arg(&second)
             .arg("--args")
-            .arg(settings)
+            .arg(&settings)
             .spawn()
             .unwrap();
         let mut run = Running {
@@ -1221,6 +1231,44 @@ fn macos_open_with_opens_files_on_cold_and_warm_launches() {
             .status()
             .unwrap();
         fs::write(install.path("repeat-sent"), "").unwrap();
+        run.wait_for("repeat.json");
+
+        // -n forces a second process; unlike the warm event above, it must pass through IPC.
+        // If the second process opens a workspace of its own, this script leaves a report.
+        let unexpected = install.path("secondary.toml");
+        fs::write(
+            &unexpected,
+            r#"
+            [[step]]
+            report = "unexpected-secondary.json"
+            [[step]]
+            command = "file.exit"
+            "#,
+        )
+        .unwrap();
+        let secondary_log = install.path("secondary-stderr.txt");
+        let secondary = Command::new("open")
+            .args(["-W", "-n", "-a"])
+            .arg(&bundle)
+            .arg("--env")
+            .arg(format!("BIRCHPAD_E2E_SCRIPT={}", unexpected.display()))
+            .args(["--stdout", "/dev/null", "--stderr"])
+            .arg(&secondary_log)
+            .arg(&forced)
+            .arg(&forced_second)
+            .arg("--args")
+            .arg(&settings)
+            .spawn()
+            .unwrap();
+        Running {
+            child: secondary,
+            log: secondary_log,
+            dir: install.dir.path().to_owned(),
+            started: Instant::now(),
+        }
+        .wait();
+        assert!(!install.path("unexpected-secondary.json").exists());
+        fs::write(install.path("forced-sent"), "").unwrap();
         let reports = run.wait();
         assert!(sent.success() && repeated.success());
         let cold_report = reports.get("cold.json");
@@ -1252,6 +1300,85 @@ fn macos_open_with_opens_files_on_cold_and_warm_launches() {
                 .map(|i| repeat_tabs[i as usize].0.as_str()),
             Some("лог с пробелом #%.txt")
         );
+        let forced_tabs = tabs(&reports.get("forced.json"));
+        assert_eq!(forced_tabs.len(), repeat_tabs.len() + 2);
+        assert!(repeat_tabs.iter().all(|tab| forced_tabs.contains(tab)));
+        assert_eq!(
+            forced_tabs
+                .iter()
+                .filter(|row| **row == tab("forced #%.txt", "forced", false))
+                .count(),
+            1
+        );
+        assert_eq!(
+            forced_tabs
+                .iter()
+                .filter(|row| **row == tab("forced-second.txt", "forced second", false))
+                .count(),
+            1
+        );
+
+        if remember {
+            // Capture the actual IPC requests as well: tab deduplication must not hide
+            // duplicate handoffs. The stub owns a distinct settings directory/socket.
+            let capture = install.path("ipc-capture");
+            fs::create_dir_all(&capture).unwrap();
+            fs::copy(
+                install
+                    .path(birchpad_config::PORTABLE_DATA_DIR)
+                    .join("settings.toml"),
+                capture.join("settings.toml"),
+            )
+            .unwrap();
+            let address = birchpad_cli::Address::for_installation(&capture);
+            let birchpad_cli::Instance::Primary(server) =
+                birchpad_cli::start(&address, &birchpad_cli::CommandLine::default())
+            else {
+                panic!("could not listen on the isolated IPC capture socket");
+            };
+            let (send, receive) = std::sync::mpsc::channel();
+            server.serve(move |request| {
+                let _ = send.send(request);
+            });
+            let capture_log = install.path("capture-stderr.txt");
+            let child = Command::new("open")
+                .args(["-W", "-n", "-a"])
+                .arg(&bundle)
+                .arg("--env")
+                .arg(format!("BIRCHPAD_E2E_SCRIPT={}", unexpected.display()))
+                .args(["--stdout", "/dev/null", "--stderr"])
+                .arg(&capture_log)
+                .arg(&forced)
+                .arg(&forced_second)
+                .arg("--args")
+                .arg(format!("-settingsDir={}", capture.display()))
+                .spawn()
+                .unwrap();
+            Running {
+                child,
+                log: capture_log,
+                dir: install.dir.path().to_owned(),
+                started: Instant::now(),
+            }
+            .wait();
+            assert!(!install.path("unexpected-secondary.json").exists());
+            let mut delivered = Vec::new();
+            while let Ok(request) = receive.recv_timeout(Duration::from_millis(500)) {
+                delivered.extend(
+                    request
+                        .files
+                        .into_iter()
+                        .map(|file| file.canonicalize().unwrap()),
+                );
+            }
+            assert_eq!(
+                delivered,
+                [
+                    forced.canonicalize().unwrap(),
+                    forced_second.canonicalize().unwrap()
+                ]
+            );
+        }
     }
 }
 

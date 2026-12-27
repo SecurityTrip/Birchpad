@@ -11,10 +11,14 @@ command-line options. Ignore unsupported URLs, remote authorities and empty batc
 
 Use the same ordered channel and workspace command-line file-opening path as single-instance
 IPC. Consume it only after the main window, session and panels are ready. The same window
-handles later batches, including reactivating an already open tab; the event does not reset
-session preferences or change CLI flags. Windows and Linux keep their existing IPC behavior.
+handles later batches, including reactivating an already open tab. A forced-new bundled
+launch with no file arguments can be an IPC secondary; keep its native event loop alive for
+a bounded startup grace period, then hand each document event to the primary without opening
+a workspace. Explicit CLI file handoffs retain their immediate exit. The event never resets
+session preferences or changes CLI flags. Windows and Linux keep their existing IPC behavior.
 
 The CLI tests cover encoded names, multiple files and rejected URLs. The macOS end-to-end
 fixture uses an isolated application bundle and the native `open -a` entry point, without
-changing Finder's default associations. The packaged-app release checklist includes both
-cold and warm launches.
+changing Finder's default associations. It also forces a secondary process and captures IPC
+requests to verify that every file is handed off exactly once. The packaged-app release checklist
+includes both cold and warm launches.
