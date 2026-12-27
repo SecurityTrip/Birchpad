@@ -17,6 +17,8 @@ version's release notes from its section here.
 
 - Wait for the file to load before starting the PlantUML preview so the first
   drawing uses the document's includes and reports errors on the correct lines.
+- Open files from Finder and Open With on macOS, including when Birchpad has not yet started
+  ([#127](https://github.com/SecurityTrip/Birchpad/issues/127)).
 
 ## [0.9.6] - 2026-12-26
 

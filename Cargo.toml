@@ -12,7 +12,7 @@ authors = ["The Birchpad Contributors"]
 
 [workspace.dependencies]
 birchpad-buffer = { path = "crates/buffer", version = "0.9.7" }
-birchpad-cli = { path = "crates/cli", version = "0.9.5" }
+birchpad-cli = { path = "crates/cli", version = "0.9.7" }
 birchpad-commands = { path = "crates/commands", version = "0.9.5" }
 birchpad-config = { path = "crates/config", version = "0.9.6" }
 birchpad-core = { path = "crates/core", version = "0.9.6" }

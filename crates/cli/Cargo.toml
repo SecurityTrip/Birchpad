@@ -1,7 +1,7 @@
 [package]
 name = "birchpad-cli"
 description = "Birchpad's command line (Notepad++-compatible options) and single-instance hand-off. No UI."
-version = "0.9.5"
+version = "0.9.7"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -12,6 +12,8 @@ authors.workspace = true
 interprocess = "2"
 serde.workspace = true
 serde_json.workspace = true
+# Already in the workspace lockfile; use the standard file-URL decoder.
+url = "2.5"
 
 [target.'cfg(windows)'.dependencies]
 windows-registry = "0.101"

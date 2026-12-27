@@ -17,3 +17,6 @@ mod explorer;
 
 #[path = "instance/tests.rs"]
 mod instance;
+
+#[path = "open_urls/tests.rs"]
+mod open_urls;

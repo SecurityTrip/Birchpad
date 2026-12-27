@@ -708,12 +708,13 @@ dependencies = [
 
 [[package]]
 name = "birchpad-cli"
-version = "0.9.5"
+version = "0.9.7"
 dependencies = [
  "interprocess",
  "serde",
  "serde_json",
  "tempfile",
+ "url",
  "windows-registry 0.101.0",
 ]
 

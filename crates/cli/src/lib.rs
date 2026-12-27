@@ -6,6 +6,7 @@ mod args;
 pub mod associations;
 pub mod explorer;
 mod instance;
+mod open_urls;
 
 pub use args::{CaretTarget, CliOption, CommandLine, Ghost, OPTIONS, wildcard_match};
 pub use instance::{
