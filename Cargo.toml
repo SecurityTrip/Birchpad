@@ -49,6 +49,9 @@ birchpad-widgets = { path = "crates/widgets", version = "0.9.5" }
 anyhow = "1"
 # Channels and stream combinators. Only LSP tests drive their own executor.
 futures = { version = "0.3", default-features = false, features = ["std"] }
+# Each UI crate selects gpui-fast on Linux and gpui-pre elsewhere, including when
+# built on its own. Keep the remaining GPUI Kit defaults common to both backends.
+gpui-kit = { version = "1.1", default-features = false, features = ["component", "assets", "x11", "web-threads"] }
 jiff = { version = "1.0", default-features = false, features = ["std"] }
 proptest = "1.11"
 # Keep diagram rendering and the icons example on GPUI's SVG stack.
@@ -61,6 +64,12 @@ similar = { version = "2.7", default-features = false }
 smallvec = "1.15"
 thiserror = "2"
 toml = "1.1"
+
+# Cargo locks the upstream Linux backend even for the Windows and macOS
+# dependencies. Both paths must resolve to the same portal and AT-SPI stack.
+[patch.crates-io]
+gpui_platform_linux = { path = "compat/gpui-platform-linux" }
+accesskit_unix = { path = "compat/accesskit-unix" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

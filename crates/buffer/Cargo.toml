@@ -15,11 +15,16 @@ birchpad-io.workspace = true
 birchpad-syntax.workspace = true
 birchpad-tools.workspace = true
 birchpad-ui.workspace = true
-gpui-kit = "1.0"
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+gpui-kit = { workspace = true, features = ["gpui-fast"] }
+
+[target.'cfg(not(any(target_os = "linux", target_os = "freebsd")))'.dependencies]
+gpui-kit = { workspace = true, features = ["gpui-pre"] }
 
 [dev-dependencies]
 birchpad-ui = { workspace = true, features = ["test-support"] }
-gpui-kit = { version = "1.0", features = ["test-support"] }
+gpui-kit = { workspace = true, features = ["test-support"] }
 tempfile = "3"
 
 [lints]
