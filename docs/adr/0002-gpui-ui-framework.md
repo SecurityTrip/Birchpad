@@ -12,9 +12,37 @@ iced with cosmic-text.
 
 ## Decision
 
-Use **GPUI through `gpui-kit`** (Longbridge), which bundles a pinned GPUI snapshot (`gpui-pre`),
-`gpui-base` and `gpui-component` (dock, tabs, tree, menus, inputs, dialogs). Birchpad's editor view
-is our own element on top of `birchpad-core`; we do not use gpui-component's code editor.
+Use **GPUI through `gpui-kit`** (Longbridge), which bundles GPUI, `gpui-base` and
+`gpui-component` (dock, tabs, tree, menus, inputs, dialogs). Birchpad draws the editor
+with its own element on top of `birchpad-core`.
+
+### Linux D-Bus dependencies (0.9.7)
+
+[RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html) affects
+zbus before 6.9.0. GPUI 0.3.0 pulls in zbus 5 through both ashpd 0.13 and the Unix
+AccessKit adapter. Updating notify-rust alone leaves those paths in place.
+
+Every UI crate selects the same GPUI Kit backend, including when built on its own.
+Windows and macOS keep the upstream backend (`gpui-pre`). Linux uses `gpui-fast`
+with X11 and Wayland. Its ashpd 0.14 file chooser, settings and URI portals share
+zbus 6 with oo7, notify-rust 4.19 and the AccessKit adapter.
+
+The root manifest has two temporary Cargo patches. Both consist of re-exports.
+
+- `compat/accesskit-unix` exposes the AccessKit 0.25 adapter from
+  [NexAccess](https://crates.io/crates/nexaccess-unix), a separately maintained fork
+  of the Unix adapter and AT-SPI crates that uses zbus 6.
+- `compat/gpui-platform-linux` redirects the Linux package in the upstream backend's
+  dependency list to GPUI Fast. Cargo resolves that list for the shared lockfile even
+  when only Windows and macOS select upstream GPUI. Linux must select Fast for
+  **both** core and platform so the GPUI types match.
+
+Remove the patches and restore Kit defaults together once upstream GPUI supports
+ashpd 0.14 or later and the [Unix adapter](https://github.com/AccessKit/accesskit/issues/881)
+and [AT-SPI](https://github.com/odilia-app/atspi/pull/404) support fixed zbus releases.
+Run `cargo deny --locked check` and
+`python3 -m unittest discover -s .github -p linux_desktop_test.py`. Check the
+file chooser, notifications and screen reader focus on X11 and Wayland.
 
 ## Spike results (Windows 11, x64)
 
@@ -33,9 +61,8 @@ line, carets and selections as quads, and an `EntityInputHandler` for typing and
 
 ## Risks
 
-- `gpui-pre` is a snapshot of Zed's GPUI published by a third party; Zed's own `gpui` crate on
-  crates.io is not updated regularly. If `gpui-kit` stalls we can depend on Zed's repository by
-  git revision; our code only uses GPUI through `gpui_kit::*`.
+- GPUI Fast and upstream GPUI may diverge. Test both through the same `gpui_kit`
+  interface whenever the dependency changes.
 - API churn: GPUI is pre-1.0. Keep the editor view's GPUI surface small and isolated.
 - Unverified yet: Linux (Wayland/X11) and macOS builds, Windows on ARM, real IME composition
   (Japanese/Chinese), screen readers.

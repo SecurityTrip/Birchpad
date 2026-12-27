@@ -6,8 +6,17 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
+### Security
+
+- Fix [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html)
+  on Linux. A D-Bus message with an unknown header field could stop Birchpad from
+  receiving messages. Accessibility, desktop portals and system notifications now
+  share zbus 6.9.0 through GPUI Fast, NexAccess, ashpd and notify-rust.
+
 ### Fixed
 
+- Wait for the file to load before starting the PlantUML preview so the first
+  drawing uses the document's includes and reports errors on the correct lines.
 - Open files from Finder and Open With on macOS, including when Birchpad has not yet started
   ([#127](https://github.com/SecurityTrip/Birchpad/issues/127)).
 

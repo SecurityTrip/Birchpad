@@ -195,17 +195,49 @@ pub(crate) fn draw(
         workspace.open_path(&path, window, cx);
     });
     let shown = preview(workspace, cx);
+    wait_for_drawing(&shown, cx);
+    shown
+}
+
+fn wait_for_drawing(shown: &Entity<Preview>, cx: &mut VisualTestContext) {
     // The drawing runs a program outside the test executor.
     for _ in 0..500 {
         cx.run_until_parked();
         let rendered = shown.read_with(cx, |preview, cx| preview.rendered(cx));
         if rendered.ends_with(" diagrams") && !rendered.starts_with("0 ") {
-            return shown;
+            return;
         }
         cx.executor().advance_clock(PLANTUML_DELAY);
         std::thread::sleep(Duration::from_millis(10));
     }
     panic!("PlantUML drew nothing");
+}
+
+#[gpui_kit::test]
+fn plantuml_waits_for_the_read_even_for_an_empty_file(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("empty.puml");
+    std::fs::write(&path, "").unwrap();
+    let plantuml = simple_plantuml(dir.path());
+    cx.update(|_, cx| {
+        cx.global_mut::<AppState>().settings.preview.plantuml = plantuml.display().to_string()
+    });
+    // Inspect the preview in the same update, before the read can deliver its result.
+    let shown = workspace.update_in(cx, |workspace, window, cx| {
+        workspace.open_path(&path, window, cx);
+        let view = workspace.active_view(cx).unwrap();
+        assert!(view.read(cx).buffer.read(cx).loading_progress().is_some());
+        let shown = workspace
+            .active_pane()
+            .clone()
+            .update(cx, |pane, cx| pane.preview(&view, cx))
+            .unwrap();
+        assert!(!shown.read(cx).drawing());
+        shown
+    });
+    wait_for_drawing(&shown, cx);
+    assert_eq!(shown.read_with(cx, |preview, _| preview.svgs().len()), 1);
 }
 
 #[gpui_kit::test]
