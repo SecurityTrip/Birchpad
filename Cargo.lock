@@ -694,7 +694,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-buffer"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "birchpad-config",
  "birchpad-core",
@@ -784,7 +784,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-editor"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "anyhow",
  "birchpad-buffer",
@@ -809,7 +809,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-find-bar"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "birchpad-core",
  "birchpad-editor",
@@ -856,7 +856,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-hex-editor"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "anyhow",
  "birchpad-core",
@@ -901,7 +901,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-language-servers"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "anyhow",
  "birchpad-core",
@@ -931,7 +931,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-menu-bar"
-version = "0.9.5"
+version = "0.9.7"
 dependencies = [
  "gpui-kit",
 ]
@@ -951,7 +951,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-panels"
-version = "0.9.5"
+version = "0.9.7"
 dependencies = [
  "anyhow",
  "birchpad-core",
@@ -1008,7 +1008,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-quick-pick"
-version = "0.9.5"
+version = "0.9.7"
 dependencies = [
  "birchpad-core",
  "birchpad-quick-pick",
@@ -1037,7 +1037,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-search-results"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "birchpad-buffer",
  "birchpad-config",
@@ -1052,7 +1052,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-spell-check"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "anyhow",
  "birchpad-buffer",
@@ -1144,7 +1144,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-terminal-panel"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "anyhow",
  "birchpad-editor",
@@ -1215,7 +1215,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-ui"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "anyhow",
  "birchpad-commands",
@@ -1263,7 +1263,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-widgets"
-version = "0.9.5"
+version = "0.9.7"
 dependencies = [
  "birchpad-syntax",
  "birchpad-theme",
