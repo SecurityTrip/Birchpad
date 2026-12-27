@@ -226,7 +226,20 @@ pub fn run() {
         _ => None,
     };
 
-    gpui_kit::application()
+    let application = gpui_kit::application();
+    let (open_sender, open_requests) = futures::channel::mpsc::unbounded::<CommandLine>();
+    // LaunchServices sends file-open events rather than argv. Register before run(), since
+    // even the first event can arrive before the asynchronously opened Workspace exists.
+    #[cfg(target_os = "macos")]
+    {
+        let sender = open_sender.clone();
+        application.on_open_urls(move |urls| {
+            if let Some(request) = CommandLine::from_file_urls(&urls) {
+                let _ = sender.unbounded_send(request);
+            }
+        });
+    }
+    application
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
@@ -291,7 +304,9 @@ pub fn run() {
                 .expect("main window options have bounds");
             let startup_command_line = command_line.clone();
             #[cfg(windows)]
-            let admin_handoff = admin_session.as_ref().map(|session| session.handoff.clone());
+            let admin_handoff = admin_session
+                .as_ref()
+                .map(|session| session.handoff.clone());
             let opened = gpui_kit::open_window(options, cx, move |window, cx| {
                 cx.new(|cx| {
                     let mut workspace = Workspace::new(window, cx);
@@ -349,35 +364,37 @@ pub fn run() {
                         .sum::<usize>();
                     let child = workspace.clone();
                     cx.spawn(async move |cx| {
-                        let poll = std::time::Duration::from_millis(50);
-                        // Do not release the original if a file failed to load into the new editor.
-                        for _ in 0..500 {
-                            let ready = cx.update(|cx| {
-                                let views = child.read(cx).all_views(cx);
-                                let loading = views.iter().any(|view| {
-                                    view.read(cx).buffer.read(cx).read_only()
-                                        == Some(crate::buffer::ReadOnly::Loading)
-                                });
-                                (!loading).then_some(expected == 0 || views.len() == expected)
+                    let poll = std::time::Duration::from_millis(50);
+                    // Do not release the original if a file failed to load into the new editor.
+                    for _ in 0..500 {
+                        let ready = cx.update(|cx| {
+                            let views = child.read(cx).all_views(cx);
+                            let loading = views.iter().any(|view| {
+                                view.read(cx).buffer.read(cx).read_only()
+                                    == Some(crate::buffer::ReadOnly::Loading)
                             });
-                            if let Some(ready) = ready {
-                                if ready && let Err(error) = session.acknowledge() {
-                                    eprintln!(
-                                        "birchpad: could not acknowledge administrator session: {error}"
-                                    );
-                                }
-                                return;
+                            (!loading).then_some(expected == 0 || views.len() == expected)
+                        });
+                        if let Some(ready) = ready {
+                            if ready && let Err(error) = session.acknowledge() {
+                                eprintln!(
+                                    "birchpad: could not acknowledge administrator session: {error}"
+                                );
                             }
-                            cx.background_executor().timer(poll).await;
+                            return;
                         }
-                    })
-                    .detach();
+                        cx.background_executor().timer(poll).await;
+                    }
+                })
+                .detach();
                 }
                 // Quitting from the macOS Dock, logging out: no chance to ask, but the session (with
                 // backups, the unsaved changes too) is saved.
                 let quitting = workspace.downgrade();
                 cx.on_app_quit(move |cx| {
-                    if let Ok(Err(error))=quitting.update(cx, |workspace,cx| workspace.save_session_for_quit(cx)){
+                    if let Ok(Err(error)) =
+                        quitting.update(cx, |workspace, cx| workspace.save_session_for_quit(cx))
+                    {
                         eprintln!("session: {error:#}");
                     }
                     // Language servers are processes of their own: they stop with Birchpad.
@@ -395,7 +412,8 @@ pub fn run() {
                 window
                     .update(cx, |_, window, cx| {
                         if command_line.always_on_top {
-                            let invocation = birchpad_commands::Invocation::new("view.always-on-top");
+                            let invocation =
+                                birchpad_commands::Invocation::new("view.always-on-top");
                             workspace
                                 .update(cx, |workspace, cx| workspace.run(&invocation, window, cx));
                         }
@@ -431,13 +449,18 @@ pub fn run() {
                     })
                     .detach();
                 }
+                // Both early and later macOS events use the same request path as IPC.
+                // Start consuming only now, after session restoration and window setup.
+                if let Some(server) = server {
+                    server.serve(move |request| {
+                        let _ = open_sender.unbounded_send(request);
+                    });
+                }
                 #[cfg(feature = "e2e")]
                 if !admin_editor {
                     e2e::run_script(window, workspace.clone(), cx);
                 }
-                if let Some(server) = server {
-                    serve_later_launches(server, window, workspace, cx);
-                }
+                serve_open_requests(open_requests, window, workspace, cx);
                 cx.activate(true);
             };
             cx.spawn(async move |cx| {
@@ -448,17 +471,13 @@ pub fn run() {
         });
 }
 
-/// Opens what later launches send, in this window, and brings it to the front.
-fn serve_later_launches(
-    server: birchpad_cli::Server,
+/// Opens queued file events and later launches in this window and brings it to the front.
+fn serve_open_requests(
+    mut requests: futures::channel::mpsc::UnboundedReceiver<CommandLine>,
     window: AnyWindowHandle,
     workspace: Entity<Workspace>,
     cx: &mut App,
 ) {
-    let (sender, mut requests) = futures::channel::mpsc::unbounded::<CommandLine>();
-    server.serve(move |request| {
-        let _ = sender.unbounded_send(request);
-    });
     cx.spawn(async move |cx| {
         while let Some(request) = requests.next().await {
             let opened = cx.update_window(window, |_, window, cx| {

@@ -6,6 +6,11 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Open files from Finder and Open With on macOS, including when Birchpad has not yet started
+  ([#127](https://github.com/SecurityTrip/Birchpad/issues/127)).
+
 ## [0.9.6] - 2026-12-26
 
 ### Added

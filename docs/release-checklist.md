@@ -41,6 +41,8 @@ desktops are welcome but not required.
       offers the download page.
 - [ ] Linux: the binary starts from the ZIP on X11 and on Wayland; with the desktop file
       installed, the launcher shows the icon
+- [ ] On macOS, double-click a text file or use Finder > Open With with Birchpad fully quit,
+      then open a second file while it runs; both become tabs, with session restore on and off.
 - [ ] Opening a file from Explorer, Finder or the file manager while Birchpad runs opens it in
       the running window
 
