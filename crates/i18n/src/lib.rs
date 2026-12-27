@@ -26,6 +26,7 @@ pub const LANGUAGES: &[(&str, &str)] = &[
     ("es", "Español"),
     ("fr", "Français"),
     ("ru", "Русский"),
+    ("ko", "한국어"),
 ];
 
 /// The locales built in, by language code; English first.
@@ -35,6 +36,7 @@ pub const LOCALES: &[(&str, &str)] = &[
     ("es", include_str!("../locales/es.yaml")),
     ("fr", include_str!("../locales/fr.yaml")),
     ("ru", include_str!("../locales/ru.yaml")),
+    ("ko", include_str!("../locales/ko.yaml")),
 ];
 
 /// `t!("key")`, or `t!("key", name = value, ...)` for a text with `{name}` in it.

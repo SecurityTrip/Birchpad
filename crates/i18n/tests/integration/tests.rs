@@ -140,6 +140,22 @@ fn german_is_an_interface_language() {
 }
 
 #[test]
+fn korean_is_an_interface_language() {
+    let _language = choosing_language();
+    assert_eq!(resolve("ko", None), "ko");
+    assert_eq!(resolve("KO", None), "ko");
+    assert_eq!(resolve("auto", Some("ko-KR")), "ko");
+    assert!(LANGUAGES.contains(&("ko", "한국어")));
+    set_language("ko");
+    assert_eq!(get("menu.file"), "파일");
+    assert_eq!(get("common.cancel"), "취소");
+    assert_eq!(plural("plural.files", 0), "파일 0개");
+    assert_eq!(plural("plural.files", 1), "파일 1개");
+    assert_eq!(plural("plural.files", 2), "파일 2개");
+    set_language("en");
+}
+
+#[test]
 fn french_is_an_interface_language() {
     let _language = choosing_language();
     assert_eq!(resolve("fr", None), "fr");
