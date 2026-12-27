@@ -1,0 +1,9 @@
+[package]
+name = "accesskit_unix"
+version = "0.24.2+birchpad"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+nexaccess-unix = "0.3.11"
