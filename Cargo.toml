@@ -25,7 +25,7 @@ birchpad-git = { path = "crates/git", version = "0.9.5" }
 birchpad-io = { path = "crates/io", version = "0.9.6" }
 birchpad-language-servers = { path = "crates/language-servers", version = "0.9.7" }
 birchpad-lsp = { path = "crates/lsp", version = "0.9.6" }
-birchpad-notifications = { path = "crates/notifications", version = "0.9.5" }
+birchpad-notifications = { path = "crates/notifications", version = "0.9.7" }
 birchpad-menu-bar = { path = "crates/menu-bar", version = "0.9.7" }
 birchpad-panels = { path = "crates/panels", version = "0.9.7" }
 birchpad-plugin = { path = "crates/plugin", version = "0.9.6" }

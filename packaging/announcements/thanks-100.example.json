@@ -26,6 +26,10 @@
         "fr": {
           "title": "Plus de 100 installations",
           "body": "Birchpad a dépassé les 100 installations. Merci d’utiliser l’éditeur et de nous aider à l’améliorer ! 💚"
+        },
+        "ko": {
+          "title": "설치 100회 돌파",
+          "body": "Birchpad 설치 횟수가 100회를 넘었습니다. 편집기를 사용하고 개선에 도움을 주셔서 감사합니다! 💚"
         }
       },
       "level": "info"
