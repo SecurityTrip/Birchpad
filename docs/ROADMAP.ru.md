@@ -1359,6 +1359,8 @@ smetana так же, как ревизия 1 (нарисованы 105). С ELK 
 
 - [x] Открытие файлов из Finder macOS при первом запуске и в работающем приложении
       ([#127](https://github.com/SecurityTrip/Birchpad/issues/127), [ADR 0090](adr/0090-macos-file-open-events.md)).
+- [x] Восстановление окна из трея при открытии файла из Проводника Windows
+      ([#131](https://github.com/SecurityTrip/Birchpad/issues/131), [ADR 0056](adr/0056-system-tray-on-windows-and-macos.md)).
 - [x] Показывать уведомления на корейском и принимать новые переводы без обновления клиента
       ([ADR 0081](adr/0081-independent-announcements.md)).
 - [ ] Release 0.9.7: обновить журнал изменений, документацию и версии crate.

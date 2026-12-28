@@ -524,7 +524,7 @@ fn forward_secondary_file_events(address: Address) {
 }
 
 /// Opens queued file events and later launches in this window and brings it to the front.
-fn serve_open_requests(
+pub fn serve_open_requests(
     mut requests: futures::channel::mpsc::UnboundedReceiver<CommandLine>,
     window: AnyWindowHandle,
     workspace: Entity<Workspace>,
@@ -539,6 +539,18 @@ fn serve_open_requests(
                         print.detach();
                     }
                 });
+                #[cfg(windows)]
+                {
+                    // Even GPUI activation can unminimize a window for a background request.
+                    if request.minimized || request.quick_print {
+                        return;
+                    }
+                    if !request.files.is_empty()
+                        && let Err(error) = tray::restore(window)
+                    {
+                        eprintln!("tray: {error:#}");
+                    }
+                }
                 window.activate_window();
             });
             if opened.is_err() {
