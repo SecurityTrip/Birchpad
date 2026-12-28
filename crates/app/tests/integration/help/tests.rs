@@ -1,5 +1,5 @@
 use birchpad_commands::Invocation;
-use birchpad_config::UpdateMode;
+use birchpad_config::{UpdateMode, UserState};
 use gpui_kit::TestAppContext;
 
 use crate::workspace::open_workspace;
@@ -174,14 +174,26 @@ fn a_proxy_set_by_policy_cannot_be_changed(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn notification_center_opens_from_help_while_receiving_is_disabled(cx: &mut TestAppContext) {
     let (workspace, cx) = open_workspace(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.toml");
     cx.update(|_, cx| {
         let state = cx.global_mut::<AppState>();
         state.settings.network.announcements = false;
+        state.paths.user_data = Some(dir.path().to_owned());
         let feed = serde_json::from_str(
             r#"{
             "schema":2,"revision":1,"expires":200,"announcements":[{
                 "id":"thanks-100","starts":100,"expires":150,
-                "text":{"en":{"title":"Milestone","body":"Thank you!"}}
+                "text":{
+                    "en":{"title":"Milestone","body":"Thank you!"},
+                    "ko":{"title":"첫 이정표","body":"함께해 주셔서 감사합니다!"}
+                }
+            },{
+                "id":"release","starts":100,"expires":150,
+                "text":{
+                    "en":{"title":"New release","body":"Read the release notes."},
+                    "pt-BR":{"title":"Nova versão","body":"Leia as notas da versão."}
+                }
             }]
         }"#,
         )
@@ -191,13 +203,25 @@ fn notification_center_opens_from_help_while_receiving_is_disabled(cx: &mut Test
             platform: None,
             channel: None,
         };
-        assert_eq!(state.state.announcements.apply(&feed, &client, 100), 1);
+        assert_eq!(state.state.announcements.apply(&feed, &client, 100), 2);
+        state.state.save(&path).unwrap();
+        let restored = UserState::load(&path);
+        assert_eq!(restored.announcements, state.state.announcements);
+        state.state = restored;
     });
+    birchpad_i18n::set_language("ko");
+    cx.simulate_accessibility_activation();
     run(&workspace, "help.notifications", cx);
-    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
-    cx.update(|_, cx| {
+    cx.update(|window, cx| {
+        assert!(window.has_active_dialog(cx));
+        let tree = window.debug_a11y_tree_json().unwrap();
+        assert!(tree.contains("첫 이정표") && tree.contains("함께해 주셔서 감사합니다!"));
+        assert!(tree.contains("New release") && tree.contains("Read the release notes."));
+        assert!(!tree.contains("Milestone") && !tree.contains("Nova versão"));
         let inbox = &AppState::global(cx).state.announcements;
         assert_eq!(inbox.unread(), 0);
-        assert_eq!(inbox.entries().len(), 1);
+        assert_eq!(inbox.entries().len(), 2);
+        assert_eq!(*inbox, UserState::load(&path).announcements);
     });
+    birchpad_i18n::set_language("en");
 }

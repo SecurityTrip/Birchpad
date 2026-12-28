@@ -20,9 +20,8 @@ same response contract. The public endpoint does not need access to signing keys
   including expiry extension and withdrawal. Never reuse a revision for different content.
 - `expires`: UTC Unix seconds; the feed is invalid at or after this timestamp.
 - `announcements`: up to 32 live or scheduled notices. Each has a stable `id`,
-  `starts` (inclusive), `expires` (exclusive) and a `text` map keyed by
-  `en`, `ru`, `de`, `es`, or `fr`. English is required as a fallback.
-  Each translation has a title (96 characters) and plain-text body (1200 characters).
+  `starts` (inclusive), `expires` (exclusive) and a `text` map keyed by language
+  tag. Every notice must include `text.en`.
   `level` is `info` (default) or `important`. Optional `action` is one of
   `releases`, `discussions`, or `homepage`. The client supplies the destination
   and opens it only on a click; a feed cannot supply a URL or run a command.
@@ -35,6 +34,26 @@ same response contract. The public endpoint does not need access to signing keys
   successful check. Do not also list an ID as active. Keep revoked IDs in subsequent
   revisions long enough for offline installations to return. Omission or expiry
   alone does not erase delivered history. Editing a delivered ID does not mark it unread.
+
+### Translations
+
+Publish all translations in the same signed feed. The notification center looks
+up the current interface language locally whenever it displays a card, including
+one in saved history. For example, a Korean interface uses `text.ko` if present
+and `text.en` otherwise. The other current interface languages are `en`, `ru`,
+`de`, `es` and `fr`.
+
+Starting with 0.9.7, the publisher can add translations such as `ja`, `it`,
+`pt-BR` and `zh-Hans` without a client update. Clients retain every translation
+and match tags exactly. Use ASCII letters for the language and separate any
+additional alphanumeric subtags with hyphens. There is no translation count
+limit. The entire signed envelope must fit in 128 KiB.
+
+Every translation must contain exactly two nonblank plain-text strings, `title`
+(up to 96 Unicode scalar values) and `body` (up to 1200). Only the body may
+contain line feeds. Other control characters and bidirectional formatting
+characters U+202A–U+202E and U+2066–U+2069 are forbidden. Invalid translations
+still invalidate the feed, even when the interface does not use them.
 
 ## Sign and publish in Spring
 

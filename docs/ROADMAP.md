@@ -1320,6 +1320,8 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
 
 - [x] Open files sent by macOS Finder on cold and warm launches
       ([#127](https://github.com/SecurityTrip/Birchpad/issues/127), [ADR 0090](adr/0090-macos-file-open-events.md)).
+- [x] Show notifications in Korean and keep accepting new translations without a client update
+      ([ADR 0081](adr/0081-independent-announcements.md)).
 - [ ] Release 0.9.7: finalize the changelog, documentation and crate versions.
 
 ### Release 1.0.0

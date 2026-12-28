@@ -6,6 +6,11 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
+### Added
+
+- The notification center shows Korean translations in new and saved notices
+  when the interface is in Korean. Notices without a Korean translation use English.
+
 ### Security
 
 - Fix [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html)
@@ -15,6 +20,8 @@ version's release notes from its section here.
 
 ### Fixed
 
+- Keep receiving notifications when the publisher adds translations for languages
+  the interface does not yet support.
 - Wait for the file to load before starting the PlantUML preview so the first
   drawing uses the document's includes and reports errors on the correct lines.
 - Open files from Finder and Open With on macOS, including when Birchpad has not yet started

@@ -230,6 +230,8 @@ fn conditional_get_sends_no_install_data_and_accepts_304() {
                 "installid",
                 "cookie:",
                 "authorization:",
+                "accept-language:",
+                "locale=",
                 "version=",
                 "platform=",
             ] {
