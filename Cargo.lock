@@ -1193,7 +1193,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-tray"
-version = "0.9.5"
+version = "0.9.7"
 dependencies = [
  "anyhow",
  "birchpad-tray",

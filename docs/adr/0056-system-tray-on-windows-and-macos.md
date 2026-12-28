@@ -23,6 +23,9 @@ there, so Birchpad calls each platform itself, as it does for Always on Top
   Minimized (`WM_SIZE` with `SIZE_MINIMIZED`, after GPUI has seen it), the window is hidden and
   an icon added with `Shell_NotifyIconW`: the executable's icon resource 1, "Birchpad" as its
   tooltip. A click on it removes the icon, restores the window and brings it to the front.
+  Opening a file in a running instance also posts a restore request to the hidden window.
+  The subclass handles it after the GPUI update so that synchronous resize and focus events
+  can reach GPUI. A visible window keeps its current placement.
   When Explorer starts again (`TaskbarCreated`) the icon is added again; when the window is
   destroyed, it is removed with the subclass.
 - **macOS**: the window's `NSWindowDidMiniaturizeNotification` hides the application, takes it

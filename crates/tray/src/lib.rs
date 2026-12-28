@@ -73,6 +73,22 @@ pub fn send(window: &impl HasWindowHandle) -> Result<()> {
     }
 }
 
+/// Ask the Windows tray to show a hidden window. GPUI activation alone only restores
+/// minimized windows, and does not remove the notification icon.
+#[cfg(windows)]
+pub fn restore(window: &impl HasWindowHandle) -> Result<()> {
+    #[cfg(feature = "test-support")]
+    {
+        let _ = window;
+        IN_TRAY.set(false);
+        Ok(())
+    }
+    #[cfg(not(feature = "test-support"))]
+    {
+        native::restore(raw(window)?)
+    }
+}
+
 #[cfg(not(feature = "test-support"))]
 fn raw(window: &impl HasWindowHandle) -> Result<raw_window_handle::RawWindowHandle> {
     // The trait's handle, not GPUI's own `window_handle`.
@@ -133,14 +149,17 @@ mod native {
         RemoveWindowSubclass, SetWindowSubclass, Shell_NotifyIconW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        IDI_APPLICATION, LoadIconW, RegisterWindowMessageW, SIZE_MINIMIZED, SW_HIDE, SW_RESTORE,
-        SetForegroundWindow, ShowWindow, WM_APP, WM_LBUTTONUP, WM_NCDESTROY, WM_RBUTTONUP, WM_SIZE,
+        IDI_APPLICATION, IsIconic, IsWindowVisible, LoadIconW, PostMessageW,
+        RegisterWindowMessageW, SIZE_MINIMIZED, SW_HIDE, SW_RESTORE, SW_SHOW, SetForegroundWindow,
+        ShowWindow, WM_APP, WM_LBUTTONUP, WM_NCDESTROY, WM_RBUTTONUP, WM_SIZE,
     };
 
     /// The id of Birchpad's subclass of GPUI's window procedure, and of its icon.
     const ID: usize = 0xB12C;
     /// The message the icon sends the window when clicked.
     const TRAY_MESSAGE: u32 = WM_APP + 0x42;
+    /// Restore outside the GPUI update, as ShowWindow can synchronously trigger window callbacks.
+    const RESTORE_MESSAGE: u32 = WM_APP + 0x43;
 
     fn hwnd(handle: RawWindowHandle) -> Result<HWND> {
         let RawWindowHandle::Win32(handle) = handle else {
@@ -167,6 +186,24 @@ mod native {
         // The icon's clicks come to the subclass.
         watch(handle)?;
         to_tray(hwnd);
+        Ok(())
+    }
+
+    fn hidden(hwnd: HWND) -> bool {
+        // SAFETY: this is the live main window on its own thread.
+        #[allow(unsafe_code)]
+        unsafe {
+            IsWindowVisible(hwnd) == 0
+        }
+    }
+
+    pub(super) fn restore(handle: RawWindowHandle) -> Result<()> {
+        let hwnd = hwnd(handle)?;
+        // SAFETY: the message goes to our subclass on this live window and carries no pointers.
+        #[allow(unsafe_code)]
+        if hidden(hwnd) && unsafe { PostMessageW(hwnd, RESTORE_MESSAGE, 0, 0) } == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
         Ok(())
     }
 
@@ -210,6 +247,10 @@ mod native {
                 }
                 0
             }
+            RESTORE_MESSAGE => {
+                from_tray(hwnd);
+                0
+            }
             WM_NCDESTROY => {
                 remove_icon(hwnd);
                 unsafe { RemoveWindowSubclass(hwnd, Some(subclass), ID) };
@@ -217,10 +258,7 @@ mod native {
             }
             _ if message == taskbar_created() => {
                 // Explorer started again: the icon, if the window is in the tray.
-                // SAFETY: as above.
-                if unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(hwnd) }
-                    == 0
-                {
+                if hidden(hwnd) {
                     add_icon(hwnd);
                 }
                 unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
@@ -285,10 +323,20 @@ mod native {
 
     fn from_tray(hwnd: HWND) {
         remove_icon(hwnd);
+        // Activation or another queued request may already have restored a maximized window.
+        if !hidden(hwnd) {
+            return;
+        }
         // SAFETY: as in `to_tray`.
         #[allow(unsafe_code)]
         unsafe {
-            ShowWindow(hwnd, SW_RESTORE);
+            // Close to tray only hides the window. SW_RESTORE would unmaximize it.
+            let command = if IsIconic(hwnd) != 0 {
+                SW_RESTORE
+            } else {
+                SW_SHOW
+            };
+            ShowWindow(hwnd, command);
             SetForegroundWindow(hwnd);
         }
     }
