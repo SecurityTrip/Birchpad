@@ -1,0 +1,15 @@
+[package]
+name = "gpui_platform_linux"
+version = "0.3.0+birchpad"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[features]
+default = ["wayland", "x11"]
+wayland = ["fast/wayland"]
+x11 = ["fast/x11"]
+test-support = ["fast/test-support"]
+
+[dependencies]
+fast = { package = "gpui-fast-linux", version = "0.1.24", default-features = false }

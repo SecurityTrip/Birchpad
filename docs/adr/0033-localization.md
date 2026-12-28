@@ -21,8 +21,8 @@ interface.
 - **A crate of its own, `birchpad-i18n`,** holds the locales, their parsing, `t!`, plural forms
   and the language in use, with no window, so that every crate translates its texts.
 - **Locales are YAML files** in `crates/i18n/locales`, built into the program: `en.yaml` has
-  every key and is the reference; `ru.yaml` translates them. A key a language lacks shows in
-  English. Arguments are named (`{name}`), so a translation may put them in any order.
+  every key and is the reference; `de.yaml`, `es.yaml`, `fr.yaml`, `ru.yaml` and `ko.yaml`
+  translate them. A key a language lacks shows in English. Arguments are named (`{name}`), so a translation may put them in any order.
 - **Plural forms** are a mapping of CLDR's forms (`one`, `few`, `many`, `other`) with
   `{count}`; `plural.<noun>` holds the counted nouns of the find panel and the search results.
 - **Data gets keys from its ids:** command titles are `command.<id>` (menus without their own
@@ -40,7 +40,7 @@ interface.
   arguments, every `t!` key of the code of every crate is in `en.yaml`, every command, menu label and panel has
   its text.
 - **`appearance.language`:** `auto` (the default) follows the system's language
-  (`sys-locale`); `en`, `de`, `es`, `fr` and `ru` choose one. Preferences > Appearance
+  (`sys-locale`); `en`, `de`, `es`, `fr`, `ru` and `ko` choose one. Preferences > Appearance
   changes it at once. Spanish (since 0.8.2) uses the CLDR integer categories: `one` for 1,
   `many` for nonzero multiples of a million, and `other` for the rest.
 - **Notepad++'s translations are read, not bundled.** Its `nativeLang` files (`localization/

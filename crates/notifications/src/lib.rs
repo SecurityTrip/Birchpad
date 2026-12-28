@@ -203,6 +203,16 @@ fn valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
+// Check the shape of a language tag independently of the languages built into the UI.
+fn valid_language_tag(tag: &str) -> bool {
+    tag.split('-').enumerate().all(|(index, part)| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphabetic() || (index > 0 && b.is_ascii_digit()))
+    })
+}
+
 fn valid_text(value: &str, max: usize, multiline: bool) -> bool {
     !value.trim().is_empty()
         && value.chars().count() <= max
@@ -237,9 +247,8 @@ fn validate(feed: &Feed) -> Result<(), String> {
             || item.starts >= item.expires
             || item.expires > feed.expires
             || !item.text.contains_key("en")
-            || item.text.len() > 5
             || item.text.iter().any(|(lang, copy)| {
-                !matches!(lang.as_str(), "en" | "ru" | "de" | "es" | "fr")
+                !valid_language_tag(lang)
                     || !valid_text(&copy.title, 96, false)
                     || !valid_text(&copy.body, 1200, true)
             })

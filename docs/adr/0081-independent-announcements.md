@@ -22,6 +22,25 @@ archive clearing. The application shows an unread count and, if its window is ac
 an in-app prompt when new items arrive. Plain-text notices may offer only fixed
 project links, with no executable actions, web content or OS push notifications.
 
+Starting with 0.9.7, translation keys in schema 2 are independent of the
+interface languages built into a client. Restricting the keys or their count to
+those languages meant that adding a translation could break delivery of every
+notice in the shared feed. The client verifies the original signed payload,
+validates every translation under the same rules and keeps the full `text` map
+in local history. The 128 KiB envelope limit still applies.
+
+The center selects the exact current interface language at display time and
+falls back to the required `en` entry. This works for Korean (`ko`) and for
+saved notices received before a language change. Clients running 0.9.7 or
+later accept new languages without an update or a locale in the request.
+
+Versions 0.9.3–0.9.6 reject an entire feed containing an unfamiliar language
+before applying audience rules or withdrawals. While those clients still need
+delivery, the shared feed must use only `en`, `ru`, `de`, `es` and `fr`.
+Publish Korean and other new tags only when the minimum supported client
+for notification delivery is 0.9.7. See the
+[rollout instructions](../../packaging/announcements/README.md#rollout-on-the-shared-feed).
+
 The authenticated admin UI publishes a versioned feed. Spring validates and signs
 it using a notification-only secret, then stores the published envelope and ETag
 in one transaction. The public route only reads the result. See the

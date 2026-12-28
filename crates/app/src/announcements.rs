@@ -395,6 +395,7 @@ fn show(window: &mut Window, cx: &mut App) {
                     div().px_1().border_b_1().border_color(border)
                 };
                 let rows = card
+                    .id(entry.notice.id.clone())
                     .debug_selector(|| "notification-center-card".into())
                     .flex()
                     .flex_col()
@@ -403,7 +404,7 @@ fn show(window: &mut Window, cx: &mut App) {
                     .child(
                         div()
                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                            .child(copy.title.clone()),
+                            .child(gpui_kit::text!(copy.title.clone())),
                     )
                     .child(
                         div()
@@ -419,7 +420,7 @@ fn show(window: &mut Window, cx: &mut App) {
                                 .child(t!("announcements.archived"))
                             }),
                     )
-                    .child(div().min_w_0().child(copy.body.clone()));
+                    .child(div().min_w_0().child(gpui_kit::text!(copy.body.clone())));
                 let link = entry
                     .notice
                     .action

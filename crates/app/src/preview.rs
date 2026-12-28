@@ -377,6 +377,12 @@ impl Preview {
     }
 
     fn update_text(&mut self, buffer: &Entity<Buffer>, cx: &mut Context<Self>) {
+        // A .puml path can create a preview before the background read finishes.
+        // Only start PlantUML on the loaded document, even when it really is empty.
+        // finish_loading notifies our buffer observer.
+        if self.kind == PreviewKind::PlantUml && buffer.read(cx).loading_progress().is_some() {
+            return;
+        }
         let doc = buffer.read(cx).doc();
         let state = (
             buffer.read(cx).document_version(),
@@ -503,6 +509,12 @@ impl Preview {
             }
         }
         cx.notify();
+    }
+
+    /// Whether a PlantUML run has been scheduled or is in progress (for tests).
+    #[cfg(feature = "test-support")]
+    pub fn drawing(&self) -> bool {
+        matches!(&self.content, Content::PlantUml(diagrams) if diagrams.drawing.is_some())
     }
 
     /// Whether the diagrams are being dragged with the mouse (for tests).

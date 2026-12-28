@@ -20,9 +20,8 @@ same response contract. The public endpoint does not need access to signing keys
   including expiry extension and withdrawal. Never reuse a revision for different content.
 - `expires`: UTC Unix seconds; the feed is invalid at or after this timestamp.
 - `announcements`: up to 32 live or scheduled notices. Each has a stable `id`,
-  `starts` (inclusive), `expires` (exclusive) and a `text` map keyed by
-  `en`, `ru`, `de`, `es`, or `fr`. English is required as a fallback.
-  Each translation has a title (96 characters) and plain-text body (1200 characters).
+  `starts` (inclusive), `expires` (exclusive) and a `text` map keyed by language
+  tag. Every notice must include `text.en`.
   `level` is `info` (default) or `important`. Optional `action` is one of
   `releases`, `discussions`, or `homepage`. The client supplies the destination
   and opens it only on a click; a feed cannot supply a URL or run a command.
@@ -36,11 +35,50 @@ same response contract. The public endpoint does not need access to signing keys
   revisions long enough for offline installations to return. Omission or expiry
   alone does not erase delivered history. Editing a delivered ID does not mark it unread.
 
+### Rollout on the shared feed
+
+While clients running 0.9.3–0.9.6 need to receive notices or withdrawals,
+**use only `en`, `ru`, `de`, `es` and `fr`** in every notice on
+`GET /v1/announcements`. English is required. The
+[six-language example](thanks-100.example.json) is **for 0.9.7+ only**.
+To use it during the transition, remove `text.ko` before signing. Korean
+interfaces will display the English translation.
+
+All clients receive the same signed bytes. Versions 0.9.3–0.9.6 validate the
+entire feed before filtering by audience. Setting `audience.version` to
+`>=0.9.7` cannot protect older clients. Even one notice with just `en` and
+`ko` makes them reject the whole revision, including unrelated notices and
+every withdrawal.
+
+Publish `ko` or other new tags on this route only once the minimum supported
+client for notification delivery is 0.9.7. If an expanded feed goes live too
+early, remove unsupported translations from every notice, retain withdrawals,
+increase the revision and sign the corrected feed before republishing.
+
+### Translations
+
+Birchpad 0.9.7+ retains every translation and selects the exact interface
+language locally whenever it displays a card, including one in saved history.
+A Korean interface uses `text.ko` when present and `text.en` otherwise.
+
+These clients accept additional translations such as `ja`, `it`, `pt-BR` and
+`zh-Hans` without a client update. Use ASCII letters for the language and
+separate any additional alphanumeric subtags with hyphens. There is no
+translation count limit. The entire signed envelope must fit in 128 KiB.
+
+Every translation must contain exactly two nonblank plain-text strings, `title`
+(up to 96 Unicode scalar values) and `body` (up to 1200). Only the body may
+contain line feeds. Other control characters and bidirectional formatting
+characters U+202A–U+202E and U+2066–U+2069 are forbidden. Invalid translations
+still invalidate the feed, even when the interface does not use them.
+
 ## Sign and publish in Spring
 
-1. Only a privileged administrator may publish. Build and validate the entire
-   feed (see the [example](thanks-100.example.json)), including a new, strictly
-   increasing revision. Check the claimed count is installations, not downloads.
+1. Only a privileged administrator may publish. Check the
+   [rollout requirements](#rollout-on-the-shared-feed) before using the
+   [0.9.7+ example](thanks-100.example.json). Build and validate the entire
+   feed with a new, strictly increasing revision. Check the claimed count is
+   installations, not downloads.
 2. Serialize the payload once. Sign the ASCII domain `birchpad-announcements-v2`,
    followed by one NUL byte, followed by the exact UTF-8 bytes of the payload.
    Use Ed25519, and put the standard padded Base64 signature in `signatures`.
@@ -59,7 +97,8 @@ required part of publication from the admin UI.
 
 ## Test the center locally on Windows
 
-From the repository root in PowerShell, create a temporary feed from the example:
+Use the [0.9.7+ example](thanks-100.example.json) to test Korean locally.
+Run these commands in PowerShell from the repository root.
 
 ```powershell
 $env:BIRCHPAD_DEBUG_NOTIFICATIONS = Join-Path $env:TEMP 'birchpad-notifications.json'

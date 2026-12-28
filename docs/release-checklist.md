@@ -41,6 +41,8 @@ desktops are welcome but not required.
       offers the download page.
 - [ ] Linux: the binary starts from the ZIP on X11 and on Wayland; with the desktop file
       installed, the launcher shows the icon
+- [ ] On macOS, double-click a text file or use Finder > Open With with Birchpad fully quit,
+      then open a second file while it runs; both become tabs, with session restore on and off.
 - [ ] Opening a file from Explorer, Finder or the file manager while Birchpad runs opens it in
       the running window
 
@@ -148,3 +150,8 @@ desktops are welcome but not required.
 - [ ] Windows and macOS: with Preferences > MISC > Minimize to system tray, minimizing the window
       takes it off the taskbar (out of the Dock) to an icon in the notification area (the menu
       bar), and a click on the icon brings it back; `-systemtray` starts it there
+- [ ] On Windows, minimize to the tray and double-click a text file in Explorer. The same
+      window comes to the front with the file selected and the tray icon disappears.
+      With Close to tray enabled, maximize the window before closing it with ×. Use
+      Open with > Birchpad on an already open file. The window must return maximized
+      with that file selected and the tray icon gone.
