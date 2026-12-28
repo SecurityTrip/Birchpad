@@ -60,6 +60,68 @@ fn the_window_is_watched_and_sent_to_the_tray(cx: &mut TestAppContext) {
     assert!(tray::IN_TRAY.with(std::cell::Cell::get));
 }
 
+#[cfg(windows)]
+#[gpui_kit::test]
+fn a_forwarded_file_brings_the_window_back_from_the_tray(cx: &mut TestAppContext) {
+    use crate::workspace::{active_text, tab_names};
+    use birchpad_cli::CommandLine;
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("notes.txt");
+    std::fs::write(&file, "from Explorer").unwrap();
+    let request = CommandLine {
+        files: vec![file],
+        ..Default::default()
+    };
+    let (workspace, cx) = open_workspace(cx);
+    let (sender, requests) = futures::channel::mpsc::unbounded();
+    cx.update(|window, cx| {
+        birchpad::serve_open_requests(requests, window.window_handle(), workspace.clone(), cx);
+        cx.global_mut::<AppState>().settings.misc.close_to_tray = CloseToTray::Tray;
+    });
+    let forward = |command, cx: &mut VisualTestContext| {
+        sender.unbounded_send(command).unwrap();
+        cx.run_until_parked();
+    };
+
+    assert!(!close(&workspace, cx));
+    cx.deactivate_window();
+    assert!(tray::IN_TRAY.get());
+    forward(request.clone(), cx);
+    assert!(!tray::IN_TRAY.get());
+    assert!(cx.update(|window, _| window.is_window_active()));
+    assert_eq!(active_text(&workspace, cx), "from Explorer");
+
+    // A background request should not take the window out of the tray.
+    tray::apply(true);
+    cx.update(|window, _| tray::send(window).unwrap());
+    cx.deactivate_window();
+    for background in [
+        CommandLine {
+            minimized: true,
+            ..request.clone()
+        },
+        CommandLine {
+            quick_print: true,
+            ..request.clone()
+        },
+    ] {
+        forward(background, cx);
+        assert!(tray::IN_TRAY.get());
+        assert!(!cx.update(|window, _| window.is_window_active()));
+    }
+
+    // Opening an already loaded file must also restore the window.
+    forward(request.clone(), cx);
+    assert!(!tray::IN_TRAY.get());
+    assert!(cx.update(|window, _| window.is_window_active()));
+
+    // A further launch while visible keeps the same tab.
+    forward(request, cx);
+    assert!(!tray::IN_TRAY.get());
+    assert_eq!(tab_names(&workspace, cx), ["notes.txt"]);
+}
+
 use birchpad::close_to_tray::{Closing, closing};
 use birchpad_config::CloseToTray;
 

@@ -150,3 +150,6 @@ desktops are welcome but not required.
 - [ ] Windows and macOS: with Preferences > MISC > Minimize to system tray, minimizing the window
       takes it off the taskbar (out of the Dock) to an icon in the notification area (the menu
       bar), and a click on the icon brings it back; `-systemtray` starts it there
+- [ ] On Windows, minimize to the tray and double-click a text file in Explorer. The same
+      window comes to the front with the file selected and the tray icon disappears.
+      Repeat with Close to tray and Open with > Birchpad, including an already open file.
