@@ -31,8 +31,15 @@ in local history. The 128 KiB envelope limit still applies.
 
 The center selects the exact current interface language at display time and
 falls back to the required `en` entry. This works for Korean (`ko`) and for
-saved notices received before a language change. The publisher can add new
-languages without a client release or a locale in the request.
+saved notices received before a language change. Clients running 0.9.7 or
+later accept new languages without an update or a locale in the request.
+
+Versions 0.9.3–0.9.6 reject an entire feed containing an unfamiliar language
+before applying audience rules or withdrawals. While those clients still need
+delivery, the shared feed must use only `en`, `ru`, `de`, `es` and `fr`.
+Publish Korean and other new tags only when the minimum supported client
+for notification delivery is 0.9.7. See the
+[rollout instructions](../../packaging/announcements/README.md#rollout-on-the-shared-feed).
 
 The authenticated admin UI publishes a versioned feed. Spring validates and signs
 it using a notification-only secret, then stores the published envelope and ETag
