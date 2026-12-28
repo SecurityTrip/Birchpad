@@ -7,6 +7,10 @@ pub struct Calls {
     pub downloads: usize,
     pub installs: usize,
     pub fail_next: bool,
+    pub fail_spawn: bool,
+    pub fail_install: bool,
+    pub undetected: bool,
+    pub events: Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
 }
 
 impl Global for Calls {}
@@ -32,8 +36,28 @@ pub(super) fn prepare(
     }
 }
 
-pub(super) fn launch(cx: &mut App, _: Prepared, _: Arc<AtomicBool>) -> Task<bool> {
-    cx.default_global::<Calls>().installs += 1;
-    eligibility::simulate(cx, Some(Action::Launch));
+pub(super) fn launch(
+    cx: &mut App,
+    _: Prepared,
+    _: Arc<AtomicBool>,
+    offer: Option<Offer>,
+) -> Task<bool> {
+    if let Some(offer) = &offer {
+        offer.before_spawn();
+    }
+    let calls = cx.default_global::<Calls>();
+    if calls.fail_spawn {
+        return Task::ready(false);
+    }
+    calls.installs += 1;
+    if let Some(offer) = &offer {
+        offer.started();
+    }
+    if calls.fail_install {
+        return Task::ready(false);
+    }
+    if !calls.undetected {
+        eligibility::simulate(cx, Some(Action::Launch));
+    }
     Task::ready(true)
 }

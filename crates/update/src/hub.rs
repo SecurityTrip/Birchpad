@@ -27,6 +27,11 @@ const HOSTS: &[&str] = &[
     "github-releases.githubusercontent.com",
 ];
 
+/// This ephemeral ID belongs to one offer, irrespective of the editor's install ID.
+pub fn new_offer_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -363,13 +368,25 @@ impl Prepared {
 
     /// Runs only after a separate confirmation in the editor.
     pub fn launch(self, cancelled: &AtomicBool) -> Result<(), String> {
+        self.launch_observed(cancelled, || {}, || {})
+    }
+
+    /// Hooks run on the launching thread, after final verification and after successful spawn.
+    pub fn launch_observed(
+        self,
+        cancelled: &AtomicBool,
+        before_spawn: impl FnOnce(),
+        started: impl FnOnce(),
+    ) -> Result<(), String> {
         #[cfg(all(windows, target_arch = "x86_64"))]
         {
             self.launch_with(cancelled, now, |path| {
-                let status = std::process::Command::new(path)
-                    .current_dir(path.parent().ok_or("missing temporary directory")?)
-                    .status()
-                    .map_err(message)?;
+                let mut command = std::process::Command::new(path);
+                command.current_dir(path.parent().ok_or("missing temporary directory")?);
+                before_spawn();
+                let mut process = command.spawn().map_err(message)?;
+                started();
+                let status = process.wait().map_err(message)?;
                 if !status.success() {
                     return Err("Hub Setup did not finish".into());
                 }
@@ -378,7 +395,7 @@ impl Prepared {
         }
         #[cfg(not(all(windows, target_arch = "x86_64")))]
         {
-            let _ = cancelled;
+            let _ = (cancelled, before_spawn, started);
             Err("unsupported Hub installer platform".into())
         }
     }

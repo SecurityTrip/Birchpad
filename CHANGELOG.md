@@ -12,6 +12,11 @@ version's release notes from its section here.
   can offer Hub once per profile. The offer is off by default. Declining leaves
   Birchpad and its updates unchanged ([ADR 0091](docs/adr/0091-optional-birch-hub.md)).
 
+- With installation statistics enabled, Birchpad reports the Hub offer and its
+  outcome using a random offer ID. For seven days on Windows, Hub can report
+  opening its panel and launching the editor from that offer. The two apps
+  keep separate installation IDs. See [Privacy](PRIVACY.md) for both switches.
+
 ## [0.9.7] - 2026-12-28
 
 ### Added

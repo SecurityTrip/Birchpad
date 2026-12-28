@@ -11,7 +11,37 @@ use birchpad::workspace::Workspace;
 use birchpad_commands::Invocation;
 use gpui_kit::{Entity, MouseButton, TestAppContext, VisualTestContext, component::WindowExt as _};
 
+use serde_json::{Value, json};
+
 use crate::workspace::{active_text, click_on, open_workspace};
+
+fn events(cx: &mut VisualTestContext) -> Vec<Value> {
+    cx.update(|_, cx| cx.global::<Calls>().events.lock().unwrap().clone())
+}
+
+fn names(cx: &mut VisualTestContext) -> Vec<String> {
+    events(cx)
+        .iter()
+        .map(|e| e["event"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn offer_id(events: &[Value], source: &str, platform: &str) -> String {
+    let id = events[0]["offerId"].as_str().unwrap();
+    assert_eq!(id.len(), 36);
+    assert_eq!(&id[14..15], "4");
+    assert!(matches!(id.as_bytes()[19], b'8' | b'9' | b'a' | b'b'));
+    for event in events {
+        assert_eq!(
+            event,
+            &json!({
+                "offerId": id, "source": source, "platform": platform,
+                "version": birchpad::help::VERSION, "event": event["event"],
+            })
+        );
+    }
+    id.to_owned()
+}
 
 fn setup(
     action: Action,
@@ -26,7 +56,7 @@ fn setup(
     });
     let (workspace, cx) = open_workspace(cx);
     cx.update(|_, cx| {
-        cx.global_mut::<AppState>().paths.user_data = Some(dir.path().to_owned());
+        cx.global_mut::<AppState>().paths.user_data = Some(dir.path().canonicalize().unwrap());
         eligibility::simulate(cx, Some(action));
         cx.set_global(Calls::default());
     });
@@ -77,6 +107,7 @@ fn offer_follows_default_app_and_does_not_block_editing(cx: &mut TestAppContext)
     assert!(cx.has_pending_prompt());
     assert!(cx.debug_bounds("hub-accept").is_none());
     assert!(!dir.path().join("hub-offer-1.0.0.shown").exists());
+    assert!(events(cx).is_empty());
     cx.simulate_prompt_answer("Not Now");
     settle(cx);
     assert!(cx.debug_bounds("hub-accept").is_some());
@@ -118,6 +149,16 @@ fn signed_file_requires_a_second_action_and_retry_is_explicit(cx: &mut TestAppCo
     assert!(cx.debug_bounds("hub-run").is_some());
     click("hub-dismiss", cx);
     assert_eq!(calls(cx), (2, 0));
+    assert_eq!(
+        names(cx),
+        [
+            "shown",
+            "accepted",
+            "download_failed",
+            "downloaded",
+            "cancelled"
+        ]
+    );
     assert!(help(&workspace, cx));
     click("hub-accept", cx);
     assert_eq!(calls(cx), (3, 0));
@@ -144,6 +185,20 @@ fn no_opening_the_website_until_the_explicit_action(cx: &mut TestAppContext) {
     click("hub-accept", cx);
     assert_eq!(cx.opened_url().as_deref(), Some("https://birchpad.ru/hub/"));
     birchpad_i18n::set_language("en");
+    assert_eq!(
+        names(cx),
+        [
+            "shown",
+            "accepted",
+            "page_opened",
+            "shown",
+            "accepted",
+            "page_opened"
+        ]
+    );
+    let log = events(cx);
+    let first = offer_id(&log[..3], "automatic", "linux-x64");
+    assert_ne!(first, offer_id(&log[3..], "help", "linux-x64"));
 }
 
 #[gpui_kit::test]
@@ -177,6 +232,7 @@ fn installed_or_unconfigured_hub_never_prompts(cx: &mut TestAppContext) {
     start(&workspace, cx);
     assert!(!help(&workspace, cx));
     assert!(!dir.path().join("hub-offer-1.0.0.shown").exists());
+    assert!(events(cx).is_empty());
     assert_eq!(calls(cx), (0, 0));
 }
 
@@ -188,10 +244,12 @@ fn restoring_from_tray_offers_once_and_closing_means_no_download(cx: &mut TestAp
     cx.simulate_visibility_change(WindowVisibility::Hidden);
     start(&workspace, cx);
     assert!(!shown.exists());
+    assert!(events(cx).is_empty());
     assert_eq!(calls(cx), (0, 0));
     cx.simulate_visibility_change(WindowVisibility::Visible);
     settle(cx);
     assert!(shown.exists());
+    assert_eq!(names(cx), ["shown"]);
     assert!(cx.debug_bounds("hub-accept").is_some());
     cx.update(|window, cx| {
         let note = window.notifications(cx)[0].clone();
@@ -204,6 +262,7 @@ fn restoring_from_tray_offers_once_and_closing_means_no_download(cx: &mut TestAp
     assert!(cx.debug_bounds("hub-accept").is_none());
     assert_eq!(calls(cx), (0, 0));
     assert!(cx.opened_url().is_none());
+    assert_eq!(names(cx), ["shown", "dismissed"]);
 }
 
 #[gpui_kit::test]
@@ -217,4 +276,120 @@ fn help_before_startup_counts_as_the_first_visible_offer(cx: &mut TestAppContext
     assert!(help(&workspace, cx));
     assert!(cx.debug_bounds("hub-accept").is_some());
     assert_eq!(calls(cx), (0, 0));
+}
+
+#[gpui_kit::test]
+fn conversion_starts_at_display_and_hands_off_only_after_confirmation(cx: &mut TestAppContext) {
+    let (dir, workspace, cx) = setup(Action::Setup, cx);
+    let marker = dir.path().join("Birch/HubOffer/v1.json");
+    cx.update(|_, cx| {
+        cx.global_mut::<AppState>().state.updates.install_id = Some("editor-id".into())
+    });
+    start(&workspace, cx);
+    click("hub-dismiss", cx);
+    assert_eq!(names(cx), ["shown", "declined"]);
+    assert!(help(&workspace, cx));
+    click("hub-accept", cx);
+    assert!(!marker.exists());
+    click("hub-run", cx);
+    click("hub-dismiss", cx);
+    assert!(help(&workspace, cx)); // Launch the installed Hub without creating a new offer.
+    assert_eq!(
+        names(cx),
+        [
+            "shown",
+            "declined",
+            "shown",
+            "accepted",
+            "downloaded",
+            "setup_started",
+            "installed"
+        ]
+    );
+    let log = events(cx);
+    let first = offer_id(&log[..2], "automatic", "windows-x64");
+    let second = offer_id(&log[2..], "help", "windows-x64");
+    assert_ne!(first, second);
+    let handoff: Value = serde_json::from_slice(&std::fs::read(&marker).unwrap()).unwrap();
+    assert_eq!(
+        handoff,
+        json!({
+            "offerId": second, "source": "help", "platform": "windows-x64",
+            "version": birchpad::help::VERSION, "createdAt": handoff["createdAt"],
+        })
+    );
+    assert!(handoff["createdAt"].as_u64().unwrap() > 0);
+    cx.update(|_, cx| {
+        assert_eq!(
+            AppState::global(cx).state.updates.install_id.as_deref(),
+            Some("editor-id")
+        );
+        cx.global_mut::<AppState>().settings.network.online_features = false;
+        birchpad::updates::forget_install_id_when_off(cx);
+    });
+    settle(cx);
+    assert!(!marker.exists());
+}
+
+#[gpui_kit::test]
+fn setup_failure_or_missing_installation_clears_the_marker(cx: &mut TestAppContext) {
+    let (dir, workspace, cx) = setup(Action::Setup, cx);
+    for failure in ["spawn", "exit", "detect"] {
+        cx.update(|_, cx| {
+            cx.set_global(Calls {
+                fail_spawn: failure == "spawn",
+                fail_install: failure == "exit",
+                undetected: failure == "detect",
+                ..Calls::default()
+            })
+        });
+        assert!(help(&workspace, cx));
+        click("hub-accept", cx);
+        click("hub-run", cx);
+        assert!(!dir.path().join("Birch/HubOffer/v1.json").exists());
+        let mut expected = vec!["shown", "accepted", "downloaded"];
+        if failure != "spawn" {
+            expected.push("setup_started");
+        }
+        expected.push("setup_failed");
+        assert_eq!(names(cx), expected);
+        click("hub-dismiss", cx);
+    }
+}
+
+#[gpui_kit::test]
+fn disabling_statistics_invalidates_the_whole_offer_even_if_reenabled(cx: &mut TestAppContext) {
+    let (dir, workspace, cx) = setup(Action::Setup, cx);
+    start(&workspace, cx);
+    for statistics in [false, true] {
+        cx.update(|_, cx| {
+            cx.global_mut::<AppState>().settings.updates.statistics = statistics;
+            birchpad::updates::forget_install_id_when_off(cx);
+        });
+    }
+    click("hub-accept", cx);
+    click("hub-run", cx);
+    assert_eq!(calls(cx), (1, 1));
+    assert_eq!(names(cx), ["shown"]);
+    assert!(!dir.path().join("Birch/HubOffer/v1.json").exists());
+}
+
+#[gpui_kit::test]
+fn policy_mirror_update_mode_and_statistics_suppress_events(cx: &mut TestAppContext) {
+    let (dir, workspace, cx) = setup(Action::Page, cx);
+    for policy in ["mirror", "off", "statistics"] {
+        cx.update(|_, cx| {
+            let settings = &mut cx.global_mut::<AppState>().settings.updates;
+            *settings = Default::default();
+            match policy {
+                "mirror" => settings.url = Some("https://internal.invalid/update.json".into()),
+                "off" => settings.mode = birchpad_config::UpdateMode::Off,
+                _ => settings.statistics = false,
+            }
+        });
+        assert!(help(&workspace, cx));
+        click("hub-accept", cx);
+        assert!(events(cx).is_empty());
+        assert!(!dir.path().join("Birch").exists());
+    }
 }

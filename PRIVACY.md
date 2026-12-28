@@ -2,13 +2,12 @@
 
 English · [Русский](PRIVACY.ru.md)
 
-Birchpad collects no personal data. It has no crash reporting and no accounts, and your
+Birchpad has no crash reporting or accounts. Your
 local documents, sessions and backups stay on your computer. Sessions and backups are in
 Birchpad's data folder (or, in portable mode, the `data` folder next to it). The large-file
 viewer reads bounded ranges from the local source without making a temporary copy of the file.
-Its update checks send install statistics, which
-say which copy of Birchpad asks and nothing about you; they are described
-[below](#install-statistics), and one setting turns them off.
+[Install statistics](#install-statistics) cover update checks and the optional Hub offer.
+You can turn them off with one setting.
 
 ## Network requests
 
@@ -47,8 +46,13 @@ Birchpad connects to the network for updates, project notifications, and the ope
 - **Downloading updates**: with `updates.mode = "auto"` (the default), a copy installed with the
   per-user Windows installer downloads the package of a newer version, from the address the
   manifest lists (GitHub's release downloads).
-- **Optional Birch Hub**. Showing or closing the offer makes no Hub requests and
-  records no metrics. The local marker `hub-offer-1.0.0.shown` prevents repeats.
+- **Optional Birch Hub**. A local `hub-offer-1.0.0.shown` file prevents repeat
+  automatic offers. With installation statistics enabled, Birchpad reports the
+  offer, its outcome and download or setup steps to
+  `https://api.birchpad.ru/v2/products/birch-hub/conversion`. Each event includes
+  a random ID for this offer, the source (automatic or Help), the event name,
+  the editor version and platform. It contains no installation ID, file names,
+  URLs from your workspace or error text. An offer does not fetch the catalog.
   On eligible Windows x64 builds, **Install Birch Hub** requests the signed catalog
   from `https://api.birchpad.ru/v2/catalog`, with an optional GitHub Releases fallback,
   then downloads Setup from GitHub. These requests send no `installId` or install
@@ -56,6 +60,13 @@ Birchpad connects to the network for updates, project notifications, and the ope
   to prevent rollback. Running Setup requires a second confirmation. The macOS and
   Linux download page opens in your browser only on request. Hub runs separately
   with its own update settings.
+  For Windows Setup a temporary receipt in
+  `%LOCALAPPDATA%\Birch\HubOffer\v1.json` lets Hub use the same offer ID for
+  seven days. With Hub statistics enabled it can report opening the panel and
+  launching the editor. This does not link the apps’ permanent installation IDs.
+  The server counts each reported stage once per offer and keeps aggregated
+  results after the measurement window. Turn off `updates.statistics` to disable
+  offer reporting in Birchpad. Hub has a separate statistics switch.
 - **Installing PlantUML**: when you click Install PlantUML in the preview of a PlantUML
   document (or View > Preview > Install PlantUML), Birchpad downloads PlantUML and the Java that
   runs it from a release of its repository on GitHub (`plantuml-*`), once. With

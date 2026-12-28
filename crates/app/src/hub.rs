@@ -1,5 +1,10 @@
 //! Optional, local Hub offer. The editor's update and announcement channels are independent.
+mod conversion;
 pub mod eligibility;
+mod marker;
+
+pub(crate) use conversion::settings_changed;
+use conversion::{Event, Offer, Source};
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -34,7 +39,7 @@ pub(crate) fn register_commands(registry: &mut CommandRegistry) {
                         workspace.admin_editor,
                         window.is_visible() && window.is_window_active(),
                     );
-                    present(action, window, cx);
+                    present(action, Source::Help, window, cx);
                 }
             }
             None => anyhow::bail!("{}", t!("hub.unavailable")),
@@ -71,7 +76,7 @@ pub fn startup(workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut A
                             && !showing(cx)
                             && let Some(action) = eligibility::claim(cx, false, true)
                         {
-                            present(action, window, cx);
+                            present(action, Source::Automatic, window, cx);
                         }
                     });
                 };
@@ -95,12 +100,14 @@ fn showing(cx: &App) -> bool {
         .is_some_and(|card| !matches!(card.read(cx).stage, Stage::Closed))
 }
 
-fn present(action: Action, window: &mut Window, cx: &mut App) {
+fn present(action: Action, source: Source, window: &mut Window, cx: &mut App) {
     if showing(cx) {
         return;
     }
     let card = cx.new(|_| Card {
         stage: Stage::Offer(action),
+        source: Some(source),
+        offer: None,
         cancelled: Arc::new(AtomicBool::new(false)),
     });
     let weak = card.downgrade();
@@ -114,7 +121,8 @@ fn present(action: Action, window: &mut Window, cx: &mut App) {
             .title(t!("hub.title"))
             .content(move |_, _, _| card.clone().into_any_element())
             .on_close(move |_, cx| {
-                weak.update(cx, |card, _| card.stop()).ok();
+                weak.update(cx, |card, cx| card.close(Event::Dismissed, cx))
+                    .ok();
             }),
         cx,
     );
@@ -122,6 +130,8 @@ fn present(action: Action, window: &mut Window, cx: &mut App) {
 
 struct Card {
     stage: Stage,
+    source: Option<Source>,
+    offer: Option<Offer>,
     cancelled: Arc<AtomicBool>,
 }
 
@@ -157,8 +167,25 @@ impl Card {
         self.stage = Stage::Closed;
     }
 
-    fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn record(&self, event: Event, cx: &App) {
+        if let Some(offer) = &self.offer {
+            offer.record(event, cx);
+        }
+    }
+
+    fn close(&mut self, choice: Event, cx: &App) {
+        match self.stage {
+            Stage::Offer(_) => self.record(choice, cx),
+            Stage::Download(_) | Stage::Failed | Stage::Ready(_) => {
+                self.record(Event::Cancelled, cx)
+            }
+            Stage::Running | Stage::Notice(_) | Stage::Closed => {}
+        }
         self.stop();
+    }
+
+    fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close(Event::Declined, cx);
         window.remove_notification::<Card>(cx);
     }
 
@@ -178,11 +205,16 @@ impl Card {
             self.notice(t!("hub.unavailable"), cx);
             return;
         }
+        if matches!(self.stage, Stage::Offer(_)) {
+            self.record(Event::Accepted, cx);
+        }
         match expected {
             Action::Page => {
                 let page = eligibility::page(birchpad_i18n::language() == "ru");
-                self.dismiss(window, cx);
+                self.stop();
+                window.remove_notification::<Card>(cx);
                 cx.open_url(page);
+                self.record(Event::PageOpened, cx);
             }
             Action::Setup => self.download(cx),
             Action::Launch => {}
@@ -229,8 +261,14 @@ impl Card {
                     Stage::Notice(t!("hub.unavailable"))
                 } else {
                     match result {
-                        Ok(prepared) => Stage::Ready(Box::new(prepared)),
-                        Err(_) => Stage::Failed,
+                        Ok(prepared) => {
+                            card.record(Event::Downloaded, cx);
+                            Stage::Ready(Box::new(prepared))
+                        }
+                        Err(_) => {
+                            card.record(Event::DownloadFailed, cx);
+                            Stage::Failed
+                        }
                     }
                 };
                 cx.notify();
@@ -252,7 +290,8 @@ impl Card {
             return;
         };
         cx.notify();
-        let job = backend::launch(cx, *prepared, self.cancelled.clone());
+        let offer = self.offer.clone().filter(|o| o.permitted(cx));
+        let job = backend::launch(cx, *prepared, self.cancelled.clone(), offer);
         // Keep the operation alive even if the user closes the notification.
         // A second Help invocation must not start another installation.
         let this = cx.entity();
@@ -261,8 +300,13 @@ impl Card {
             this.update(cx, |card, cx| {
                 if matches!(card.stage, Stage::Running) {
                     let text = if ok && eligibility::available(cx, false) == Some(Action::Launch) {
+                        card.record(Event::Installed, cx);
                         t!("hub.installed")
                     } else {
+                        if let Some(offer) = card.offer.clone() {
+                            cx.background_spawn(async move { offer.clear() }).detach();
+                        }
+                        card.record(Event::SetupFailed, cx);
                         t!("hub.install-failed")
                     };
                     card.notice(text, cx);
@@ -281,7 +325,16 @@ fn button(id: &'static str, label: String) -> Button {
 }
 
 impl Render for Card {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A pending notification in the tray is not an impression. Consume the
+        // source once, even when statistics are disabled at the time of display.
+        if let Stage::Offer(action) = self.stage
+            && window.is_visible()
+            && window.is_window_active()
+            && let Some(source) = self.source.take()
+        {
+            self.offer = Offer::begin(source, action, cx);
+        }
         let mut body = div().flex().flex_col().gap_2().w_full().min_w_0();
         let mut actions = div().flex().flex_wrap().gap_1().items_center();
         let mut dismiss = Some(t!("hub.cancel"));
@@ -380,8 +433,29 @@ mod backend {
             )
         })
     }
-    pub(super) fn launch(cx: &App, prepared: Prepared, cancelled: Arc<AtomicBool>) -> Task<bool> {
-        cx.background_spawn(async move { prepared.launch(&cancelled).is_ok() })
+    pub(super) fn launch(
+        cx: &App,
+        prepared: Prepared,
+        cancelled: Arc<AtomicBool>,
+        offer: Option<Offer>,
+    ) -> Task<bool> {
+        cx.background_spawn(async move {
+            prepared
+                .launch_observed(
+                    &cancelled,
+                    || {
+                        if let Some(offer) = &offer {
+                            offer.before_spawn();
+                        }
+                    },
+                    || {
+                        if let Some(offer) = &offer {
+                            offer.started();
+                        }
+                    },
+                )
+                .is_ok()
+        })
     }
 }
 

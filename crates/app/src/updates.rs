@@ -283,6 +283,7 @@ pub fn now() -> u64 {
 /// Deletes the install id from `state.toml` once statistics are off (ADR 0064), so that turning
 /// them on again makes a new one that nothing ties to it.
 pub fn forget_install_id_when_off(cx: &mut App) {
+    crate::hub::settings_changed(cx);
     let state = AppState::global(cx);
     if !state.settings.updates.statistics && state.state.updates.install_id.is_some() {
         AppState::update_state(cx, |state, _| state.updates.install_id = None);

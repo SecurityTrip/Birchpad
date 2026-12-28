@@ -11,10 +11,32 @@ Claim `hub-offer-1.0.0.shown` by exclusive creation in the user data directory o
 when eligible to show the card. This avoids races between profile writers. If the
 claim fails, skip the automatic offer. Skip elevated and administrator sessions,
 portable copies, MSI, unsupported targets, disabled online features and installations
-where Hub is already present. Showing or declining the offer sends no requests or
-metrics. Help can open an installed Hub from a recognized local path with `--show`.
+where Hub is already present. Showing or declining the offer never requests a catalog or an installer.
+Help can open an installed Hub from a recognized local path with `--show`.
 When online features are disabled it also passes `--offline`. Hub has its own process
 and update settings. An existing instance retains its mode.
+
+## Measuring the offer
+
+When install statistics and online features are allowed, the editor can report
+the visible offer, decisions, download and Setup outcomes separately from feed
+requests. The report goes to `POST /v2/products/birch-hub/conversion`. It only
+contains a random per-offer UUID v4, event, source (automatic or help), editor
+version and platform. The request carries no persistent install ID. Failure
+to record an event must not block a decision, download or installation.
+Opening an already installed Hub from Help is not an offer.
+
+For confirmed Windows Setup, the editor writes a short-lived local receipt at
+`%LOCALAPPDATA%\Birch\HubOffer\v1.json`. It contains the four offer attributes
+and a creation time in Unix seconds. It contains no command or executable path.
+A successful setup requires successful completion and local detection.
+With its own statistics enabled, Hub can report that a user opened its panel
+or launched the editor during the next seven days. The background tray process
+alone does not count. Desktop page links on macOS and Linux carry no offer ID.
+
+The server requires a shown event, deduplicates stages and separates unfinished
+windows from complete seven-day groups. The result measures observed actions,
+not unique users. A missing report cannot establish that the user declined.
 
 ## Delivery and rollback
 

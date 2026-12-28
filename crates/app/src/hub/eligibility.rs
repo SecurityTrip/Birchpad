@@ -89,6 +89,10 @@ pub fn available(cx: &App, admin_editor: bool) -> Option<Action> {
     Some(action)
 }
 
+pub(super) fn elevated() -> bool {
+    system::elevated()
+}
+
 pub fn launch(cx: &App) -> Result<()> {
     anyhow::ensure!(!system::elevated(), "elevated process");
     system::launch(cx)
@@ -205,6 +209,10 @@ mod system {
 
 // Only inspect fixed locations. Neither an XML field nor a URL can become a command.
 fn plain_file(path: &Path) -> bool {
+    plain(path, false)
+}
+
+pub(super) fn plain(path: &Path, directory: bool) -> bool {
     use std::path::Component;
     if !path.is_absolute()
         || path
@@ -240,7 +248,7 @@ fn plain_file(path: &Path) -> bool {
                         return false;
                     }
                 }
-                if part == path {
+                if part == path && !directory {
                     meta.is_file()
                 } else {
                     meta.is_dir()
