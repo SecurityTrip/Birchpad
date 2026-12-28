@@ -1103,6 +1103,285 @@ fn a_second_launch_hands_its_files_to_the_first() {
     );
 }
 
+// The real LaunchServices document-open event, not an argv or synthetic callback test.
+// The bundle has its own unique identifier and portable data; no file associations change.
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_open_with_opens_files_on_cold_and_warm_launches() {
+    for remember in [true, false] {
+        let install = Install::with_settings(&format!("[session]\nremember = {remember}\n"));
+        let bundle = install.path("BirchpadFinderTest.app");
+        let contents = bundle.join("Contents");
+        let macos = contents.join("MacOS");
+        fs::create_dir_all(&macos).unwrap();
+        let executable = macos.join("birchpad");
+        fs::copy(&install.exe, &executable).unwrap();
+        // Keep the signed bundle immutable; the portable settings seeded by the CLI are
+        // also the settings directory for the LaunchServices launch.
+        let settings = format!(
+            "-settingsDir={}",
+            install.path(birchpad_config::PORTABLE_DATA_DIR).display()
+        );
+        let identifier = format!(
+            "io.github.securitytrip.birchpad.finder-test.{}",
+            install
+                .dir
+                .path()
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .trim_start_matches('.')
+        );
+        let plist = include_str!("../../../packaging/macos/Info.plist")
+            .replace("io.github.securitytrip.birchpad", &identifier)
+            .replace("@VERSION@", env!("CARGO_PKG_VERSION"));
+        fs::write(contents.join("Info.plist"), plist).unwrap();
+        assert!(
+            Command::new("codesign")
+                .args(["--force", "--sign", "-"])
+                .arg(&bundle)
+                .status()
+                .unwrap()
+                .success()
+        );
+
+        let cold = install.path("лог с пробелом #%.txt");
+        let second = install.path("second.txt");
+        let warm = install.path("warm.txt");
+        let forced = install.path("forced #%.txt");
+        let forced_second = install.path("forced-second.txt");
+        fs::write(&forced, "forced").unwrap();
+        fs::write(&forced_second, "forced second").unwrap();
+        fs::write(install.path("restored.txt"), "restored").unwrap();
+        fs::write(&cold, "cold").unwrap();
+        fs::write(&second, "second").unwrap();
+        fs::write(&warm, "warm").unwrap();
+        // Seed the previous session via the ordinary CLI path.
+        install.run(
+            &["restored.txt"],
+            r#"
+            [[step]]
+            command = "file.exit"
+        "#,
+        );
+        let script_path = install.path("finder.toml");
+        fs::write(
+            &script_path,
+            r#"
+            [[step]]
+            wait = 1500
+            [[step]]
+            report = "cold.json"
+            [[step]]
+            wait_for_file = "warm-sent"
+            [[step]]
+            wait = 1500
+            [[step]]
+            report = "warm.json"
+            [[step]]
+            wait_for_file = "repeat-sent"
+            [[step]]
+            wait = 1500
+            [[step]]
+            report = "repeat.json"
+            [[step]]
+            wait_for_file = "forced-sent"
+            [[step]]
+            wait = 1500
+            [[step]]
+            report = "forced.json"
+            [[step]]
+            command = "file.exit"
+        "#,
+        )
+        .unwrap();
+        let log = install.path("finder-stderr.txt");
+        let child = Command::new("open")
+            .args(["-W", "-n", "-a"])
+            .arg(&bundle)
+            .arg("--env")
+            .arg(format!("BIRCHPAD_E2E_SCRIPT={}", script_path.display()))
+            .args(["--stdout", "/dev/null", "--stderr"])
+            .arg(&log)
+            .arg(&cold)
+            .arg(&second)
+            .arg("--args")
+            .arg(&settings)
+            .spawn()
+            .unwrap();
+        let mut run = Running {
+            child,
+            log,
+            dir: install.dir.path().to_owned(),
+            started: Instant::now(),
+        };
+        run.wait_for("cold.json");
+        let sent = Command::new("open")
+            .arg("-a")
+            .arg(&bundle)
+            .arg(&warm)
+            .status()
+            .unwrap();
+        fs::write(install.path("warm-sent"), "").unwrap();
+        run.wait_for("warm.json");
+        let repeated = Command::new("open")
+            .arg("-a")
+            .arg(&bundle)
+            .arg(&cold)
+            .status()
+            .unwrap();
+        fs::write(install.path("repeat-sent"), "").unwrap();
+        run.wait_for("repeat.json");
+
+        // -n forces a second process; unlike the warm event above, it must pass through IPC.
+        // If the second process opens a workspace of its own, this script leaves a report.
+        let unexpected = install.path("secondary.toml");
+        fs::write(
+            &unexpected,
+            r#"
+            [[step]]
+            report = "unexpected-secondary.json"
+            [[step]]
+            command = "file.exit"
+            "#,
+        )
+        .unwrap();
+        let secondary_log = install.path("secondary-stderr.txt");
+        let secondary = Command::new("open")
+            .args(["-W", "-n", "-a"])
+            .arg(&bundle)
+            .arg("--env")
+            .arg(format!("BIRCHPAD_E2E_SCRIPT={}", unexpected.display()))
+            .args(["--stdout", "/dev/null", "--stderr"])
+            .arg(&secondary_log)
+            .arg(&forced)
+            .arg(&forced_second)
+            .arg("--args")
+            .arg(&settings)
+            .spawn()
+            .unwrap();
+        Running {
+            child: secondary,
+            log: secondary_log,
+            dir: install.dir.path().to_owned(),
+            started: Instant::now(),
+        }
+        .wait();
+        assert!(!install.path("unexpected-secondary.json").exists());
+        fs::write(install.path("forced-sent"), "").unwrap();
+        let reports = run.wait();
+        assert!(sent.success() && repeated.success());
+        let cold_report = reports.get("cold.json");
+        let cold_tabs = tabs(&cold_report);
+        if remember {
+            assert!(cold_tabs.contains(&tab("restored.txt", "restored", false)));
+        } else {
+            assert!(!cold_tabs.iter().any(|(name, _, _)| name == "restored.txt"));
+        }
+        assert!(cold_tabs.contains(&tab("лог с пробелом #%.txt", "cold", false)));
+        assert!(cold_tabs.contains(&tab("second.txt", "second", false)));
+        let warm_report = reports.get("warm.json");
+        let warm_tabs = tabs(&warm_report);
+        assert!(warm_tabs.contains(&tab("warm.txt", "warm", false)));
+        let repeat_report = reports.get("repeat.json");
+        let repeat_tabs = tabs(&repeat_report);
+        assert_eq!(warm_tabs, repeat_tabs);
+        assert_eq!(
+            repeat_tabs
+                .iter()
+                .filter(|(name, _, _)| name == "лог с пробелом #%.txt")
+                .count(),
+            1
+        );
+        assert!(cold_tabs.iter().all(|tab| warm_tabs.contains(tab)));
+        assert_eq!(
+            repeat_report["active"]
+                .as_u64()
+                .map(|i| repeat_tabs[i as usize].0.as_str()),
+            Some("лог с пробелом #%.txt")
+        );
+        let forced_tabs = tabs(&reports.get("forced.json"));
+        assert_eq!(forced_tabs.len(), repeat_tabs.len() + 2);
+        assert!(repeat_tabs.iter().all(|tab| forced_tabs.contains(tab)));
+        assert_eq!(
+            forced_tabs
+                .iter()
+                .filter(|row| **row == tab("forced #%.txt", "forced", false))
+                .count(),
+            1
+        );
+        assert_eq!(
+            forced_tabs
+                .iter()
+                .filter(|row| **row == tab("forced-second.txt", "forced second", false))
+                .count(),
+            1
+        );
+
+        if remember {
+            // Capture the actual IPC requests as well: tab deduplication must not hide
+            // duplicate handoffs. The stub owns a distinct settings directory/socket.
+            let capture = install.path("ipc-capture");
+            fs::create_dir_all(&capture).unwrap();
+            fs::copy(
+                install
+                    .path(birchpad_config::PORTABLE_DATA_DIR)
+                    .join("settings.toml"),
+                capture.join("settings.toml"),
+            )
+            .unwrap();
+            let address = birchpad_cli::Address::for_installation(&capture);
+            let birchpad_cli::Instance::Primary(server) =
+                birchpad_cli::start(&address, &birchpad_cli::CommandLine::default())
+            else {
+                panic!("could not listen on the isolated IPC capture socket");
+            };
+            let (send, receive) = std::sync::mpsc::channel();
+            server.serve(move |request| {
+                let _ = send.send(request);
+            });
+            let capture_log = install.path("capture-stderr.txt");
+            let child = Command::new("open")
+                .args(["-W", "-n", "-a"])
+                .arg(&bundle)
+                .arg("--env")
+                .arg(format!("BIRCHPAD_E2E_SCRIPT={}", unexpected.display()))
+                .args(["--stdout", "/dev/null", "--stderr"])
+                .arg(&capture_log)
+                .arg(&forced)
+                .arg(&forced_second)
+                .arg("--args")
+                .arg(format!("-settingsDir={}", capture.display()))
+                .spawn()
+                .unwrap();
+            Running {
+                child,
+                log: capture_log,
+                dir: install.dir.path().to_owned(),
+                started: Instant::now(),
+            }
+            .wait();
+            assert!(!install.path("unexpected-secondary.json").exists());
+            let mut delivered = Vec::new();
+            while let Ok(request) = receive.recv_timeout(Duration::from_millis(500)) {
+                delivered.extend(
+                    request
+                        .files
+                        .into_iter()
+                        .map(|file| file.canonicalize().unwrap()),
+                );
+            }
+            assert_eq!(
+                delivered,
+                [
+                    forced.canonicalize().unwrap(),
+                    forced_second.canonicalize().unwrap()
+                ]
+            );
+        }
+    }
+}
+
 #[test]
 fn unsaved_text_comes_back_after_the_process_is_killed() {
     let install = Install::with_settings("[session]\nbackup-interval-seconds = 1\n");
