@@ -79,6 +79,9 @@ mod hex_editor;
 #[path = "hex_view/tests.rs"]
 mod hex_view;
 
+mod hub;
+mod hub_eligibility;
+
 #[path = "i18n/tests.rs"]
 mod i18n;
 

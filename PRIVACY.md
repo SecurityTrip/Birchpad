@@ -47,6 +47,15 @@ Birchpad connects to the network for updates, project notifications, and the ope
 - **Downloading updates**: with `updates.mode = "auto"` (the default), a copy installed with the
   per-user Windows installer downloads the package of a newer version, from the address the
   manifest lists (GitHub's release downloads).
+- **Optional Birch Hub**. Showing or closing the offer makes no Hub requests and
+  records no metrics. The local marker `hub-offer-1.0.0.shown` prevents repeats.
+  On eligible Windows x64 builds, **Install Birch Hub** requests the signed catalog
+  from `https://api.birchpad.ru/v2/catalog`, with an optional GitHub Releases fallback,
+  then downloads Setup from GitHub. These requests send no `installId` or install
+  statistics. The latest accepted checkpoint stays in `hub-install/catalog.checkpoint`
+  to prevent rollback. Running Setup requires a second confirmation. The macOS and
+  Linux download page opens in your browser only on request. Hub runs separately
+  with its own update settings.
 - **Installing PlantUML**: when you click Install PlantUML in the preview of a PlantUML
   document (or View > Preview > Install PlantUML), Birchpad downloads PlantUML and the Java that
   runs it from a release of its repository on GitHub (`plantuml-*`), once. With
@@ -119,8 +128,10 @@ new one, which nothing ties to the old.
 - `updates.mode = "off"`, in Birchpad's settings, stops the requests for updates, and with them
   the statistics.
 - `updates.mode = "notify"` checks and announces new versions, but downloads nothing.
-- `network.online-features = false` disables SFTP, installing PlantUML and the online list of
-  plugins and dictionaries; combined with updates off, Birchpad makes no network requests.
+- `network.online-features = false` disables SFTP, the Hub installation offer, installing
+  PlantUML and the online list of plugins and dictionaries. With updates off as well,
+  Birchpad makes no network requests. Opening a local Hub passes `--offline` in this mode.
+  An already running Hub keeps its own mode.
 - Administrators can set the same with the `UpdateStatistics` (0 turns the statistics off),
   `UpdateMode` and `OnlineFeatures` policies (the Windows registry), which users cannot
   override; with `UpdateUrl`, update checks go to the administrator's copy of the manifest and

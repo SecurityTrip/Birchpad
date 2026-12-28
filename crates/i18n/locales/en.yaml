@@ -212,6 +212,7 @@ command:
     previous-change: "Previous Change"
   help:
     about: "About Birchpad"
+    birch-hub: "Birch Hub..."
     notifications: "Birchpad Notifications..."
     check-updates: "Check for Updates..."
     command-line: "Command Line Arguments..."
@@ -2172,6 +2173,25 @@ sftp:
   online-disabled: "Remote editing is disabled by the OnlineFeatures policy."
   inexact-decoding: "The remote file cannot be decoded exactly. No edits were made."
   saving: "A remote save is already in progress."
+
+hub:
+  title: "Birch Hub"
+  description: "Birch Hub is a free app manager for Birch tools. Birchpad also works on its own."
+  install: "Install Birch Hub"
+  keep: "Keep only Birchpad"
+  page: "Open the Hub page"
+  downloading: "Downloading Birch Hub…"
+  verify: "Verifying the installer…"
+  cancel: "Cancel"
+  ready: "Verified “{file}”. Run the installer?"
+  run: "Run installer"
+  failed: "Could not download or verify the Birch Hub installer."
+  retry: "Retry"
+  starting: "Starting the Birch Hub installer…"
+  install-failed: "Installation was cancelled or did not finish."
+  launch-failed: "Could not open Birch Hub."
+  installed: "Birch Hub is installed."
+  unavailable: "This build cannot download Birch Hub."
 
 announcements:
   debug-source: "Local debug feed. Messages are not saved."

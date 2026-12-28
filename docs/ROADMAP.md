@@ -1329,6 +1329,9 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
 
 ### Release 1.0.0
 
+- [ ] Verify the optional Birch Hub offer on each target before enabling it
+      ([ADR 0091](adr/0091-optional-birch-hub.md)). Keep unready targets disabled.
+
 - [ ] 7.13 Verified on real systems: input methods (Windows TSF, macOS, IBus/Fcitx), screen
       readers *(from Phase 1)*
 - [ ] Release 1.0.0: the workspace version, `CHANGELOG.md` and this roadmap updated; the

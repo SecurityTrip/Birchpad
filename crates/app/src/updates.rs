@@ -675,7 +675,7 @@ fn failure(version: &Version, cx: &App) -> Option<AnyElement> {
 }
 
 /// A bar `fraction` full; `id` names its parts for tests (`{id}-track`, `{id}-fill`).
-fn bar(fraction: f32, id: &'static str) -> Div {
+pub(crate) fn bar(fraction: f32, id: &'static str) -> Div {
     div()
         .debug_selector(move || format!("{id}-track"))
         .w_full()

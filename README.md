@@ -102,6 +102,15 @@ folder of a portable copy.
 Nightly builds of the next version's branch are published as
 pre-releases; set `updates.channel = "nightly"` to get them as updates.
 
+### Optional Birch Hub integration (1.0.0 in development)
+
+Help > Birch Hub opens an installed Hub. On eligible builds, a one-time offer appears
+after the default editor question. Close it or choose **Keep only Birchpad** to keep
+using the editor with the same update settings. On Windows x64, **Install Birch Hub**
+downloads Setup for verification. **Run installer** is a separate choice. On macOS and
+Linux the offer can open a download page. The offer is disabled by default.
+See [ADR 0091](docs/adr/0091-optional-birch-hub.md).
+
 ## Large and remote files (0.9.0)
 
 - Open or drop a file larger than 2 GiB to read it in a read-only tab. For a smaller file,

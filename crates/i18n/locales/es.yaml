@@ -211,6 +211,7 @@ command:
     previous-change: "Previo Cambio"
   help:
     about: "Acerca de Birchpad"
+    birch-hub: "Birch Hub..."
     notifications: "Notificaciones de Birchpad..."
     check-updates: "Comprobar Actualizaciones..."
     command-line: "Argumentos de Línea de Comandos..."
@@ -2184,6 +2185,25 @@ sftp:
   online-disabled: "La política OnlineFeatures desactiva la edición remota."
   inexact-decoding: "No se puede descodificar con exactitud el archivo remoto. No se hicieron cambios."
   saving: "Ya se está guardando un archivo remoto."
+
+hub:
+  title: "Birch Hub"
+  description: "Birch Hub es un gestor gratuito de aplicaciones de Birch. Birchpad también funciona por separado."
+  install: "Instalar Birch Hub"
+  keep: "Conservar solo Birchpad"
+  page: "Abrir la página de Hub"
+  downloading: "Descargando Birch Hub…"
+  verify: "Verificando el instalador…"
+  cancel: "Cancelar"
+  ready: "Se ha verificado «{file}». ¿Ejecutar el instalador?"
+  run: "Ejecutar el instalador"
+  failed: "No se pudo descargar o verificar el instalador de Birch Hub."
+  retry: "Reintentar"
+  starting: "Iniciando el instalador de Birch Hub…"
+  install-failed: "La instalación se canceló o no se completó."
+  launch-failed: "No se pudo abrir Birch Hub."
+  installed: "Birch Hub está instalado."
+  unavailable: "La descarga de Birch Hub no está disponible en esta compilación."
 
 announcements:
   debug-source: "Canal local de prueba. Los mensajes no se guardan."

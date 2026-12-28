@@ -46,6 +46,18 @@ desktops are welcome but not required.
 - [ ] Opening a file from Explorer, Finder or the file manager while Birchpad runs opens it in
       the running window
 
+## Optional Birch Hub ([ADR 0091](adr/0091-optional-birch-hub.md))
+
+- [ ] Keep each target disabled until its Hub release files and delivery path are verified.
+      Check Windows x64 per-user Setup against the signed Registry catalog and verify the
+      Russian and English download pages for macOS and Linux. Disabling a build flag
+      takes a new build. Withdraw a bad installer with a newer signed catalog.
+- [ ] On fresh and upgraded profiles check the first visible start, after the default editor
+      question. Keep editing, decline, restart and verify no second offer or change to updates.
+      Check tray restore, two instances, portable, MSI, elevated mode and disabled online features.
+- [ ] Verify no Hub traffic before consent. Test cancellation, retry, rejection of expired or
+      modified files, the separate launch confirmation and opening an installed Hub from Help.
+
 ## Updates
 
 - [ ] After publishing the stable release, download `winget-manifests` from its Release workflow.

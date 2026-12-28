@@ -13,6 +13,24 @@ fn has_notepad_plus_plus_top_level_menus() {
 }
 
 #[test]
+fn birch_hub_is_a_single_help_command() {
+    let id = "help.birch-hub";
+    let spec = find(id).expect("Birch Hub belongs to the workspace");
+    assert_eq!(spec.scope, Scope::Workspace);
+    assert_eq!(MenuItem::command(id).label(), Some("Birch Hub..."));
+    let mut locations = Vec::new();
+    for menu in main_menu() {
+        for item in menu.invocations() {
+            if item.command == id {
+                locations.push(menu.title.clone());
+            }
+        }
+    }
+    assert_eq!(locations, ["Help"]);
+    assert!(find("help.birch-hub.").is_none());
+}
+
+#[test]
 fn labels_come_from_the_item_or_the_catalog() {
     let titled = MenuItem::Command {
         invocation: Invocation::new("file.new"),

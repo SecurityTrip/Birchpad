@@ -6,6 +6,12 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
+### Added
+
+- Help > Birch Hub opens a detected Hub installation. Eligible stable 1.0.0 builds
+  can offer Hub once per profile. The offer is off by default. Declining leaves
+  Birchpad and its updates unchanged ([ADR 0091](docs/adr/0091-optional-birch-hub.md)).
+
 ## [0.9.7] - 2026-12-28
 
 ### Added

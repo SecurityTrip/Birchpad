@@ -575,6 +575,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     // plugin.allow-files takes { "plugin": <id>, "allowed": true }
     workspace("plugin.allow-files", "Allow Plugin to Use Files"),
     // Help
+    workspace("help.birch-hub", "Birch Hub..."),
     workspace("help.notifications", "Birchpad Notifications..."),
     workspace("help.check-updates", "Check for Updates..."),
     // From the update dialogs and notifications.

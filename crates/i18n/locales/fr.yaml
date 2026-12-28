@@ -212,6 +212,7 @@ command:
     previous-change: "Modification précédente"
   help:
     about: "À propos de Birchpad"
+    birch-hub: "Birch Hub..."
     notifications: "Notifications de Birchpad..."
     check-updates: "Rechercher des mises à jour..."
     command-line: "Arguments de la ligne de commande..."
@@ -2172,6 +2173,25 @@ sftp:
   online-disabled: "La stratégie OnlineFeatures désactive la modification à distance."
   inexact-decoding: "Impossible de décoder exactement le fichier distant. Aucune modification effectuée."
   saving: "Un enregistrement à distance est déjà en cours."
+
+hub:
+  title: "Birch Hub"
+  description: "Birch Hub permet de gérer gratuitement les applications Birch. Birchpad fonctionne aussi sans Hub."
+  install: "Installer Birch Hub"
+  keep: "Garder uniquement Birchpad"
+  page: "Ouvrir la page de Hub"
+  downloading: "Téléchargement de Birch Hub…"
+  verify: "Vérification du programme d’installation…"
+  cancel: "Annuler"
+  ready: "Le fichier « {file} » a été vérifié. Lancer l’installation ?"
+  run: "Lancer l’installation"
+  failed: "Impossible de télécharger ou de vérifier le programme d’installation de Birch Hub."
+  retry: "Réessayer"
+  starting: "Démarrage du programme d’installation de Birch Hub…"
+  install-failed: "L’installation a été annulée ou n’a pas abouti."
+  launch-failed: "Impossible d’ouvrir Birch Hub."
+  installed: "Birch Hub est installé."
+  unavailable: "Cette version ne permet pas de télécharger Birch Hub."
 
 announcements:
   debug-source: "Flux de test local. Les messages ne sont pas enregistrés."

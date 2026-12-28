@@ -57,6 +57,7 @@ pub fn register_commands(registry: &mut CommandRegistry) {
         open_proxy(window, cx);
         Ok(())
     });
+    crate::hub::register_commands(registry);
     crate::updates::register_commands(registry);
     crate::announcements::register_commands(registry);
 }
