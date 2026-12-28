@@ -6,7 +6,12 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-28
+
 ### Added
+
+- Korean interface localization in Preferences > Appearance > Interface language
+  ([#128](https://github.com/SecurityTrip/Birchpad/pull/128)).
 
 - The notification center shows Korean translations in new and saved notices
   when the interface is in Korean. Notices without a Korean translation use English.
@@ -1329,7 +1334,8 @@ The first release: a Notepad++-like editor for Windows, Linux and macOS.
   entirely (`updates.mode = "off"`).
 - Nightly builds of `main` on the nightly channel.
 
-[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.6...HEAD
+[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.7...HEAD
+[0.9.7]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.3...v0.9.4
