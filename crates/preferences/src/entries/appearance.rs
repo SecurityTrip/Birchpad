@@ -26,6 +26,7 @@ pub(super) const ENTRIES: &[Entry] = &[
             ("es", "Español"),
             ("fr", "Français"),
             ("ru", "Русский"),
+            ("ko", "한국어"),
         ]),
     ),
     entry(
