@@ -152,4 +152,6 @@ desktops are welcome but not required.
       bar), and a click on the icon brings it back; `-systemtray` starts it there
 - [ ] On Windows, minimize to the tray and double-click a text file in Explorer. The same
       window comes to the front with the file selected and the tray icon disappears.
-      Repeat with Close to tray and Open with > Birchpad, including an already open file.
+      With Close to tray enabled, maximize the window before closing it with ×. Use
+      Open with > Birchpad on an already open file. The window must return maximized
+      with that file selected and the tray icon gone.

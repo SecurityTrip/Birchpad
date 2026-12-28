@@ -149,9 +149,9 @@ mod native {
         RemoveWindowSubclass, SetWindowSubclass, Shell_NotifyIconW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        IDI_APPLICATION, IsWindowVisible, LoadIconW, PostMessageW, RegisterWindowMessageW,
-        SIZE_MINIMIZED, SW_HIDE, SW_RESTORE, SetForegroundWindow, ShowWindow, WM_APP, WM_LBUTTONUP,
-        WM_NCDESTROY, WM_RBUTTONUP, WM_SIZE,
+        IDI_APPLICATION, IsIconic, IsWindowVisible, LoadIconW, PostMessageW,
+        RegisterWindowMessageW, SIZE_MINIMIZED, SW_HIDE, SW_RESTORE, SW_SHOW, SetForegroundWindow,
+        ShowWindow, WM_APP, WM_LBUTTONUP, WM_NCDESTROY, WM_RBUTTONUP, WM_SIZE,
     };
 
     /// The id of Birchpad's subclass of GPUI's window procedure, and of its icon.
@@ -330,7 +330,13 @@ mod native {
         // SAFETY: as in `to_tray`.
         #[allow(unsafe_code)]
         unsafe {
-            ShowWindow(hwnd, SW_RESTORE);
+            // Close to tray only hides the window. SW_RESTORE would unmaximize it.
+            let command = if IsIconic(hwnd) != 0 {
+                SW_RESTORE
+            } else {
+                SW_SHOW
+            };
+            ShowWindow(hwnd, command);
             SetForegroundWindow(hwnd);
         }
     }
