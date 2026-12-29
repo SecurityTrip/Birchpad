@@ -55,8 +55,11 @@ desktops are welcome but not required.
 - [ ] On fresh and upgraded profiles check the first visible start, after the default editor
       question. Keep editing, decline, restart and verify no second offer or change to updates.
       Check tray restore, two instances, portable, MSI, elevated mode and disabled online features.
-- [ ] Verify no Hub traffic before consent. Test cancellation, retry, rejection of expired or
-      modified files, the separate launch confirmation and opening an installed Hub from Help.
+- [ ] Verify that the offer fetches neither the catalog nor Setup before consent.
+      With installation statistics enabled, displaying the offer can send a `shown` event.
+      Disable statistics and verify that the editor sends no offer events.
+- [ ] Test cancellation, retry, rejection of expired or modified files, the separate
+      launch confirmation and opening an installed Hub from Help.
 
 ## Updates
 

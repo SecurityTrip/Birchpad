@@ -6,16 +6,29 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
-### Added
+## [1.0.0] - 2026-12-29
 
-- Help > Birch Hub opens a detected Hub installation. Eligible stable 1.0.0 builds
-  can offer Hub once per profile. The offer is off by default. Declining leaves
-  Birchpad and its updates unchanged ([ADR 0091](docs/adr/0091-optional-birch-hub.md)).
+### Optional Birch Hub
 
-- With installation statistics enabled, Birchpad reports the Hub offer and its
-  outcome using a random offer ID. For seven days on Windows, Hub can report
-  opening its panel and launching the editor from that offer. The two apps
-  keep separate installation IDs. See [Privacy](PRIVACY.md) for both switches.
+Birchpad 1.0.0 can open [Birch Hub](https://github.com/SecurityTrip/birch-hub/releases/tag/v0.1.0),
+a free launcher for Birch apps. You can keep using and updating Birchpad on its own.
+
+- On Windows x64, Birchpad installed for the current user offers Hub once per profile
+  when the editor window is visible. You can keep editing, close the card or
+  choose **Keep only Birchpad**. Your update settings stay the same.
+- **Install Birch Hub** downloads the installer after you choose it. Birchpad
+  checks the signed catalog, file size and SHA-256 before offering **Run installer**.
+  Running Setup requires a separate confirmation.
+- **Help → Birch Hub** opens an installed Hub. Portable, MSI and elevated sessions
+  skip the automatic offer. You can also download Hub separately for macOS and Linux.
+
+### Installation statistics
+
+Installation statistics are on by default. Birchpad reports the offer and its outcome
+using a random ID for that offer. For seven days on Windows, Hub can report opening
+the panel and launching the editor. The two apps keep separate installation IDs.
+See [privacy settings](https://github.com/SecurityTrip/Birchpad/blob/v1.0.0/PRIVACY.md)
+for how to turn reporting off in either app.
 
 ## [0.9.7] - 2026-12-28
 
@@ -1345,7 +1358,8 @@ The first release: a Notepad++-like editor for Windows, Linux and macOS.
   entirely (`updates.mode = "off"`).
 - Nightly builds of `main` on the nightly channel.
 
-[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.7...HEAD
+[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.7...v1.0.0
 [0.9.7]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.4...v0.9.5
