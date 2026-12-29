@@ -21,12 +21,22 @@ pub fn register_commands(registry: &mut CommandRegistry) {
 /// At startup: asks whether Birchpad should open text files, unless it does, the user said not
 /// to ask, or the platform leaves it to the user (macOS).
 pub fn offer(window: &mut Window, cx: &mut App) {
+    offer_then(window, cx, |_, _| {});
+}
+
+/// Continue startup only once the default-editor prompt has finished or was skipped.
+pub(crate) fn offer_then(
+    window: &mut Window,
+    cx: &mut App,
+    after: impl FnOnce(&mut Window, &mut App) + 'static,
+) {
     let state = AppState::global(cx);
     if !state.settings.files.offer_default_app
         || state.state.default_app_declined
         || !system::supported()
         || system::is_default("txt")
     {
+        after(window, cx);
         return;
     }
     let answers = [
@@ -48,21 +58,21 @@ pub fn offer(window: &mut Window, cx: &mut App) {
         cx,
     );
     let handle = window.window_handle();
-    cx.spawn(async move |cx| match answer.await.ok() {
-        Some(0) => {
-            cx.update_window(handle, |_, window, cx| {
-                if let Err(error) = set_up(window, cx) {
-                    report_error(&error, window, cx);
+    cx.spawn(async move |cx| {
+        let choice = answer.await.ok();
+        cx.update_window(handle, |_, window, cx| {
+            match choice {
+                Some(0) => {
+                    if let Err(error) = set_up(window, cx) {
+                        report_error(&error, window, cx);
+                    }
                 }
-            })
-            .ok();
-        }
-        Some(2) => {
-            cx.update(|cx| {
-                AppState::update_state(cx, |state, _| state.default_app_declined = true);
-            });
-        }
-        _ => {}
+                Some(2) => AppState::update_state(cx, |state, _| state.default_app_declined = true),
+                _ => {}
+            }
+            after(window, cx);
+        })
+        .ok();
     })
     .detach();
 }

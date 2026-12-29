@@ -636,10 +636,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
+name = "birch-feed"
+version = "0.1.0"
+source = "git+https://github.com/SecurityTrip/birch-kit.git?rev=8990a34241d4b0473ddb51158a89aee4b2aa03e9#8990a34241d4b0473ddb51158a89aee4b2aa03e9"
+dependencies = [
+ "base64 0.23.1",
+ "ed25519-dalek",
+ "hex",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
 name = "birchpad"
-version = "0.9.7"
+version = "1.0.0"
 dependencies = [
  "anyhow",
+ "birch-feed",
  "birchpad",
  "birchpad-cli",
  "birchpad-commands",
@@ -679,7 +696,9 @@ dependencies = [
  "notify",
  "objc2-app-kit 0.3.2",
  "raw-window-handle",
+ "roxmltree 0.21.3",
  "rust-i18n",
+ "rustix",
  "semver",
  "serde",
  "serde_json",
@@ -720,7 +739,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-commands"
-version = "0.9.5"
+version = "1.0.0"
 dependencies = [
  "birchpad-i18n",
  "proptest",
@@ -822,7 +841,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-fuzz"
-version = "0.9.7"
+version = "1.0.0"
 dependencies = [
  "base64 0.23.1",
  "birchpad-cli",
@@ -872,7 +891,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-i18n"
-version = "0.9.7"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "sys-locale",
@@ -1020,7 +1039,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-release-tool"
-version = "0.9.7"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "birchpad-notifications",
@@ -1232,9 +1251,10 @@ dependencies = [
 
 [[package]]
 name = "birchpad-update"
-version = "0.9.6"
+version = "1.0.0"
 dependencies = [
  "base64 0.23.1",
+ "birch-feed",
  "birchpad-config",
  "birchpad-i18n",
  "birchpad-update",
@@ -1247,6 +1267,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "ureq",
+ "url",
  "uuid",
  "velopack",
  "zip",

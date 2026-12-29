@@ -45,6 +45,7 @@ pub mod finder;
 pub mod git;
 pub mod help;
 pub mod hex_view;
+pub mod hub;
 pub mod i18n;
 pub mod incremental;
 pub mod json_xml;
@@ -415,9 +416,6 @@ pub fn run() {
                 if !admin_editor {
                     updates::start_background_checks(window, workspace.downgrade(), cx);
                     announcements::start(window, cx);
-                    window
-                        .update(cx, |_, window, cx| default_app::offer(window, cx))
-                        .ok();
                 }
                 window
                     .update(cx, |_, window, cx| {
@@ -447,6 +445,13 @@ pub fn run() {
                         }
                     })
                     .ok();
+                if !admin_editor && !command_line.quick_print {
+                    window
+                        .update(cx, |_, window, cx| {
+                            hub::startup(workspace.downgrade(), window, cx)
+                        })
+                        .ok();
+                }
                 if command_line.quick_print {
                     let printing = workspace.update(cx, |workspace, _| {
                         std::mem::take(&mut workspace.quick_prints)

@@ -1,5 +1,6 @@
 # Deliberately identical names, symbols, and words. Each line lists the key and locales.
 column-editor-label.format de
+command.help.birch-hub de es fr ru ko
 command.spell.suggestions fr
 command.view.post-it es
 command.view.terminal de es fr
@@ -20,6 +21,7 @@ hex-editor.hex-column de es fr ru ko
 hex-editor.insert es fr ko
 hex-editor.overwrite ko
 hex-editor.text-column de
+hub.title de es fr ru ko
 lsp.error es
 lsp.information de fr
 macros.name de

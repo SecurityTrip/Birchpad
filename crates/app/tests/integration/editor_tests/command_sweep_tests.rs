@@ -42,6 +42,7 @@ const SKIPPED: &[&str] = &[
     "search.go-to",
     "help.check-updates",
     "help.notifications",
+    "help.birch-hub",
     "help.update-now",
     "help.restart-to-update",
     "help.about",

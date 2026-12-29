@@ -1052,6 +1052,7 @@ pub fn main_menu() -> Vec<Menu> {
             cmd("help.manual"),
             cmd("help.forum"),
             Separator,
+            cmd("help.birch-hub"),
             cmd("help.notifications"),
             cmd("help.check-updates"),
             cmd("help.updater-proxy"),

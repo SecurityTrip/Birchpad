@@ -10,6 +10,8 @@ mod catalog;
 #[path = "component/tests.rs"]
 mod component;
 
+mod hub;
+
 #[cfg(all(any(windows, target_os = "macos"), feature = "installer"))]
 #[path = "install/velopack_installer/tests.rs"]
 mod install_velopack_installer;

@@ -208,6 +208,7 @@ command:
     previous-change: "이전 변경"
   help:
     about: "Birchpad 정보"
+    birch-hub: "Birch Hub..."
     notifications: "Birchpad 알림..."
     check-updates: "업데이트 확인..."
     command-line: "명령줄 인수..."
@@ -2163,6 +2164,25 @@ sftp:
   online-disabled: "OnlineFeatures 정책으로 원격 편집이 비활성화되었습니다."
   inexact-decoding: "원격 파일을 정확히 디코딩할 수 없습니다. 편집은 이루어지지 않았습니다."
   saving: "원격 저장이 이미 진행 중입니다."
+hub:
+  title: "Birch Hub"
+  description: "Birch Hub는 Birch 앱을 관리하는 무료 도구입니다. Birchpad는 따로 사용할 수 있습니다."
+  install: "Birch Hub 설치"
+  keep: "Birchpad만 사용"
+  page: "Hub 페이지 열기"
+  downloading: "Birch Hub 다운로드 중…"
+  verify: "설치 프로그램 확인 중…"
+  cancel: "취소"
+  ready: "“{file}” 파일을 확인했습니다. 설치 프로그램을 실행하시겠습니까?"
+  run: "설치 프로그램 실행"
+  failed: "Birch Hub 설치 프로그램을 다운로드하거나 확인할 수 없습니다."
+  retry: "다시 시도"
+  starting: "Birch Hub 설치 프로그램 시작 중…"
+  install-failed: "설치가 취소되었거나 완료되지 않았습니다."
+  launch-failed: "Birch Hub를 열 수 없습니다."
+  installed: "Birch Hub가 설치되었습니다."
+  unavailable: "이 빌드에서는 Birch Hub를 다운로드할 수 없습니다."
+
 announcements:
   debug-source: "로컬 디버그 피드입니다. 메시지는 저장되지 않습니다."
   debug-failed: "로컬 알림 피드를 읽을 수 없습니다. 파일, JSON, 만료 여부를 확인하세요."

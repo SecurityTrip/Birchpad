@@ -1329,10 +1329,16 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
 
 ### Release 1.0.0
 
+- [x] Open an installed Hub from Help and offer it once on eligible Windows x64
+      installations. Verify the installer and ask separately before running it.
+- [x] Report offer outcomes with a random per-offer ID and an opt-out.
+- [x] Prepare crate versions and release notes.
+- [ ] Verify the optional Birch Hub offer on each target before enabling it
+      ([ADR 0091](adr/0091-optional-birch-hub.md)). Keep unready targets disabled.
+
 - [ ] 7.13 Verified on real systems: input methods (Windows TSF, macOS, IBus/Fcitx), screen
       readers *(from Phase 1)*
-- [ ] Release 1.0.0: the workspace version, `CHANGELOG.md` and this roadmap updated; the
-      [release checklist](release-checklist.md) gone through with the draft's artifacts
+- [ ] Complete the [release checklist](release-checklist.md) with the draft artifacts.
 
 ## After 1.0.0
 

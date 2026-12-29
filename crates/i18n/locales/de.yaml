@@ -210,6 +210,7 @@ command:
     previous-change: "Vorherige Änderung"
   help:
     about: "Über Birchpad"
+    birch-hub: "Birch Hub..."
     notifications: "Birchpad-Mitteilungen..."
     check-updates: "Nach Aktualisierungen suchen..."
     command-line: "Befehlszeilenargumente..."
@@ -2170,6 +2171,25 @@ sftp:
   online-disabled: "Die Richtlinie OnlineFeatures deaktiviert die Fernbearbeitung."
   inexact-decoding: "Die entfernte Datei lässt sich nicht exakt dekodieren. Es wurde nichts geändert."
   saving: "Ein Speichervorgang auf dem Server läuft bereits."
+
+hub:
+  title: "Birch Hub"
+  description: "Mit Birch Hub verwalten Sie Birch-Apps kostenlos. Birchpad funktioniert auch ohne Hub."
+  install: "Birch Hub installieren"
+  keep: "Nur Birchpad behalten"
+  page: "Hub-Webseite öffnen"
+  downloading: "Birch Hub wird heruntergeladen…"
+  verify: "Installationsprogramm wird geprüft…"
+  cancel: "Abbrechen"
+  ready: "„{file}“ wurde geprüft. Installationsprogramm starten?"
+  run: "Installationsprogramm starten"
+  failed: "Das Installationsprogramm für Birch Hub konnte nicht heruntergeladen oder geprüft werden."
+  retry: "Erneut versuchen"
+  starting: "Das Installationsprogramm für Birch Hub wird gestartet…"
+  install-failed: "Die Installation wurde abgebrochen oder nicht abgeschlossen."
+  launch-failed: "Birch Hub konnte nicht geöffnet werden."
+  installed: "Birch Hub ist installiert."
+  unavailable: "In dieser Version kann Birch Hub nicht heruntergeladen werden."
 
 announcements:
   debug-source: "Lokaler Test-Feed. Mitteilungen werden nicht gespeichert."

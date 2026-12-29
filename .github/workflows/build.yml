@@ -128,6 +128,14 @@ jobs:
       BIRCHPAD_VERSION: ${{ inputs.version }}
       BIRCHPAD_CHANNEL: ${{ inputs.channel }}
       BIRCHPAD_COMMIT: ${{ inputs.ref || github.sha }}
+      # No Hub offer by default. Enable only on targets with a verified public release.
+      BIRCHPAD_HUB_OFFER: >-
+        ${{ inputs.channel == 'stable' &&
+            ((matrix.name == 'windows-x64' && vars.BIRCHPAD_HUB_WINDOWS_X64 == 'setup' && 'setup') ||
+             (matrix.name == 'macos' && vars.BIRCHPAD_HUB_MACOS == 'page' && 'page') ||
+             (matrix.name == 'linux-x64' && vars.BIRCHPAD_HUB_LINUX_X64 == 'page' && 'page')) || '' }}
+      BIRCH_REGISTRY_TRUSTED_KEYS: ${{ vars.BIRCH_REGISTRY_TRUSTED_KEYS }}
+      BIRCH_REGISTRY_FALLBACK: ${{ vars.BIRCH_REGISTRY_FALLBACK }}
       # The public keys update manifests must be signed with (crates/update/build.rs).
       BIRCHPAD_TRUSTED_KEYS: ${{ vars.BIRCHPAD_TRUSTED_KEYS }}
     steps:

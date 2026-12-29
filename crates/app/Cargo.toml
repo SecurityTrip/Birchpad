@@ -9,6 +9,8 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+birch-feed.workspace = true
+roxmltree = "0.21"
 tempfile = "3"
 birchpad-notifications = { workspace = true, features = ["http"] }
 anyhow.workspace = true
@@ -114,6 +116,9 @@ windows-sys = { version = "0.101", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The version GPUI builds.

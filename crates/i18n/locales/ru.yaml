@@ -211,6 +211,7 @@ command:
     previous-change: "Предыдущее изменение"
   help:
     about: "О Birchpad"
+    birch-hub: "Birch Hub..."
     notifications: "Уведомления Birchpad..."
     check-updates: "Проверить обновления..."
     command-line: "Аргументы командной строки..."
@@ -2184,6 +2185,25 @@ sftp:
   online-disabled: "Удалённое редактирование отключено политикой OnlineFeatures."
   inexact-decoding: "Не удалось точно декодировать удалённый файл. Правки не внесены."
   saving: "Удалённое сохранение уже выполняется."
+
+hub:
+  title: "Birch Hub"
+  description: "Birch Hub — бесплатный менеджер приложений Birch. Birchpad работает и без него."
+  install: "Установить Birch Hub"
+  keep: "Оставить только Birchpad"
+  page: "Открыть страницу Hub"
+  downloading: "Загрузка Birch Hub…"
+  verify: "Проверяем установщик…"
+  cancel: "Отмена"
+  ready: "Файл «{file}» проверен. Запустить установщик?"
+  run: "Запустить установщик"
+  failed: "Не удалось скачать или проверить установщик Birch Hub."
+  retry: "Повторить"
+  starting: "Запуск установщика Birch Hub…"
+  install-failed: "Установка отменена или не завершилась."
+  launch-failed: "Не удалось открыть Birch Hub."
+  installed: "Birch Hub установлен."
+  unavailable: "Загрузка Birch Hub для этой сборки недоступна."
 
 announcements:
   debug-source: "Локальная тестовая лента. Сообщения не сохраняются."
