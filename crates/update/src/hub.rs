@@ -5,6 +5,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(all(windows, target_arch = "x86_64"))]
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use birch_feed::{
@@ -13,8 +14,6 @@ use birch_feed::{
 use semver::Version;
 use tempfile::{NamedTempFile, TempDir};
 use url::Url;
-
-use crate::HttpTransport;
 
 pub const CATALOG_URL: &str = "https://api.birchpad.ru/v2/catalog";
 pub const MAX_SETUP_BYTES: u64 = 256 * 1024 * 1024;
@@ -32,6 +31,7 @@ pub fn new_offer_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -55,6 +55,7 @@ pub enum Response {
     Redirect(String),
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
 fn request(client: &ureq::Agent, url: &str) -> Result<Response, String> {
     let response = client
         .get(url)
@@ -219,19 +220,25 @@ pub fn prepare(
     cancelled: &AtomicBool,
     progress: impl Fn(u64, u64),
 ) -> Result<Prepared, String> {
-    if !cfg!(all(windows, target_arch = "x86_64")) {
-        return Err("unsupported Hub installer platform".into());
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        let client =
+            crate::HttpTransport::with_proxy("Birchpad-Hub-Installer", proxy)?.https_agent();
+        prepare_with(
+            dir,
+            keys,
+            cancelled,
+            progress,
+            |url| request(&client, url),
+            now,
+            option_env!("BIRCH_REGISTRY_FALLBACK"),
+        )
     }
-    let client = HttpTransport::with_proxy("Birchpad-Hub-Installer", proxy)?.https_agent();
-    prepare_with(
-        dir,
-        keys,
-        cancelled,
-        progress,
-        |url| request(&client, url),
-        now,
-        option_env!("BIRCH_REGISTRY_FALLBACK"),
-    )
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (dir, keys, proxy, cancelled, progress);
+        Err("unsupported Hub installer platform".into())
+    }
 }
 
 /// Same checks with injectable one-hop transport and UTC clock for offline verification.

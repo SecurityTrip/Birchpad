@@ -7,7 +7,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use birchpad_update::hub::{CATALOG_URL, MAX_SETUP_BYTES, Prepared, Response, prepare_with};
+use birchpad_update::hub::{
+    CATALOG_URL, MAX_SETUP_BYTES, Prepared, Response, prepare, prepare_with,
+};
 use ed25519_dalek::{Signer as _, SigningKey};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -67,6 +69,37 @@ fn stage(dir: &Path, doc: &Value, bytes: &[u8]) -> Result<Prepared, String> {
         || 150,
         None,
     )
+}
+
+#[test]
+fn native_setup_refuses_unsupported_platforms_or_cancellation_before_side_effects() {
+    let dir = tempfile::tempdir().unwrap();
+    // Exercise the native entry points offline. On Windows x64 cancel before any I/O.
+    let supported = cfg!(all(windows, target_arch = "x86_64"));
+    let stop = AtomicBool::new(supported);
+    let expected = if supported {
+        "cancelled"
+    } else {
+        "unsupported Hub installer platform"
+    };
+    let result = prepare(dir.path(), "", "", &stop, |_, _| {
+        panic!("unexpected download")
+    });
+    assert_eq!(result.err().as_deref(), Some(expected));
+    assert!(!dir.path().join("hub-install").exists());
+
+    let ready = stage(dir.path(), &catalog(b"x"), b"x").unwrap();
+    let path = ready.path();
+    assert_eq!(ready.launch(&stop).unwrap_err(), expected);
+    assert!(!path.exists());
+
+    let ready = stage(dir.path(), &catalog(b"x"), b"x").unwrap();
+    let result = ready.launch_observed(
+        &stop,
+        || panic!("unexpected receipt"),
+        || panic!("unexpected launch"),
+    );
+    assert_eq!(result.unwrap_err(), expected);
 }
 
 #[test]
@@ -171,6 +204,27 @@ fn rejects_missing_misidentified_or_unsupported_releases_before_fetching_setup()
 }
 
 #[test]
+fn refuses_ambiguous_or_missing_latest_setup_in_either_catalog_order() {
+    for (version, expected) in [
+        ("0.1.1", "no Windows x64 Hub Setup"),
+        ("0.1.0+other", "ambiguous Hub version"),
+    ] {
+        let other = json!({
+            "version": version, "channel": "stable",
+            "page": format!("{REPO}/tag/v{version}"), "installers": []
+        });
+        for index in [0, 1] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut doc = catalog(b"x");
+            let releases = doc["products"][0]["releases"].as_array_mut().unwrap();
+            releases.insert(index, other.clone());
+            let result = stage(dir.path(), &doc, b"x");
+            assert_eq!(result.err().as_deref(), Some(expected), "{version}");
+        }
+    }
+}
+
+#[test]
 fn newest_stable_release_wins_and_withdrawal_cannot_be_replayed() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path();
@@ -202,6 +256,43 @@ fn newest_stable_release_wins_and_withdrawal_cannot_be_replayed() {
 }
 
 #[test]
+fn handoff_rechecks_the_checkpoint_size_and_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    let doc = catalog(b"x");
+    let checkpoint = dir.path().join("hub-install/catalog.checkpoint");
+    let stop = AtomicBool::new(false);
+    let ready = stage(dir.path(), &doc, b"x").unwrap();
+    let saved = fs::read(&checkpoint).unwrap();
+    let mut padded = saved.clone();
+    padded.resize(4096, b' ');
+    fs::write(&checkpoint, &padded).unwrap();
+    ready.launch_with(&stop, || 150, |_| Ok(())).unwrap();
+
+    let refused = |ready: Prepared| {
+        let path = ready.path();
+        let result = ready.launch_with(&stop, || 150, |_| panic!("unexpected launch"));
+        assert!(!path.exists());
+        result.unwrap_err()
+    };
+    let ready = stage(dir.path(), &doc, b"x").unwrap();
+    padded.push(b' ');
+    fs::write(&checkpoint, padded).unwrap();
+    assert_eq!(refused(ready), "invalid Hub checkpoint");
+
+    fs::remove_file(&checkpoint).unwrap();
+    let ready = stage(dir.path(), &doc, b"x").unwrap();
+    fs::remove_file(&checkpoint).unwrap();
+    assert_eq!(refused(ready), "missing Hub checkpoint");
+
+    // A previously accepted, older checkpoint cannot authorize this handoff.
+    let mut newer = doc.clone();
+    newer["timestamp"] = json!(101);
+    let ready = stage(dir.path(), &newer, b"x").unwrap();
+    fs::write(&checkpoint, saved).unwrap();
+    assert_eq!(refused(ready), "Hub catalog changed");
+}
+
+#[test]
 fn bounded_streams_cancellation_and_reverification() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path();
@@ -209,12 +300,16 @@ fn bounded_streams_cancellation_and_reverification() {
     for bad in [b"".as_slice(), b"ab", b"abd", b"abcd"] {
         assert!(stage(dir, &doc, bad).is_err());
     }
-    for action in ["expiry", "modified", "cancelled", "missing"] {
+    for action in ["expiry", "modified", "cancelled", "missing", "directory"] {
         let setup = stage(dir, &doc, b"abc").unwrap();
         let path = setup.path();
         match action {
             "modified" => fs::write(&path, b"xyz").unwrap(),
             "missing" => fs::remove_file(&path).unwrap(),
+            "directory" => {
+                fs::remove_file(&path).unwrap();
+                fs::create_dir(&path).unwrap();
+            }
             _ => {}
         }
         let result = setup.launch_with(
