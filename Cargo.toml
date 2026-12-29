@@ -11,7 +11,7 @@ repository = "https://github.com/SecurityTrip/Birchpad"
 authors = ["The Birchpad Contributors"]
 
 [workspace.dependencies]
-birch-feed = { git = "https://github.com/SecurityTrip/birch-kit.git", rev = "8990a34241d4b0473ddb51158a89aee4b2aa03e9" }
+birch-feed = { version = "=0.1.0", git = "https://github.com/SecurityTrip/birch-kit.git", rev = "8990a34241d4b0473ddb51158a89aee4b2aa03e9" }
 birchpad-buffer = { path = "crates/buffer", version = "0.9.7" }
 birchpad-cli = { path = "crates/cli", version = "0.9.7" }
 birchpad-commands = { path = "crates/commands", version = "1.0.0" }
