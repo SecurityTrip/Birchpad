@@ -109,8 +109,8 @@ fn the_line_ending_menu_converts(cx: &mut TestAppContext) {
     cx.simulate_input("a\nb");
     let button = cx.debug_bounds("status-eol").expect("drawn").center();
     cx.simulate_click(button, gpui_kit::Modifiers::none());
-    // Windows (CR LF), Unix (LF), Macintosh (CR): the third.
-    cx.simulate_keystrokes("down down down enter");
+    // The menu opens on the current line ending. Macintosh (CR) is last.
+    cx.simulate_keystrokes("end enter");
     let format = workspace.read_with(cx, |workspace, cx| {
         let view = workspace.active_view(cx).unwrap();
         let buffer = view.read(cx).buffer.read(cx);
@@ -138,10 +138,11 @@ fn the_encoding_menu_converts_and_escape_chooses_nothing(cx: &mut TestAppContext
     cx.simulate_keystrokes("down escape");
     assert_eq!(encoding(cx), "UTF-8", "escape chose nothing");
 
-    // Encode in ANSI and the four Unicode forms, Character Sets, then Convert to ANSI,
-    // UTF-8, UTF-8-BOM and UTF-16 BE BOM: the tenth item past the separator.
+    // Start at ANSI even when the menu opens on the current encoding.
+    // Convert to UTF-16 BE BOM is the tenth selectable item.
     cx.simulate_click(button, gpui_kit::Modifiers::none());
-    cx.simulate_keystrokes(&["down"; 10].join(" "));
+    cx.simulate_keystrokes("home");
+    cx.simulate_keystrokes(&["down"; 9].join(" "));
     cx.simulate_keystrokes("enter");
     assert_eq!(encoding(cx), "UTF-16 BE BOM");
 }
