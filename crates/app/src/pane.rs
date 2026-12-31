@@ -104,6 +104,7 @@ pub struct Pane {
     recent: Vec<EntityId>,
     switcher: Option<Switcher>,
     tab_scroll: ScrollHandle,
+    tab_rem_size: Pixels,
     subscriptions: Vec<(Entity<EditorView>, Subscription)>,
     /// How the panes would split if the tab being dragged were dropped where it is.
     split_zone: Option<SplitOrientation>,
@@ -129,6 +130,7 @@ impl Pane {
             recent: Vec::new(),
             switcher: None,
             tab_scroll: ScrollHandle::new(),
+            tab_rem_size: px(0.),
             subscriptions: Vec::new(),
             split_zone: None,
             tabs_hidden: false,
@@ -656,7 +658,13 @@ impl Pane {
 }
 
 impl Render for Pane {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The bar scrolls in pixels. Reveal the active tab after a scale change, but
+        // leave manual scrolling alone on ordinary redraws.
+        if self.tab_rem_size != window.rem_size() {
+            self.tab_rem_size = window.rem_size();
+            self.tab_scroll.scroll_to_item(self.active);
+        }
         let active = self.active_item().cloned();
         let items = &self.items;
         self.previews

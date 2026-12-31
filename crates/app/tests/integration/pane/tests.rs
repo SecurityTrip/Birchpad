@@ -10,7 +10,7 @@ use birchpad_config::TabSettings;
 use birchpad_core::Rope;
 use gpui_kit::{
     Bounds, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point,
-    TestAppContext, VisualTestContext, point,
+    TestAppContext, VisualTestContext, point, px, size,
 };
 use serde_json::json;
 
@@ -592,6 +592,35 @@ fn the_bar_on_one_row_several_rows_or_a_column(cx: &mut TestAppContext) {
         tabs.reduce = true;
     });
     assert_eq!(tab_bounds(0, cx).size.height, gpui_kit::px(24.));
+}
+
+#[gpui_kit::test]
+fn ui_zoom_keeps_the_active_tab_in_view(cx: &mut TestAppContext) {
+    let (workspace, cx) = documents(20, cx);
+    cx.simulate_resize(size(px(800.), px(450.)));
+    for vertical in [true, false] {
+        tab_settings(&workspace, cx, |tabs| tabs.vertical = vertical);
+        go_to(&workspace, 20, cx);
+        let last = tab_bounds(19, cx);
+        let bar = cx.debug_bounds("pane-0-tab-bar").unwrap();
+        assert_eq!(last.size.height, px(30.));
+        assert_eq!(bar.intersect(&last), last);
+
+        for (zoom, height) in [(150, 45.), (80, 24.), (100, 30.)] {
+            cx.update(|_, cx| {
+                cx.global_mut::<AppState>().settings.appearance.ui_zoom = zoom;
+                birchpad::themes::reapply(cx);
+            });
+            let last = tab_bounds(19, cx);
+            let bar = cx.debug_bounds("pane-0-tab-bar").unwrap();
+            assert_eq!(last.size.height, px(height));
+            assert_eq!(
+                bar.intersect(&last),
+                last,
+                "vertical={vertical}, zoom={zoom}"
+            );
+        }
+    }
 }
 
 #[gpui_kit::test]
