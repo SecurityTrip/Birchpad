@@ -428,8 +428,11 @@ impl Workspace {
                 (true, false) => 236.,
                 (false, _) => f32::from(DOCK_DEFAULT),
             };
-            self.docks.widths[i]
-                .unwrap_or_else(|| dock_width(ui_size(width).to_pixels(window.rem_size())))
+            // Compare drags against the same minimum the splitter uses. At 80% zoom
+            // a 236 px default would otherwise look like a manual resize to 200 px.
+            self.docks.widths[i].unwrap_or_else(|| {
+                dock_width(ui_size(width).to_pixels(window.rem_size())).max(DOCK_MIN)
+            })
         });
         let fitted = preferred.map(|width| width.min(maximum));
         // On a very narrow window, discard the splitter's compressed measurement when
