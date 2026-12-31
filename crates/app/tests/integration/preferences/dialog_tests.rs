@@ -510,6 +510,89 @@ fn customize_toolbar(cx: &mut VisualTestContext) {
     draw(cx);
 }
 
+/// Both clicks reach the same frame's handlers, even if the first changed the draft.
+fn toolbar_clicks_before_repaint(selectors: [&'static str; 2], cx: &mut VisualTestContext) {
+    use gpui_kit::{InputEvent as _, MouseDownEvent, MouseUpEvent};
+    let positions = selectors.map(|selector| cx.debug_bounds(selector).expect(selector).center());
+    cx.update(|window, cx| {
+        for position in positions {
+            window.dispatch_event(
+                MouseDownEvent {
+                    position,
+                    button: MouseButton::Left,
+                    click_count: 1,
+                    ..Default::default()
+                }
+                .to_platform_input(),
+                cx,
+            );
+            window.dispatch_event(
+                MouseUpEvent {
+                    position,
+                    button: MouseButton::Left,
+                    click_count: 1,
+                    ..Default::default()
+                }
+                .to_platform_input(),
+                cx,
+            );
+        }
+    });
+    draw(cx);
+}
+
+#[gpui_kit::test]
+fn toolbar_remove_before_repaint_can_empty_the_draft_only_once(cx: &mut TestAppContext) {
+    let (_, cx, _dir) = open_preferences(cx);
+    cx.update(|_, cx| set("toolbar.buttons", Some(Value::from(vec!["file.new"])), cx).unwrap());
+    customize_toolbar(cx);
+    toolbar_clicks_before_repaint(["toolbar-remove-0"; 2], cx);
+    click_on("toolbar-apply", MouseButton::Left, cx);
+    assert!(settings(cx).toolbar.buttons.is_empty());
+}
+
+#[gpui_kit::test]
+fn toolbar_row_actions_before_repaint_ignore_stale_indices(cx: &mut TestAppContext) {
+    let (_, cx, _dir) = open_preferences(cx);
+    let moved = &["file.open", "file.new"][..];
+    for (clicks, expected) in [
+        (["toolbar-remove-0"; 2], &["file.open"][..]),
+        (["toolbar-down-0", "toolbar-remove-0"], moved),
+        (["toolbar-down-0"; 2], moved),
+        (
+            ["toolbar-add-|", "toolbar-up-1"],
+            &["file.new", "file.open", "|"][..],
+        ),
+        // Reset replaces the draft even though its first command is still New.
+        (
+            ["toolbar-reset", "toolbar-remove-0"],
+            birchpad_config::DEFAULT_TOOLBAR,
+        ),
+    ] {
+        cx.update(|_, cx| {
+            let buttons = vec!["file.new", "file.open"];
+            set("toolbar.buttons", Some(Value::from(buttons)), cx).unwrap();
+        });
+        customize_toolbar(cx);
+        toolbar_clicks_before_repaint(clicks, cx);
+        click_on("toolbar-apply", MouseButton::Left, cx);
+        assert_eq!(settings(cx).toolbar.buttons, expected, "{clicks:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn toolbar_add_before_repaint_cannot_duplicate_a_command(cx: &mut TestAppContext) {
+    let (_, cx, _dir) = open_preferences(cx);
+    cx.update(|_, cx| set("toolbar.buttons", Some(Value::Array(vec![])), cx).unwrap());
+    customize_toolbar(cx);
+    toolbar_clicks_before_repaint(["toolbar-add-file.new"; 2], cx);
+    // Separators, unlike commands, can be added repeatedly.
+    click_on("toolbar-add-|", MouseButton::Left, cx);
+    click_on("toolbar-add-|", MouseButton::Left, cx);
+    click_on("toolbar-apply", MouseButton::Left, cx);
+    assert_eq!(settings(cx).toolbar.buttons, ["file.new", "|", "|"]);
+}
+
 #[gpui_kit::test]
 fn toolbar_preview_does_not_run_or_save_commands_until_applied(cx: &mut TestAppContext) {
     let (workspace, cx, dir) = open_preferences(cx);

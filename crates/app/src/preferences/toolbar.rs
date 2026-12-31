@@ -44,7 +44,7 @@ pub(super) fn open(workspace: WeakEntity<Workspace>, window: &mut Window, cx: &m
                             .on_click(move |_, _, cx| {
                                 reset.update(cx, |this, cx| {
                                     this.draft.buttons = ToolbarSettings::default().buttons;
-                                    this.reveal(0, cx);
+                                    this.draft_changed(Some(0), cx);
                                 });
                             }),
                     )
@@ -64,6 +64,7 @@ pub(super) fn open(workspace: WeakEntity<Workspace>, window: &mut Window, cx: &m
 struct ToolbarEditor {
     workspace: WeakEntity<Workspace>,
     draft: ToolbarSettings,
+    revision: usize,
     filter: Entity<InputState>,
     commands: Vec<(&'static str, String)>,
     available: UniformListScrollHandle,
@@ -74,6 +75,7 @@ struct ToolbarEditor {
 
 #[derive(Clone)]
 struct DraggedButton {
+    revision: usize,
     index: usize,
     title: String,
 }
@@ -112,6 +114,7 @@ impl ToolbarEditor {
         Self {
             workspace,
             draft: AppState::global(cx).settings.toolbar.clone(),
+            revision: 0,
             filter,
             commands,
             available: UniformListScrollHandle::new(),
@@ -137,7 +140,11 @@ impl ToolbarEditor {
         true
     }
 
-    fn reveal(&self, index: usize, cx: &mut Context<Self>) {
+    fn draft_changed(&mut self, reveal: Option<usize>, cx: &mut Context<Self>) {
+        // Until repaint, a second click can still reach the old row at this index.
+        self.revision = self.revision.wrapping_add(1);
+        cx.notify();
+        let Some(index) = reveal else { return };
         self.current.scroll_to_item(index);
         // Hidden entries and adjacent separators can make the preview shorter.
         if let Some(id) = self.draft.buttons.get(index)
@@ -147,15 +154,24 @@ impl ToolbarEditor {
         {
             self.preview.scroll_to_item(position);
         }
-        cx.notify();
     }
 
-    fn move_button(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+    fn add_button(&mut self, id: &str, cx: &mut Context<Self>) {
         let buttons = &mut self.draft.buttons;
-        if from != to && from < buttons.len() && to < buttons.len() {
+        if id != "|" && buttons.iter().any(|entry| entry.trim() == id) {
+            return;
+        }
+        let index = buttons.len();
+        buttons.push(id.to_owned());
+        self.draft_changed(Some(index), cx);
+    }
+
+    fn move_button(&mut self, revision: usize, from: usize, to: usize, cx: &mut Context<Self>) {
+        let buttons = &mut self.draft.buttons;
+        if self.revision == revision && from != to && from < buttons.len() && to < buttons.len() {
             let entry = buttons.remove(from);
             buttons.insert(to, entry);
-            self.reveal(to, cx);
+            self.draft_changed(Some(to), cx);
         }
     }
 
@@ -197,12 +213,7 @@ impl ToolbarEditor {
                             t!("preferences.toolbar-add")
                         ))
                         .on_click(move |_, _, cx| {
-                            editor
-                                .update(cx, |this, cx| {
-                                    this.draft.buttons.push(id.to_owned());
-                                    this.reveal(this.draft.buttons.len() - 1, cx);
-                                })
-                                .ok();
+                            editor.update(cx, |this, cx| this.add_button(id, cx)).ok();
                         })
                 })
                 .collect()
@@ -219,7 +230,9 @@ impl ToolbarEditor {
             command_title(id)
         };
         let tooltip = format!("{title} ({id})");
+        let revision = self.revision;
         let dragged = DraggedButton {
+            revision,
             index,
             title: title.clone(),
         };
@@ -238,7 +251,9 @@ impl ToolbarEditor {
             .drag_over::<DraggedButton>(|style, _, _, _| style.bg(paint(ui().selected)))
             .on_drag(dragged, |button, _, _, cx| cx.new(|_| button.clone()))
             .on_drop(cx.listener(move |this, button: &DraggedButton, _, cx| {
-                this.move_button(button.index, index, cx);
+                if button.revision == revision {
+                    this.move_button(revision, button.index, index, cx);
+                }
             }))
             .children(toolbar::icon(id).map(|svg| Icon::default().data(svg).small()))
             .child(
@@ -259,7 +274,7 @@ impl ToolbarEditor {
                     .tooltip(t!("preferences.workbench-tool-move-up"))
                     .disabled(index == 0)
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.move_button(index, index.saturating_sub(1), cx)
+                        this.move_button(revision, index, index.saturating_sub(1), cx)
                     })),
             )
             .child(
@@ -270,9 +285,9 @@ impl ToolbarEditor {
                     .icon(IconName::ChevronDown)
                     .tooltip(t!("preferences.workbench-tool-move-down"))
                     .disabled(index + 1 == self.draft.buttons.len())
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.move_button(index, index + 1, cx)),
-                    ),
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.move_button(revision, index, index + 1, cx)
+                    })),
             )
             .child(
                 Button::new(("toolbar-remove", index))
@@ -282,8 +297,10 @@ impl ToolbarEditor {
                     .icon(IconName::Close)
                     .tooltip(t!("common.remove"))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.draft.buttons.remove(index);
-                        cx.notify();
+                        if this.revision == revision {
+                            this.draft.buttons.remove(index);
+                            this.draft_changed(None, cx);
+                        }
                     })),
             )
     }
