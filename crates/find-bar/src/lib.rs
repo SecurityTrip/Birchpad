@@ -104,6 +104,11 @@ impl Focusable for FindBar {
 }
 
 impl FindBar {
+    const OPTIONS_WIDTH: f32 = 400.;
+    const ACTIONS_WIDTH: f32 = 290.;
+    /// Allow for Workbench borders, padding and the gap between the columns.
+    pub const MIN_FLOATING_WIDTH: f32 = Self::OPTIONS_WIDTH + Self::ACTIONS_WIDTH + 90.;
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let remembered = cx
             .try_global::<AppState>()
@@ -456,9 +461,9 @@ impl Render for FindBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let monospaced = AppState::global(cx).settings.searching.monospaced;
         let floats = Self::floats(cx);
-        // Keep the side column at the normal width, but put the actions under the
-        // fields when narrowing the floating window.
-        let compact = floats && window.viewport_size().width < px(810.);
+        // Small displays and tiling window managers can force a narrower viewport
+        // than requested. Allow for rounding to device pixels at fractional scale.
+        let compact = floats && window.viewport_size().width.ceil() < px(Self::MIN_FLOATING_WIDTH);
         let workbench = AppState::global(cx).settings.appearance.workbench;
         let framed = workbench && floats;
         let colors = birchpad_widgets::theme::ui();
@@ -856,6 +861,8 @@ impl Render for FindBar {
                         .p_2()
                 })
             };
+            // Let only the text fields take up extra width. Keep the options and
+            // modes at the same line breaks as at the minimum window width.
             let fields = surface()
                 .flex()
                 .flex_col()
@@ -865,14 +872,14 @@ impl Render for FindBar {
                 .child(find_row)
                 .children(replace_row)
                 .children(files_rows.into_iter().flatten())
-                .child(options_row)
-                .child(mode_row);
+                .child(options_row.max_w(px(Self::OPTIONS_WIDTH)))
+                .child(mode_row.max_w(px(Self::OPTIONS_WIDTH)));
             let buttons = surface()
                 .flex()
                 .gap_1()
                 .when(compact, |buttons| buttons.w_full().flex_row().flex_wrap())
                 .when(!compact, |buttons| {
-                    buttons.w(px(290.)).flex_none().flex_col()
+                    buttons.w(px(Self::ACTIONS_WIDTH)).flex_none().flex_col()
                 })
                 .children(column.into_iter().map(|button| {
                     button

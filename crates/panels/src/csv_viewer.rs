@@ -293,6 +293,7 @@ impl CsvViewer {
         };
         Button::new("csv-delimiter")
             .debug_selector(|| "csv-delimiter".into())
+            .max_w_full()
             .outline()
             .small()
             .label(label)
@@ -332,11 +333,10 @@ impl CsvViewer {
         let host = self.host.clone();
         div()
             .flex()
-            .flex_wrap()
+            .flex_col()
             .flex_none()
-            .items_center()
-            .gap_x_2()
-            .gap_y_1()
+            .items_start()
+            .gap_1()
             .p_2()
             .border_b_1()
             .border_color(birchpad_widgets::theme::paint(
@@ -347,6 +347,7 @@ impl CsvViewer {
                 toolbar.child(
                     Button::new("csv-view-saved")
                         .small()
+                        .max_w_full()
                         .outline()
                         .label(t!("command.file.view-saved-csv"))
                         .on_click(move |_, window, cx| host.view_saved_csv(window, cx)),
@@ -355,6 +356,7 @@ impl CsvViewer {
             .child(
                 Checkbox::new("csv-first-row-header")
                     .debug_selector(|| "csv-first-row-header".into())
+                    .max_w_full()
                     .small()
                     .checked(self.header)
                     .label(t!("panels.csv-viewer.first-row-header"))
@@ -368,6 +370,7 @@ impl CsvViewer {
             .child(
                 Button::new("csv-copy-cell")
                     .debug_selector(|| "csv-copy-cell".into())
+                    .max_w_full()
                     .small()
                     .ghost()
                     .disabled(!has_cell)

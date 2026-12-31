@@ -10,8 +10,8 @@ use std::{collections::HashSet, rc::Rc};
 
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable, Global,
-    TitlebarOptions, WeakEntity, Window, WindowBounds, WindowKind, WindowOptions, div, point,
-    prelude::*, px, size,
+    Pixels, Size, TitlebarOptions, WeakEntity, Window, WindowBounds, WindowKind, WindowOptions,
+    div, point, prelude::*, px, size,
 };
 
 use crate::commands::RunCommand;
@@ -108,11 +108,25 @@ pub fn is_find_window(window: AnyWindowHandle, cx: &App) -> bool {
 }
 
 /// Where the window opens: near the top right corner of the main window, over its documents.
-pub fn placement(main: Bounds<gpui_kit::Pixels>) -> Bounds<gpui_kit::Pixels> {
+pub fn placement(main: Bounds<Pixels>) -> Bounds<Pixels> {
     let (width, height) = (px(SIZE.0), px(SIZE.1));
     let x = (main.right() - width - px(32.)).max(main.left());
     let y = main.top() + px(96.);
     Bounds::new(point(x, y), size(width, height))
+}
+
+/// Fit both the initial bounds and the native resize limit to the owner's display.
+pub fn fit_to_display(
+    mut bounds: Bounds<Pixels>,
+    area: Option<Bounds<Pixels>>,
+) -> (Bounds<Pixels>, Size<Pixels>) {
+    if let Some(area) = area.filter(|area| !area.is_empty()) {
+        bounds.size = bounds.size.min(&area.size);
+        let last = area.bottom_right() - point(bounds.size.width, bounds.size.height);
+        bounds.origin = bounds.origin.clamp(&area.origin, &last);
+    }
+    let minimum = size(px(FindBar::MIN_FLOATING_WIDTH), px(230.)).min(&bounds.size);
+    (bounds, minimum)
 }
 
 /// The latest request for a floating Find window, even while the platform is opening it.
@@ -199,14 +213,20 @@ impl Workspace {
         let main = window.window_handle();
         let owner = native::handle(window);
         let workspace = cx.entity().downgrade();
+        let display = window.display(cx);
+        let (bounds, minimum) = fit_to_display(
+            placement(window.bounds()),
+            display.as_ref().map(|display| display.visible_bounds()),
+        );
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(placement(window.bounds()))),
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            display_id: display.map(|display| display.id()),
             titlebar: Some(TitlebarOptions {
                 title: Some(t!("find.find").into()),
                 ..TitlebarOptions::default()
             }),
             kind: WindowKind::Floating,
-            window_min_size: Some(size(px(360.), px(230.))),
+            window_min_size: Some(minimum),
             is_minimizable: false,
             app_id: Some(crate::APP_ID.to_owned()),
             ..WindowOptions::default()

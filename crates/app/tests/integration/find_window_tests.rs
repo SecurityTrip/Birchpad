@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use crate::workspace::{click_on, document_start, open_workspace, secondary};
 use birchpad::app_state::AppState;
-use birchpad::find::window::placement;
+use birchpad::find::window::{fit_to_display, placement};
 use birchpad::find::*;
 use birchpad::workspace::Workspace;
 use birchpad_commands::Invocation;
@@ -171,14 +171,12 @@ fn the_panel_opens_in_a_window_of_its_own_and_searches_from_there(cx: &mut TestA
 }
 
 #[gpui_kit::test]
-fn the_floating_panel_keeps_fields_and_actions_visible_when_narrow(cx: &mut TestAppContext) {
+fn the_floating_panel_keeps_its_layout_on_resize(cx: &mut TestAppContext) {
     assert_resized_find(cx, true);
 }
 
 #[gpui_kit::test]
-fn the_classic_floating_panel_keeps_fields_and_actions_visible_when_narrow(
-    cx: &mut TestAppContext,
-) {
+fn the_classic_floating_panel_keeps_its_layout_on_resize(cx: &mut TestAppContext) {
     assert_resized_find(cx, false);
 }
 
@@ -201,15 +199,33 @@ fn assert_resized_find(cx: &mut TestAppContext, workbench: bool) {
         "wide actions sit beside the field"
     );
 
-    // Give translated action labels room before the two-column layout gets cramped.
-    let medium = size(px(800.), px(500.));
-    find.simulate_resize(medium);
-    find.run_until_parked();
-    let query = find.debug_bounds("find-input").unwrap();
-    let action = find.debug_bounds("find-next").unwrap();
-    assert!(action.top() > query.bottom());
-    assert!(action.right() <= medium.width);
+    click_on("tab-replace", MouseButton::Left, &mut find);
+    let controls = ["match-case", "in-selection", "mode-normal", "dot-newline"];
+    let positions = controls.map(|id| find.debug_bounds(id).unwrap());
+    let next = find.debug_bounds("find-next").unwrap();
+    let initial = find.debug_bounds("find-input").unwrap();
+    for width in [809., 800., 780., 1200., 810.] {
+        find.simulate_resize(size(px(width), px(500.)));
+        find.run_until_parked();
+        let query = find.debug_bounds("find-input").unwrap();
+        let replace = find.debug_bounds("replace-input").unwrap();
+        assert_eq!(query.origin, initial.origin);
+        assert_eq!(query.size.width, initial.size.width + px(width - 810.));
+        assert_eq!(replace.left(), query.left());
+        assert_eq!(replace.right(), query.right());
+        assert_eq!(controls.map(|id| find.debug_bounds(id).unwrap()), positions);
+        let mut top = next.top();
+        for id in ["find-next", "replace", "replace-all", "replace-all-in-all"] {
+            let button = find.debug_bounds(id).unwrap();
+            assert!(button.top() >= top && button.left() > query.right(), "{id}");
+            assert_eq!(button.size.width, next.size.width);
+            assert_eq!(button.right(), next.right() + px(width - 810.));
+            top = button.bottom();
+        }
+    }
 
+    // A small display or a tiling window manager may force a smaller viewport.
+    click_on("tab-find", MouseButton::Left, &mut find);
     let narrow = size(px(448.), px(500.));
     find.simulate_resize(narrow);
     find.run_until_parked();
@@ -375,6 +391,20 @@ fn without_a_settings_file_the_panel_says_why_it_stays_docked(cx: &mut TestAppCo
         |bar, _| bar.status.as_ref().is_some_and(|(_, failed)| *failed),
         cx
     ));
+}
+
+#[test]
+fn the_find_window_and_its_minimum_fit_the_owners_display() {
+    let main = Bounds::new(point(px(100.), px(50.)), size(px(1200.), px(800.)));
+    let preferred = placement(main);
+    let minimum = size(px(780.), px(230.));
+    assert_eq!(fit_to_display(preferred, None), (preferred, minimum));
+    assert_eq!(fit_to_display(preferred, Some(main)), (preferred, minimum));
+
+    let small = Bounds::new(point(px(-640.), px(0.)), size(px(640.), px(200.)));
+    assert_eq!(fit_to_display(preferred, Some(small)), (small, small.size));
+    let edge = Bounds::new(point(px(0.), px(0.)), size(px(780.), px(370.)));
+    assert_eq!(fit_to_display(preferred, Some(edge)), (edge, minimum));
 }
 
 #[test]

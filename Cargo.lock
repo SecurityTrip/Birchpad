@@ -829,7 +829,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-find-bar"
-version = "0.9.7"
+version = "1.0.1"
 dependencies = [
  "birchpad-core",
  "birchpad-editor",
@@ -971,7 +971,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-panels"
-version = "0.9.7"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "birchpad-core",

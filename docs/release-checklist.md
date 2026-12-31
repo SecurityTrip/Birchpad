@@ -131,6 +131,10 @@ desktops are welcome but not required.
 - [ ] At narrow and wide sizes, open the left and right docks, split the editor both ways,
       and resize the terminal and search results. The window never traps the keyboard or
       hides essential controls; Post-It and Distraction Free still show only the document.
+- [ ] In Workbench and Classic, resize the floating Find window on the Replace tab.
+      Check that the buttons stay in a column beside the fields and the options keep their
+      rows. Drag the Project, JSON Viewer and CSV Viewer dividers and check that the controls
+      stay visible in the same order.
 - [ ] Open Preferences, Style Configurator, Shortcut Mapper, Plugins Admin, Quick Pick and
       Find (floating and docked). Test keyboard focus, Enter, Escape, scrolling, and returning
       to the editor. Open or save a file through the operating system's native picker.

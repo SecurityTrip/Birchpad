@@ -70,6 +70,46 @@ fn csv_viewer_follows_edits_and_recovers_from_unequal_rows(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
+fn viewer_controls_keep_their_rows_in_a_wide_dock(cx: &mut TestAppContext) {
+    use birchpad::app_state::AppState;
+
+    let (workspace, cx) = open_workspace(cx);
+    cx.update(|_, cx| {
+        AppState::update_state(cx, |state, _| state.panels.right_width = Some(600));
+    });
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace.restore_panels(window, cx)
+    });
+
+    for (panel, controls) in [
+        (
+            "panel.csv-viewer",
+            ["csv-delimiter", "csv-first-row-header", "csv-copy-cell"],
+        ),
+        (
+            "panel.json-viewer",
+            [
+                "json-viewer-copy-value",
+                "json-viewer-copy-key",
+                "json-viewer-copy-path",
+            ],
+        ),
+    ] {
+        run(&workspace, panel, cx).unwrap();
+        let dock = cx.debug_bounds("workbench-dock-1").unwrap();
+        let mut top = dock.top();
+        for control in controls {
+            let bounds = cx.debug_bounds(control).unwrap();
+            assert!(
+                bounds.top() >= top && bounds.is_contained_within(&dock),
+                "{control}"
+            );
+            top = bounds.bottom();
+        }
+    }
+}
+
+#[gpui_kit::test]
 fn csv_viewer_detects_separator_promotes_headings_and_copies_a_cell(cx: &mut TestAppContext) {
     use birchpad::panels::{CsvViewer, PanelKind};
     use gpui_kit::Modifiers;
