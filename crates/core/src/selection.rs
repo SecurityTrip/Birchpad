@@ -164,7 +164,7 @@ impl Range {
 /// The primary range is the one the view scrolls to and the status bar reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selection {
-    ranges: SmallVec<[Range; 1]>,
+    ranges: SmallVec<Range, 1>,
     primary: usize,
 }
 
@@ -175,7 +175,7 @@ impl Selection {
 
     pub fn single(range: Range) -> Self {
         Self {
-            ranges: smallvec::smallvec![range],
+            ranges: SmallVec::from([range]),
             primary: 0,
         }
     }
@@ -186,7 +186,7 @@ impl Selection {
     ///
     /// Panics if `ranges` is empty or `primary` is not an index into it.
     pub fn new(ranges: impl IntoIterator<Item = Range>, primary: usize) -> Self {
-        let ranges: SmallVec<[Range; 1]> = ranges.into_iter().collect();
+        let ranges: SmallVec<Range, 1> = ranges.into_iter().collect();
         assert!(!ranges.is_empty(), "a selection needs at least one range");
         assert!(primary < ranges.len(), "primary range index out of bounds");
         let mut selection = Self { ranges, primary };
@@ -277,7 +277,7 @@ impl Selection {
         if self.ranges.len() == 1 {
             return;
         }
-        let mut tagged: SmallVec<[(Range, bool); 4]> = self
+        let mut tagged: SmallVec<(Range, bool), 4> = self
             .ranges
             .iter()
             .enumerate()

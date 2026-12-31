@@ -62,7 +62,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.157"
 # The version GPUI uses, so that one copy is built (`.github/dependabot.yml` holds it).
 similar = { version = "2.7", default-features = false }
-smallvec = "1.15"
+smallvec = "2.0"
 thiserror = "2"
 toml = "1.1"
 
