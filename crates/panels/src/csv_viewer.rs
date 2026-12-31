@@ -12,7 +12,7 @@ use gpui_kit::component::table::{Column, DataTable, TableDelegate, TableEvent, T
 use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::{
     App, AppContext as _, ClipboardItem, Context, Entity, EntityId, FocusHandle, Focusable, Pixels,
-    SharedString, Subscription, Window, div, prelude::*, px,
+    SharedString, Subscription, Window, div, prelude::*, px, relative,
 };
 
 use crate::{FollowView, Host};
@@ -334,18 +334,14 @@ impl CsvViewer {
         div()
             .flex()
             .flex_col()
-            .flex_none()
             .items_start()
             .gap_1()
             .p_2()
-            .border_b_1()
-            .border_color(birchpad_widgets::theme::paint(
-                birchpad_widgets::theme::ui().muted,
-            ))
             .child(self.separator(cx))
             .when(saved, |toolbar| {
                 toolbar.child(
                     Button::new("csv-view-saved")
+                        .debug_selector(|| "csv-view-saved".into())
                         .small()
                         .max_w_full()
                         .outline()
@@ -477,12 +473,35 @@ impl Render for CsvViewer {
         };
         div()
             .id("csv-viewer")
+            .debug_selector(|| "csv-viewer".into())
             .track_focus(&self.focus)
             .flex()
             .flex_col()
             .size_full()
             .overflow_hidden()
-            .child(self.toolbar(grid.as_ref(), cx))
-            .child(div().relative().flex_1().min_h_0().min_w_0().child(body))
+            // In a short dock, scroll the controls separately so the table keeps
+            // room for both its column headings and data.
+            .child(
+                div()
+                    .id("csv-toolbar")
+                    .debug_selector(|| "csv-toolbar".into())
+                    .flex_none()
+                    .max_h(relative(0.4))
+                    .overflow_y_scroll()
+                    .border_b_1()
+                    .border_color(birchpad_widgets::theme::paint(
+                        birchpad_widgets::theme::ui().muted,
+                    ))
+                    .child(self.toolbar(grid.as_ref(), cx)),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "csv-grid".into())
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .child(body),
+            )
     }
 }

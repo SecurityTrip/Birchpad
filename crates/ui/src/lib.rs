@@ -21,3 +21,12 @@ pub use report::{
 };
 #[cfg(feature = "test-support")]
 pub use report::{take_errors, take_info, take_warnings};
+
+/// GPUI's root font size in logical pixels at 100% UI zoom.
+pub const BASE_REM: f32 = 16.;
+
+/// Express a control's size at 100% zoom in the same units as GPUI's text and spacing.
+/// Document metrics, saved panel widths and hairline borders stay in logical pixels.
+pub const fn ui_size(pixels: f32) -> gpui_kit::Rems {
+    gpui_kit::rems(pixels / BASE_REM)
+}

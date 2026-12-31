@@ -224,9 +224,9 @@ fn assert_resized_find(cx: &mut TestAppContext, workbench: bool) {
         }
     }
 
-    // A small display or a tiling window manager may force a smaller viewport.
+    // At the native minimum width the compact controls are still usable.
     click_on("tab-find", MouseButton::Left, &mut find);
-    let narrow = size(px(448.), px(500.));
+    let narrow = size(px(360.), px(600.));
     find.simulate_resize(narrow);
     find.run_until_parked();
     let query = find.debug_bounds("find-input").unwrap();
@@ -256,6 +256,63 @@ fn assert_resized_find(cx: &mut TestAppContext, workbench: bool) {
     find.simulate_input("cat");
     click_on("find-next", MouseButton::Left, &mut find);
     assert_eq!(selection(&workspace, cx), (0, 3));
+}
+
+#[gpui_kit::test]
+fn open_find_can_move_to_a_narrower_scaled_display_and_back(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    let _settings = floating(cx);
+    let (handle, mut find) = open_find(&workspace, cx);
+    find.simulate_input("cat");
+
+    // GPUI's test window does not enforce the native minimum. Check the limit
+    // requested on the first display before simulating the new scale and size.
+    let wide = Bounds::new(point(px(0.), px(0.)), size(px(1920.), px(1080.)));
+    let (initial, minimum) = fit_to_display(placement(wide), Some(wide));
+    let portrait_width = px(1080. / 1.5);
+    assert!(minimum.width <= portrait_width);
+    find.simulate_scale_factor_change(1.5);
+    find.simulate_resize(size(portrait_width, px(600.)));
+    find.run_until_parked();
+    let query = find.debug_bounds("find-input").unwrap();
+    let action = find.debug_bounds("find-next").unwrap();
+    assert!(action.top() > query.bottom() && action.right() <= portrait_width);
+    click_on("find-next", MouseButton::Left, &mut find);
+    assert_eq!(selection(&workspace, cx), (0, 3));
+
+    find.simulate_scale_factor_change(1.);
+    find.simulate_resize(initial.size);
+    find.run_until_parked();
+    let query = find.debug_bounds("find-input").unwrap();
+    assert!(find.debug_bounds("find-next").unwrap().left() > query.right());
+    assert_eq!(find_window(&workspace, cx), Some(handle));
+    assert_eq!(bar(&workspace, |bar, cx| bar.query(cx).pattern, cx), "cat");
+}
+
+#[gpui_kit::test]
+fn the_two_column_breakpoint_scales_with_the_find_controls(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    let _settings = floating(cx);
+    let (_, mut find) = open_find(&workspace, cx);
+    find.update(|window, cx| {
+        gpui_kit::component::Theme::update(cx, |theme| theme.font_size = px(24.));
+        window.refresh();
+    });
+    find.simulate_resize(size(px(1169.), px(800.)));
+    find.run_until_parked();
+    let query = find.debug_bounds("find-input").unwrap();
+    assert!(find.debug_bounds("find-next").unwrap().top() > query.bottom());
+
+    find.simulate_resize(size(px(1170.), px(800.)));
+    find.run_until_parked();
+    let query = find.debug_bounds("find-input").unwrap();
+    let actions = find.debug_bounds("find-actions").unwrap();
+    assert!(actions.left() > query.right());
+    assert_eq!(actions.size.width, px(290. * 1.5));
+    assert_eq!(
+        find.debug_bounds("find-options").unwrap().size.width,
+        px(400. * 1.5)
+    );
 }
 
 #[gpui_kit::test]
@@ -397,14 +454,22 @@ fn without_a_settings_file_the_panel_says_why_it_stays_docked(cx: &mut TestAppCo
 fn the_find_window_and_its_minimum_fit_the_owners_display() {
     let main = Bounds::new(point(px(100.), px(50.)), size(px(1200.), px(800.)));
     let preferred = placement(main);
-    let minimum = size(px(780.), px(230.));
+    let minimum = size(px(360.), px(230.));
     assert_eq!(fit_to_display(preferred, None), (preferred, minimum));
     assert_eq!(fit_to_display(preferred, Some(main)), (preferred, minimum));
 
     let small = Bounds::new(point(px(-640.), px(0.)), size(px(640.), px(200.)));
-    assert_eq!(fit_to_display(preferred, Some(small)), (small, small.size));
-    let edge = Bounds::new(point(px(0.), px(0.)), size(px(780.), px(370.)));
-    assert_eq!(fit_to_display(preferred, Some(edge)), (edge, minimum));
+    assert_eq!(
+        fit_to_display(preferred, Some(small)),
+        (small, size(minimum.width, small.size.height))
+    );
+    let tiny = Bounds::new(point(px(0.), px(0.)), size(px(320.), px(200.)));
+    assert_eq!(fit_to_display(preferred, Some(tiny)), (tiny, tiny.size));
+    let portrait = Bounds::new(point(px(0.), px(0.)), size(px(720.), px(370.)));
+    assert_eq!(
+        fit_to_display(preferred, Some(portrait)),
+        (portrait, minimum)
+    );
 }
 
 #[test]

@@ -72,6 +72,7 @@ fn csv_viewer_follows_edits_and_recovers_from_unequal_rows(cx: &mut TestAppConte
 #[gpui_kit::test]
 fn viewer_controls_keep_their_rows_in_a_wide_dock(cx: &mut TestAppContext) {
     use birchpad::app_state::AppState;
+    use gpui_kit::{MouseButton, ScrollDelta, ScrollEvent, point, px, size};
 
     let (workspace, cx) = open_workspace(cx);
     cx.update(|_, cx| {
@@ -81,24 +82,12 @@ fn viewer_controls_keep_their_rows_in_a_wide_dock(cx: &mut TestAppContext) {
         workspace.restore_panels(window, cx)
     });
 
-    for (panel, controls) in [
-        (
-            "panel.csv-viewer",
-            ["csv-delimiter", "csv-first-row-header", "csv-copy-cell"],
-        ),
-        (
-            "panel.json-viewer",
-            [
-                "json-viewer-copy-value",
-                "json-viewer-copy-key",
-                "json-viewer-copy-path",
-            ],
-        ),
-    ] {
-        run(&workspace, panel, cx).unwrap();
+    let check_rows = |cx: &mut VisualTestContext, controls: &[&'static str]| {
         let dock = cx.debug_bounds("workbench-dock-1").unwrap();
+        let documents = cx.debug_bounds("workbench-documents").unwrap();
+        assert_eq!(dock.right() - documents.right(), px(600.));
         let mut top = dock.top();
-        for control in controls {
+        for &control in controls {
             let bounds = cx.debug_bounds(control).unwrap();
             assert!(
                 bounds.top() >= top && bounds.is_contained_within(&dock),
@@ -106,7 +95,64 @@ fn viewer_controls_keep_their_rows_in_a_wide_dock(cx: &mut TestAppContext) {
             );
             top = bounds.bottom();
         }
-    }
+    };
+    run(&workspace, "panel.json-viewer", cx).unwrap();
+    check_rows(
+        cx,
+        &[
+            "json-viewer-copy-value",
+            "json-viewer-copy-key",
+            "json-viewer-copy-path",
+        ],
+    );
+
+    // A saved file adds a fourth control to the CSV toolbar.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("report.csv");
+    std::fs::write(&path, "1,Ada\n2,Bob\n").unwrap();
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace.open_path(&path, window, cx)
+    });
+    cx.run_until_parked();
+    run(&workspace, "panel.csv-viewer", cx).unwrap();
+    check_rows(
+        cx,
+        &[
+            "csv-delimiter",
+            "csv-view-saved",
+            "csv-first-row-header",
+            "csv-copy-cell",
+        ],
+    );
+    // Leave 80 px below the dock header, independent of the platform's menu bar.
+    let window = cx.update(|window, _| window.viewport_size());
+    let height = cx.debug_bounds("csv-viewer").unwrap().size.height;
+    cx.simulate_resize(size(window.width, window.height - height + px(80.)));
+    cx.run_until_parked();
+    let viewer = cx.debug_bounds("csv-viewer").unwrap();
+    let toolbar = cx.debug_bounds("csv-toolbar").unwrap();
+    let grid = cx.debug_bounds("csv-grid").unwrap();
+    assert_eq!(viewer.size.height, px(80.));
+    assert!(toolbar.bottom() <= grid.top() && grid.bottom() <= viewer.bottom());
+    let cell = cx.debug_bounds("csv-cell-0-1").unwrap();
+    assert!(grid.contains(&cell.center()), "the first row is reachable");
+    crate::workspace::click_on("csv-cell-0-1", MouseButton::Left, cx);
+    assert!(
+        cx.debug_bounds("csv-copy-cell")
+            .is_none_or(|button| !toolbar.contains(&button.center()))
+    );
+
+    cx.simulate_event(ScrollEvent {
+        position: toolbar.center(),
+        delta: ScrollDelta::Pixels(point(px(0.), px(-500.))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    let copy = cx.debug_bounds("csv-copy-cell").unwrap();
+    assert!(toolbar.contains(&copy.center()));
+    assert_eq!(cx.debug_bounds("csv-grid"), Some(grid));
+    crate::workspace::click_on("csv-copy-cell", MouseButton::Left, cx);
+    assert_eq!(clipboard(cx), "Ada");
 }
 
 #[gpui_kit::test]

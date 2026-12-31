@@ -1235,7 +1235,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-ui"
-version = "0.9.7"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "birchpad-commands",

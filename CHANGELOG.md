@@ -8,9 +8,10 @@ version's release notes from its section here.
 
 ### Fixed
 
-- Keep the floating Find and Replace buttons beside the fields when resizing the window.
-  Project, JSON Viewer and CSV Viewer keep their controls in the same order at different
-  dock widths ([#137](https://github.com/SecurityTrip/Birchpad/issues/137)).
+- Keep the floating Find and Replace buttons beside the fields until the window is too
+  narrow for both columns. Project, JSON Viewer and CSV Viewer keep their controls in the
+  same order at different dock widths. In short docks the CSV controls scroll independently
+  of the table ([#137](https://github.com/SecurityTrip/Birchpad/issues/137)).
 
 ## [1.0.0] - 2026-12-29
 

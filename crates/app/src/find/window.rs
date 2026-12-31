@@ -125,7 +125,9 @@ pub fn fit_to_display(
         let last = area.bottom_right() - point(bounds.size.width, bounds.size.height);
         bounds.origin = bounds.origin.clamp(&area.origin, &last);
     }
-    let minimum = size(px(FindBar::MIN_FLOATING_WIDTH), px(230.)).min(&bounds.size);
+    // GPUI keeps this limit for the window's lifetime. Allow the compact layout
+    // even when Find opens on a wide display and later moves to a narrower one.
+    let minimum = size(px(360.), px(230.)).min(&bounds.size);
     (bounds, minimum)
 }
 
