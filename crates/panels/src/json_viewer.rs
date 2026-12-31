@@ -383,6 +383,7 @@ impl Render for JsonViewer {
         let copy = |id: &'static str, label: String, what: Copy| {
             Button::new(id)
                 .debug_selector(move || id.into())
+                .max_w_full()
                 .small()
                 .ghost()
                 .label(label)
@@ -404,8 +405,8 @@ impl Render for JsonViewer {
             .child(
                 div()
                     .flex()
-                    .flex_row()
-                    .flex_wrap()
+                    .flex_col()
+                    .items_start()
                     .gap_1()
                     .child(copy(
                         "json-viewer-copy-value",

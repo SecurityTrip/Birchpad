@@ -242,7 +242,8 @@ fn side_index(side: Side) -> usize {
 }
 
 const DOCK_DEFAULT: u16 = 300;
-const DOCK_MIN: u16 = 120;
+// Leave room for the filter, toolbar buttons and translated labels in a side panel.
+const DOCK_MIN: u16 = 200;
 const DOCK_MAX: u16 = 1200;
 
 fn dock_width(width: Pixels) -> u16 {
@@ -356,8 +357,12 @@ impl Workspace {
             return;
         }
         let state = &AppState::global(cx).state.panels;
-        self.docks.widths = [state.left_width, state.right_width]
-            .map(|width| width.filter(|width| (DOCK_MIN..=DOCK_MAX).contains(width)));
+        self.docks.widths = [state.left_width, state.right_width].map(|width| {
+            // Older releases allowed 120 px. Keep the closest usable width on restore.
+            width
+                .filter(|width| (120..=DOCK_MAX).contains(width))
+                .map(|width| width.max(DOCK_MIN))
+        });
         let ids = state.open.clone();
         for kind in ids.iter().filter_map(|id| PanelKind::from_id(id)) {
             self.open_panel(kind, window, cx);

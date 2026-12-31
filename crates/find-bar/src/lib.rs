@@ -104,6 +104,11 @@ impl Focusable for FindBar {
 }
 
 impl FindBar {
+    const OPTIONS_WIDTH: f32 = 400.;
+    const ACTIONS_WIDTH: f32 = 290.;
+    /// Allow for Workbench borders, padding and the gap between the columns.
+    const TWO_COLUMN_WIDTH: f32 = Self::OPTIONS_WIDTH + Self::ACTIONS_WIDTH + 90.;
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let remembered = cx
             .try_global::<AppState>()
@@ -456,10 +461,11 @@ impl Render for FindBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let monospaced = AppState::global(cx).settings.searching.monospaced;
         let floats = Self::floats(cx);
-        // Keep the side column at the normal width, but put the actions under the
-        // fields when narrowing the floating window.
-        let compact =
-            floats && window.viewport_size().width < ui_size(810.).to_pixels(window.rem_size());
+        // Scale the breakpoint with both columns. Allow for rounding to device
+        // pixels at fractional display scales.
+        let compact = floats
+            && window.viewport_size().width.ceil()
+                < ui_size(Self::TWO_COLUMN_WIDTH).to_pixels(window.rem_size());
         let workbench = AppState::global(cx).settings.appearance.workbench;
         let framed = workbench && floats;
         let colors = birchpad_widgets::theme::ui();
@@ -775,6 +781,7 @@ impl Render for FindBar {
             ));
         }
         let options_row = div()
+            .debug_selector(|| "find-options".into())
             .flex()
             .flex_row()
             .flex_wrap()
@@ -866,6 +873,8 @@ impl Render for FindBar {
                         .p_2()
                 })
             };
+            // Let only the text fields take up extra width. Keep the options and
+            // modes at the same line breaks as at the two-column breakpoint.
             let fields = surface()
                 .flex()
                 .flex_col()
@@ -875,14 +884,18 @@ impl Render for FindBar {
                 .child(find_row)
                 .children(replace_row)
                 .children(files_rows.into_iter().flatten())
-                .child(options_row)
-                .child(mode_row);
+                .child(options_row.max_w(ui_size(Self::OPTIONS_WIDTH)))
+                .child(mode_row.max_w(ui_size(Self::OPTIONS_WIDTH)));
             let buttons = surface()
+                .debug_selector(|| "find-actions".into())
                 .flex()
                 .gap_1()
                 .when(compact, |buttons| buttons.w_full().flex_row().flex_wrap())
                 .when(!compact, |buttons| {
-                    buttons.w(ui_size(290.)).flex_none().flex_col()
+                    buttons
+                        .w(ui_size(Self::ACTIONS_WIDTH))
+                        .flex_none()
+                        .flex_col()
                 })
                 .children(column.into_iter().map(|button| {
                     button

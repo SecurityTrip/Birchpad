@@ -333,8 +333,11 @@ The issues users opened after 0.2.0 and the dependency updates, one commit each.
       Recent Files; Copy full path / file name / folder
 - [x] 6.4 Instances and the window: Move/Clone to a new instance, Open in a new instance;
       multi-instance in Preferences; Always on Top, Full Screen, Post-It, Distraction Free mode
-- [x] 6.5 The toolbar: small and large icons (Lucide's line icons stand for Notepad++'s
-      Fluent ones, which are Microsoft's); customizable in `toolbar.buttons`
+- [x] 6.5 The toolbar has small or large icons (Lucide's line icons stand for Microsoft's
+      Fluent icons in Notepad++) and scrolls horizontally when the buttons don't fit.
+      Preferences > Toolbar > Customize Toolbar lets you search for commands, add or remove
+      buttons and separators, drag them into order and restore the defaults. Preview the
+      layout before saving it to `toolbar.buttons` with Apply.
 
 ### Editing, search and view
 

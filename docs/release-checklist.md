@@ -131,6 +131,13 @@ desktops are welcome but not required.
 - [ ] At narrow and wide sizes, open the left and right docks, split the editor both ways,
       and resize the terminal and search results. The window never traps the keyboard or
       hides essential controls; Post-It and Distraction Free still show only the document.
+- [ ] In Workbench and Classic at default UI size, narrow the floating Find window from 810 to
+      780 logical pixels on the Replace tab. The buttons stay beside the fields and the options
+      keep their rows. Move the open window to a 1080 px wide portrait display at 150% scale.
+      Resize it to fit, run a search with the buttons below the fields and move it back.
+- [ ] Drag the Project, JSON Viewer and CSV Viewer dividers and check that the controls keep
+      their order. With a saved CSV, leave about 80 px below the dock header. Check that the
+      grid remains visible and scroll the toolbar to copy a selected cell.
 - [ ] Open Preferences, Style Configurator, Shortcut Mapper, Plugins Admin, Quick Pick and
       Find (floating and docked). Test keyboard focus, Enter, Escape, scrolling, and returning
       to the editor. Open or save a file through the operating system's native picker.
