@@ -1,5 +1,7 @@
 use birchpad_config::{DEFAULT_TOOLBAR, ToolbarSettings, ToolbarSize};
-use gpui_kit::{Entity, MouseButton, TestAppContext, VisualTestContext};
+use gpui_kit::{
+    Entity, MouseButton, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point,
+};
 
 use crate::workspace::{click_on, open_workspace, tab_names};
 use birchpad::app_state::AppState;
@@ -132,4 +134,36 @@ fn the_toolbar_is_hidden_resized_or_rearranged(cx: &mut TestAppContext) {
     assert!(bounds("toolbar", cx).is_some());
     cx.simulate_keystrokes("f12");
     assert!(bounds("toolbar", cx).is_none());
+}
+
+#[gpui_kit::test]
+fn overflow_scrolls_to_the_last_command_without_taking_another_row(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    let height = bounds("toolbar", cx).unwrap().size.height;
+    toolbar(&workspace, cx, |toolbar| {
+        // Enough text buttons to overflow even a wide window.
+        toolbar.buttons = vec!["file.rename".into(); 100];
+        toolbar.buttons.push("file.new".into());
+    });
+    let bar = bounds("toolbar", cx).unwrap();
+    assert_eq!(bar.size.height, height);
+    let visible = |cx: &mut VisualTestContext| {
+        bounds("toolbar-file.new", cx).is_some_and(|button| bar.contains(&button.center()))
+    };
+    assert!(!visible(cx));
+    cx.simulate_event(ScrollEvent {
+        position: bar.center(),
+        delta: ScrollDelta::Lines(point(0., -10_000.)),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    assert!(visible(cx));
+    click_on("toolbar-file.new", MouseButton::Left, cx);
+    assert_eq!(tab_names(&workspace, cx), ["new 1", "new 2"]);
+
+    // Shortening a scrolled toolbar brings its start back into view.
+    toolbar(&workspace, cx, |toolbar| {
+        toolbar.buttons = vec!["file.new".into()]
+    });
+    assert!(visible(cx));
 }

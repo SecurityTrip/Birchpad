@@ -7,6 +7,7 @@ mod languages;
 mod plugins;
 mod servers;
 mod tool_rail;
+mod toolbar;
 mod values;
 
 pub use birchpad_preferences::{
@@ -22,6 +23,7 @@ use std::collections::HashMap;
 
 use anyhow::Result;
 use gpui_kit::component::Disableable as _;
+use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -149,6 +151,7 @@ impl Preferences {
                     | Kind::ExplorerMenu
                     | Kind::PluginSettings
                     | Kind::WorkbenchTools
+                    | Kind::ToolbarButtons
             ) {
                 continue;
             }
@@ -358,6 +361,18 @@ impl Render for Preferences {
                         locked,
                         cx,
                     ),
+                    Kind::ToolbarButtons => div()
+                        .flex()
+                        .child(
+                            Button::new(key)
+                                .debug_selector(move || format!("preferences-{key}"))
+                                .label(label(entry.label))
+                                .disabled(locked)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    toolbar::open(this.workspace.clone(), window, cx);
+                                })),
+                        )
+                        .into_any_element(),
                     Kind::PluginSettings => plugin_settings
                         .take()
                         .unwrap_or_else(|| div().into_any_element()),

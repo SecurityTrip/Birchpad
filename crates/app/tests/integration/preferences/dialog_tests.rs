@@ -503,3 +503,173 @@ fn terminal_font_fields_apply_and_validate_independently(cx: &mut TestAppContext
     let persisted: Settings = toml::from_str(&written).unwrap();
     assert_eq!(persisted.terminal, defaults.terminal);
 }
+
+fn customize_toolbar(cx: &mut VisualTestContext) {
+    show_section("Toolbar", cx);
+    click_on("preferences-toolbar.buttons", MouseButton::Left, cx);
+    draw(cx);
+}
+
+#[gpui_kit::test]
+fn toolbar_preview_does_not_run_or_save_commands_until_applied(cx: &mut TestAppContext) {
+    let (workspace, cx, dir) = open_preferences(cx);
+    let path = dir.path().join("settings.toml");
+    let original = "# mine\n[toolbar]\nbuttons = ['file.new', 'edit.copy']\nsize = 'large'\n";
+    std::fs::write(&path, original).unwrap();
+    cx.update(|_, cx| {
+        let settings = birchpad_config::resolve(birchpad_config::load(&AppState::global(cx).paths));
+        cx.global_mut::<AppState>().set_settings(settings);
+    });
+    customize_toolbar(cx);
+    click_on("toolbar-preview-file.new", MouseButton::Left, cx);
+    assert_eq!(crate::workspace::tab_names(&workspace, cx), ["new 1"]);
+    click_on("toolbar-remove-1", MouseButton::Left, cx);
+    click_on("toolbar-add-|", MouseButton::Left, cx);
+    // Only commands that run without arguments can be added, and only once.
+    for (filter, selector) in [
+        ("file.open-recent", "toolbar-add-file.open-recent"),
+        ("file.new", "toolbar-add-file.new"),
+    ] {
+        type_over("toolbar-filter", filter, cx);
+        assert!(cx.debug_bounds(selector).is_none());
+    }
+    type_over("toolbar-filter", "FILE.RENAME", cx);
+    cx.simulate_keystrokes("enter");
+    draw(cx);
+    click_on("toolbar-add-file.rename", MouseButton::Left, cx);
+    assert!(cx.debug_bounds("toolbar-add-file.rename").is_none());
+    assert!(cx.debug_bounds("toolbar-preview-file.rename").is_some());
+    assert!(cx.debug_bounds("toolbar-preview-edit.copy").is_none());
+    assert_eq!(settings(cx).toolbar.buttons, ["file.new", "edit.copy"]);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+    click_on("toolbar-apply", MouseButton::Left, cx);
+    draw(cx);
+    assert!(cx.debug_bounds("toolbar-preview").is_none());
+    assert!(cx.debug_bounds("toolbar-file.rename").is_some());
+    let saved = settings(cx).toolbar;
+    assert_eq!(saved.buttons, ["file.new", "|", "file.rename"]);
+    assert_eq!(saved.size, birchpad_config::ToolbarSize::Large);
+    let written = std::fs::read_to_string(&path).unwrap();
+    assert!(written.starts_with("# mine\n"));
+    assert_eq!(toml::from_str::<Settings>(&written).unwrap().toolbar, saved);
+}
+
+#[gpui_kit::test]
+fn toolbar_drag_arrows_cancel_and_defaults(cx: &mut TestAppContext) {
+    use gpui_kit::Modifiers;
+    let (_, cx, dir) = open_preferences(cx);
+    let path = dir.path().join("settings.toml");
+    let original = settings(cx).toolbar;
+    customize_toolbar(cx);
+    let from = cx.debug_bounds("toolbar-row-0").unwrap().center();
+    let to = cx.debug_bounds("toolbar-row-2").unwrap().center();
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    for step in 1..=4 {
+        let at = gpui_kit::point(from.x, from.y + (to.y - from.y) * (step as f32 / 4.));
+        cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+    }
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    draw(cx);
+    let left = |selector, cx: &mut VisualTestContext| cx.debug_bounds(selector).unwrap().left();
+    assert!(left("toolbar-preview-file.save", cx) < left("toolbar-preview-file.new", cx));
+    click_on("toolbar-up-2", MouseButton::Left, cx);
+    assert!(left("toolbar-preview-file.new", cx) < left("toolbar-preview-file.save", cx));
+    click_on("toolbar-down-1", MouseButton::Left, cx);
+    click_on("toolbar-apply", MouseButton::Left, cx);
+    let reordered = settings(cx).toolbar;
+    assert_eq!(
+        &reordered.buttons[..3],
+        ["file.open", "file.save", "file.new"]
+    );
+    let saved = std::fs::read_to_string(&path).unwrap();
+
+    customize_toolbar(cx);
+    click_on("toolbar-reset", MouseButton::Left, cx);
+    assert!(left("toolbar-preview-file.new", cx) < left("toolbar-preview-file.open", cx));
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    assert!(cx.debug_bounds("toolbar-preview").is_none());
+    assert_eq!(settings(cx).toolbar, reordered);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), saved);
+
+    customize_toolbar(cx);
+    click_on("toolbar-reset", MouseButton::Left, cx);
+    click_on("toolbar-apply", MouseButton::Left, cx);
+    assert_eq!(settings(cx).toolbar, original);
+}
+
+#[gpui_kit::test]
+fn toolbar_recovers_from_empty_layout_and_respects_policy(cx: &mut TestAppContext) {
+    let (_, cx, dir) = open_preferences(cx);
+    cx.update(|_, cx| set("toolbar.buttons", Some(Value::Array(vec![])), cx).unwrap());
+    customize_toolbar(cx);
+    assert!(cx.debug_bounds("toolbar").is_none());
+    click_on("toolbar-add-file.new", MouseButton::Left, cx);
+    click_on("toolbar-remove-0", MouseButton::Left, cx);
+    assert!(cx.debug_bounds("toolbar-preview-file.new").is_none());
+    click_on("toolbar-add-file.new", MouseButton::Left, cx);
+    // Recheck policy on Apply, including a change while the editor was open.
+    cx.update(|_, cx| {
+        cx.global_mut::<AppState>()
+            .policies
+            .push(("toolbar.buttons".into(), "[]".into()));
+    });
+    click_on("toolbar-apply", MouseButton::Left, cx);
+    draw(cx);
+    assert!(cx.debug_bounds("toolbar-error").is_some());
+    assert!(cx.debug_bounds("toolbar-preview-file.new").is_some());
+    assert!(settings(cx).toolbar.buttons.is_empty());
+    let file = std::fs::read_to_string(dir.path().join("settings.toml")).unwrap();
+    assert!(
+        toml::from_str::<Settings>(&file)
+            .unwrap()
+            .toolbar
+            .buttons
+            .is_empty()
+    );
+    cx.simulate_keystrokes("escape");
+    customize_toolbar(cx);
+    assert!(cx.debug_bounds("toolbar-preview").is_none(), "locked");
+}
+
+#[gpui_kit::test]
+fn narrow_toolbar_editor_keeps_existing_entries_and_visibility(cx: &mut TestAppContext) {
+    let (_, cx, _dir) = open_preferences(cx);
+    let narrow = gpui_kit::size(gpui_kit::px(560.), gpui_kit::px(470.));
+    cx.simulate_resize(narrow);
+    cx.update(|_, cx| {
+        set("toolbar.show", Some(Value::Boolean(false)), cx).unwrap();
+        let buttons = vec!["other.platform", " edit.copy ", "|", "file.open"];
+        set("toolbar.buttons", Some(Value::from(buttons)), cx).unwrap();
+    });
+    customize_toolbar(cx);
+    for selector in [
+        "toolbar-filter",
+        "toolbar-row-0",
+        "toolbar-preview",
+        "toolbar-apply",
+    ] {
+        let bounds = cx.debug_bounds(selector).expect(selector);
+        assert!(
+            bounds.left() >= gpui_kit::px(0.) && bounds.right() <= narrow.width,
+            "{selector}"
+        );
+        assert!(bounds.bottom() <= narrow.height, "{selector}");
+    }
+    assert!(cx.debug_bounds("toolbar-preview-other.platform").is_none());
+    assert!(cx.debug_bounds("toolbar-preview-edit.copy").is_some());
+    click_on("toolbar-add-file.new", MouseButton::Left, cx);
+    click_on("toolbar-apply", MouseButton::Left, cx);
+    let toolbar = settings(cx).toolbar;
+    assert!(!toolbar.show);
+    assert_eq!(
+        toolbar.buttons,
+        [
+            "other.platform",
+            " edit.copy ",
+            "|",
+            "file.open",
+            "file.new"
+        ]
+    );
+}

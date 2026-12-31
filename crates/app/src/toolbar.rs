@@ -7,8 +7,9 @@
 use birchpad_commands::Invocation;
 use birchpad_config::{ToolbarSettings, ToolbarSize};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarAxis, ScrollbarMode};
 use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _, Size};
-use gpui_kit::{AnyElement, Context, div, prelude::*, px};
+use gpui_kit::{AnyElement, Context, Div, ElementId, div, prelude::*, px};
 
 use crate::commands::CommandRegistry;
 use crate::editor::widgets::{BarColors, Line, bar};
@@ -157,72 +158,99 @@ pub fn items(settings: &ToolbarSettings) -> Vec<Item> {
     items
 }
 
+/// The same icon or label in the toolbar and its preview.
+pub(crate) fn button(id: ElementId, command: &str, size: ToolbarSize) -> Button {
+    let title = crate::menus::command_title(command);
+    let button = Button::new(id)
+        .ghost()
+        .with_size(match size {
+            ToolbarSize::Small => Size::Small,
+            ToolbarSize::Large => Size::Medium,
+        })
+        .tooltip(title.clone());
+    match icon(command) {
+        Some(svg) => button.icon(Icon::default().data(svg)),
+        None => button.label(title),
+    }
+}
+
+pub(crate) fn separator(size: ToolbarSize) -> Div {
+    div()
+        .flex_none()
+        .mx_1()
+        .w(px(1.))
+        .h(px(if size == ToolbarSize::Large { 24. } else { 16. }))
+        .bg(paint(ui().border))
+}
+
 impl Workspace {
     /// The toolbar, or nothing when it is hidden or has no buttons.
     pub fn render_toolbar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let settings = crate::app_state::AppState::global(cx)
-            .settings
-            .toolbar
-            .clone();
+        let settings = &crate::app_state::AppState::global(cx).settings.toolbar;
         if !settings.show {
             return None;
         }
-        let items = items(&settings);
+        let items = items(settings);
         if items.is_empty() {
             return None;
         }
-        let large = settings.size == ToolbarSize::Large;
         let registry = cx.global::<CommandRegistry>();
-        let enabled: Vec<bool> = items
-            .iter()
-            .map(|item| match item {
-                Item::Button(id) => !self.log_blocks(id, cx) && registry.is_enabled(id, cx),
-                Item::Separator => true,
-            })
-            .collect();
         let buttons = items
             .into_iter()
-            .zip(enabled)
             .enumerate()
-            .map(|(index, (item, enabled))| match item {
-                Item::Separator => div()
-                    .mx_1()
-                    .w(px(1.))
-                    .h(px(if large { 24. } else { 16. }))
-                    .bg(paint(ui().border))
-                    .into_any_element(),
+            .map(|(index, item)| match item {
+                Item::Separator => separator(settings.size).into_any_element(),
                 Item::Button(id) => {
-                    let title = crate::menus::command_title(&id);
-                    let pressed = self.toolbar_checked.contains(&id);
                     let selector = format!("toolbar-{id}");
-                    let button = Button::new(("toolbar", index))
-                        .ghost()
-                        .with_size(if large { Size::Medium } else { Size::Small })
-                        .selected(pressed)
-                        .disabled(!enabled)
-                        .tooltip(title.clone())
-                        .debug_selector(move || selector.clone());
-                    let button = match icon(&id) {
-                        Some(svg) => button.icon(Icon::default().data(svg)),
-                        None => button.label(title),
-                    };
-                    button
+                    button(("toolbar", index).into(), &id, settings.size)
+                        .selected(self.toolbar_checked.contains(&id))
+                        .disabled(self.log_blocks(&id, cx) || !registry.is_enabled(&id, cx))
+                        .debug_selector(move || selector.clone())
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.run(&Invocation::new(&id), window, cx);
                         }))
                         .into_any_element()
                 }
             });
+        // One row even in a narrow window. GPUI maps a vertical wheel onto the
+        // single scroll axis. Keep the draggable track clear of the buttons.
+        let track = px(6.);
+        let row = div()
+            .id("toolbar-buttons")
+            .w_full()
+            .flex()
+            .items_center()
+            .gap_0p5()
+            .px_1()
+            .pt_0p5()
+            .pb(track)
+            .when(crate::workbench::enabled(cx), |row| row.px_2())
+            .overflow_x_scroll()
+            .track_scroll(&self.toolbar_scroll)
+            .children(buttons);
+        // Reveal focused buttons when navigating the row with Tab.
+        let row = Scrollbar::bind_scroll_parent(
+            row,
+            std::rc::Rc::new(self.toolbar_scroll.clone()),
+            ScrollbarAxis::Horizontal,
+        );
+        let scroll = Scrollbar::horizontal(&self.toolbar_scroll)
+            .id("toolbar-scrollbar")
+            .mode(ScrollbarMode::Always)
+            .styles(|styles| {
+                styles
+                    .track(|style| style.width(track))
+                    .thumb(|style| style.width(px(4.)).inset(px(1.)))
+            })
+            .viewport_from_layout();
         Some(
             bar(BarColors::surface(), Line::Under)
                 .id("toolbar")
                 .debug_selector(|| "toolbar".into())
-                .flex_wrap()
-                .gap_0p5()
-                .px_1()
-                .py_0p5()
-                .when(crate::workbench::enabled(cx), |bar| bar.px_2())
-                .children(buttons)
+                .relative()
+                .w_full()
+                .child(row)
+                .child(div().absolute().inset_0().child(scroll))
                 .into_any_element(),
         )
     }

@@ -10,4 +10,10 @@ pub(super) const ENTRIES: &[Entry] = &[
         "Icons",
         Kind::Choice(&[("small", "Small"), ("large", "Large")]),
     ),
+    entry(
+        "Toolbar",
+        "toolbar.buttons",
+        "Customize Toolbar",
+        Kind::ToolbarButtons,
+    ),
 ];

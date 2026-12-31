@@ -891,7 +891,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-i18n"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "sys-locale",
@@ -1008,7 +1008,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-preferences"
-version = "0.9.7"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "birchpad-config",
