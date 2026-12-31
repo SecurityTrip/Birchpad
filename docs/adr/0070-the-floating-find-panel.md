@@ -40,9 +40,12 @@ The panel floats in a window of its own, or is docked under the documents as bef
 - Escape, the panel's Close and the window's close button close the window and the panel; the
   next Ctrl+F opens it again with what it held. Closing the main window quits, though the
   find window is open.
-- Floating, the panel's buttons are in a column at its right, as in Notepad++'s dialog; docked,
-  they stay beside the fields. Since 0.9.4 a narrow floating window moves the buttons below
-  the fields, and the body scrolls when the window is too short.
+- The floating window opens at 810 × 370 logical pixels and allows resizing down to 360 × 230.
+  Both sizes are limited by the initial display. The small native minimum lets the user resize
+  Find after moving it to a narrower monitor. At 780 logical pixels and above, the actions sit
+  in a column on the right. The fields grow with the window while the options keep their rows.
+  The threshold and both column widths scale with the UI. In narrower windows the actions move
+  below the fields. The body scrolls when the window is too short.
 
 ## Consequences
 

@@ -836,11 +836,13 @@ impl Render for ProjectPanel {
                 .child(
                     div()
                         .flex()
-                        .flex_row()
+                        .flex_col()
+                        .items_start()
                         .gap_1()
                         .child(
                             Button::new("project-new")
                                 .small()
+                                .max_w_full()
                                 .label(t!("panels.project.new-workspace"))
                                 .debug_selector(|| "project-new".into())
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -852,6 +854,7 @@ impl Render for ProjectPanel {
                         .child(
                             Button::new("project-open")
                                 .small()
+                                .max_w_full()
                                 .ghost()
                                 .label(t!("panels.project.open-workspace"))
                                 .debug_selector(|| "project-open".into())
