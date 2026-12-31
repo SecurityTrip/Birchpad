@@ -1,6 +1,7 @@
 //! Preferences > Appearance.
 
 use crate::{Entry, Kind, entry};
+use birchpad_config::AppearanceSettings;
 
 pub(super) const ENTRIES: &[Entry] = &[
     entry(
@@ -8,6 +9,15 @@ pub(super) const ENTRIES: &[Entry] = &[
         "appearance.workbench",
         "Workbench layout",
         Kind::Bool,
+    ),
+    entry(
+        "Appearance",
+        "appearance.ui-zoom",
+        "UI zoom (%)",
+        Kind::Number {
+            min: AppearanceSettings::MIN_UI_ZOOM as i64,
+            max: AppearanceSettings::MAX_UI_ZOOM as i64,
+        },
     ),
     entry(
         "Appearance",

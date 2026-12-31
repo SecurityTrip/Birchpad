@@ -6,12 +6,13 @@
 
 use gpui_kit::{
     App, Context, Entity, FocusHandle, Focusable, FontWeight, MouseButton, SharedString, Window,
-    div, prelude::*, px,
+    div, prelude::*,
 };
 use std::rc::Rc;
 
 use crate::Host;
 use birchpad_editor::EditorView;
+use birchpad_ui::ui_size;
 use birchpad_widgets::ListRow as _;
 
 /// The columns.
@@ -156,7 +157,7 @@ impl Render for DocumentList {
                 .debug_selector(move || format!("document-list-{index}"))
                 .flex()
                 .flex_row()
-                .h(px(22.))
+                .h(ui_size(22.))
                 .items_center()
                 .whitespace_nowrap()
                 .overflow_hidden()
@@ -204,7 +205,7 @@ impl Render for DocumentList {
                     .flex()
                     .flex_row()
                     .flex_none()
-                    .h(px(24.))
+                    .h(ui_size(24.))
                     .items_center()
                     .border_b_1()
                     .border_color(birchpad_widgets::theme::paint(

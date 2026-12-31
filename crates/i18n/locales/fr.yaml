@@ -1210,6 +1210,7 @@ preferences:
   always-open-a-new-document-at-startup: "Toujours ouvrir un nouveau document au démarrage"
   ansi-encoding: "Encodage ANSI"
   workbench-layout: "Disposition de l’atelier"
+  ui-zoom: "Zoom de l’interface (%)"
   workbench-tool-rail: "Barre d’outils Workbench"
   workbench-tool-move-up: "Monter"
   workbench-tool-move-down: "Descendre"

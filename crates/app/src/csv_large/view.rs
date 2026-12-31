@@ -1,5 +1,6 @@
 //! Rendering and user interaction for the bounded CSV page and cell detail.
 
+use birchpad_ui::ui_size;
 use gpui_kit::{
     ClipboardItem,
     component::{
@@ -331,14 +332,14 @@ impl Viewer {
                         // Occupy that viewport width just like the non-virtualized header.
                         .w_full()
                         .items_stretch()
-                        .h(px(26.))
+                        .h(ui_size(26.))
                         .border_b_1()
                         .border_color(paint(colors.border.with_alpha(0x55)))
                         .when(index % 2 == 1, |row| row.bg(paint(colors.surface)))
                         .child(
                             div()
                                 .flex_none()
-                                .w(px(100.))
+                                .w(ui_size(100.))
                                 .px_2()
                                 .flex()
                                 .items_center()
@@ -404,7 +405,7 @@ impl Viewer {
                     div()
                         .flex()
                         .items_center()
-                        .h(px(29.))
+                        .h(ui_size(29.))
                         .flex_none()
                         .bg(paint(colors.surface))
                         .border_b_1()
@@ -414,7 +415,7 @@ impl Viewer {
                         .child(
                             div()
                                 .flex_none()
-                                .w(px(100.))
+                                .w(ui_size(100.))
                                 .px_2()
                                 .child(t!("csv-large.row")),
                         )
@@ -615,7 +616,7 @@ impl Render for Viewer {
                             .on_click(cx.listener(|this, _, _, cx| this.scan(cx))),
                     )
                     .child(div().flex_1())
-                    .child(div().w(px(135.)).child(Input::new(&self.jump).small()))
+                    .child(div().w(ui_size(135.)).child(Input::new(&self.jump).small()))
                     .child(
                         Button::new("csv-large-jump")
                             .small()

@@ -22,6 +22,7 @@ use gpui_kit::{
 
 use crate::Host;
 use birchpad_editor::EditorView;
+use birchpad_ui::ui_size;
 use birchpad_widgets::ListRow as _;
 
 const ROW_HEIGHT: f32 = 22.;
@@ -311,7 +312,7 @@ impl FunctionList {
             div()
                 .id(("function-list-fold", index))
                 .debug_selector(move || format!("function-list-fold-{index}"))
-                .w(px(INDENT))
+                .w(ui_size(INDENT))
                 .flex_none()
                 .cursor_pointer()
                 .child(if row.collapsed { "▸" } else { "▾" })
@@ -324,23 +325,23 @@ impl FunctionList {
             .id(("function-list-row", index))
             .w_full()
             .debug_selector(move || format!("function-list-{index}"))
-            .h(px(ROW_HEIGHT))
+            .h(ui_size(ROW_HEIGHT))
             .flex()
             .flex_row()
             .items_center()
             .gap_1()
-            .pl(px(4. + row.depth as f32 * INDENT))
+            .pl(ui_size(4. + row.depth as f32 * INDENT))
             .whitespace_nowrap()
             .overflow_hidden()
             .cursor_pointer()
             .list_row(current)
             .child(match fold {
                 Some(fold) => fold.into_any_element(),
-                None => div().w(px(INDENT)).flex_none().into_any_element(),
+                None => div().w(ui_size(INDENT)).flex_none().into_any_element(),
             })
             .child(
                 div()
-                    .w(px(12.))
+                    .w(ui_size(12.))
                     .flex_none()
                     .text_color(rgb(color))
                     .child(mark),

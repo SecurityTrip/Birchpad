@@ -1208,6 +1208,7 @@ preferences:
   always-open-a-new-document-at-startup: "Beim Start immer ein neues Dokument öffnen"
   ansi-encoding: "ANSI-Kodierung"
   workbench-layout: "Werkbank-Layout"
+  ui-zoom: "UI-Skalierung (%)"
   workbench-tool-rail: "Workbench-Werkzeugleiste"
   workbench-tool-move-up: "Nach oben"
   workbench-tool-move-down: "Nach unten"

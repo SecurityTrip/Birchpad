@@ -7,6 +7,7 @@ use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::time::SystemTime;
 
+use birchpad_ui::ui_size;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::{Disableable as _, WindowExt as _};
@@ -154,10 +155,10 @@ pub fn open(
     cx: &mut App,
 ) {
     let dialog = cx.new(|_| WindowsDialog::new(workspace, active.as_ref()));
-    birchpad_ui::open_dialog(window, cx, move |modal, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |modal, window, _| {
         modal
             .title(t!("window-menu.windows"))
-            .w(px(720.))
+            .w(ui_size(720.).to_pixels(window.rem_size()))
             .child(dialog.clone())
             .footer(DialogFooter::new().child(crate::workspace::dialog_close("common.close")))
     });
@@ -328,6 +329,17 @@ const COLUMNS: [(SortBy, &str, f32); 4] = [
     (SortBy::Size, "window-menu.size", 80.),
 ];
 
+/// Headings and rows share the available width. When the window limits the dialog,
+/// shrink the text columns proportionally and keep the size column readable.
+fn column(by: SortBy, width: f32) -> gpui_kit::Div {
+    div()
+        .w(ui_size(width))
+        .min_w(px(0.))
+        .when(by == SortBy::Size, |column| column.flex_none())
+        .px_2()
+        .truncate()
+}
+
 impl Render for WindowsDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = ui();
@@ -340,13 +352,9 @@ impl Render for WindowsDialog {
                 Some((current, true)) if current == by => " ▼",
                 _ => "",
             };
-            div()
+            column(by, width)
                 .id(key)
                 .debug_selector(move || format!("windows-heading-{key}"))
-                .w(px(width))
-                .flex_none()
-                .px_2()
-                .truncate()
                 .hover(|style| style.bg(paint(colors.hovered)))
                 .child(format!("{}{arrow}", t!(key)))
                 .on_click(cx.listener(move |this, _, _, cx| this.sort_by(by, cx)))
@@ -362,21 +370,27 @@ impl Render for WindowsDialog {
                         row.path.clone(),
                         row.kind.clone(),
                         row.size.to_string(),
-                    ];
+                    ]
+                    .into_iter()
+                    .zip(COLUMNS)
+                    .map(|(text, (by, key, width))| {
+                        column(by, width)
+                            .debug_selector(move || format!("windows-cell-{index}-{key}"))
+                            .child(text)
+                    });
                     div()
                         .id(("windows-row", index))
                         .debug_selector(move || format!("windows-row-{index}"))
                         .flex()
                         .flex_row()
-                        .h(px(22.))
+                        .w_full()
+                        .h(ui_size(22.))
                         .items_center()
                         .when(selected.contains(&row.view.entity_id()), |row| {
                             row.bg(paint(colors.selected))
                         })
                         .hover(|row| row.bg(paint(colors.hovered)))
-                        .children(cells.into_iter().zip(COLUMNS).map(|(text, (_, _, width))| {
-                            div().w(px(width)).flex_none().px_2().truncate().child(text)
-                        }))
+                        .children(cells)
                         .on_click(move |event: &ClickEvent, window, cx| {
                             let modifiers = event.modifiers();
                             this.update(cx, |this, cx| {
@@ -390,7 +404,8 @@ impl Render for WindowsDialog {
                 })
                 .collect()
         })
-        .h(px(300.));
+        .w_full()
+        .h(ui_size(300.));
         let button = |id: &'static str, label: String| Button::new(id).label(label);
         div()
             .flex()
@@ -407,7 +422,7 @@ impl Render for WindowsDialog {
                         div()
                             .flex()
                             .flex_row()
-                            .h(px(24.))
+                            .h(ui_size(24.))
                             .items_center()
                             .border_b_1()
                             .border_color(paint(colors.border))
@@ -420,8 +435,9 @@ impl Render for WindowsDialog {
                 div()
                     .flex()
                     .flex_col()
+                    .flex_none()
                     .gap_2()
-                    .w(px(130.))
+                    .w(ui_size(130.))
                     .child(
                         button("windows-activate", t!("window-menu.activate"))
                             .primary()
@@ -440,6 +456,7 @@ impl Render for WindowsDialog {
                     )
                     .child(
                         button("windows-sort-tabs", t!("window-menu.sort-tabs"))
+                            .debug_selector(|| "windows-sort-tabs".into())
                             .disabled(self.sort.is_none())
                             .on_click(cx.listener(|this, _, _, cx| this.sort_tabs(cx))),
                     ),

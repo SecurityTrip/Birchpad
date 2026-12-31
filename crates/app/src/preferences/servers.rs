@@ -1,10 +1,11 @@
 //! Preferences > Language Servers (ADR 0065): the server of each language, by its command line.
 
 use anyhow::{Result, bail};
+use birchpad_ui::ui_size;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::{Disableable as _, Sizable as _};
-use gpui_kit::{AnyElement, Context, div, prelude::*, px};
+use gpui_kit::{AnyElement, Context, div, prelude::*};
 use toml::Value;
 
 use crate::app_state::AppState;
@@ -69,7 +70,7 @@ impl Preferences {
                     .gap_2()
                     .child(
                         div()
-                            .w(px(360.))
+                            .w(ui_size(360.))
                             .debug_selector(move || format!("server-row-{index}"))
                             .child(format!("{id}: {command}")),
                     )
@@ -99,13 +100,13 @@ impl Preferences {
                     .gap_2()
                     .child(
                         div()
-                            .w(px(140.))
+                            .w(ui_size(140.))
                             .debug_selector(|| "server-language".into())
                             .child(Input::new(&self.server_language)),
                     )
                     .child(
                         div()
-                            .w(px(260.))
+                            .w(ui_size(260.))
                             .debug_selector(|| "server-command".into())
                             .child(Input::new(&self.server_command)),
                     )

@@ -22,7 +22,7 @@ use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{Disableable as _, IconName, Sizable};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Subscription,
-    Window, div, prelude::*, px, rgb,
+    Window, div, prelude::*, rgb,
 };
 
 use birchpad_ui::{AppState, ui_size};
@@ -630,13 +630,22 @@ impl Render for FindBar {
             (actions, replace_actions, Vec::new())
         };
         // As wide as the longest label of the languages the interface has.
-        let label = |text: String| div().w(px(110.)).flex_none().child(text);
-        let row = || div().flex().flex_row().items_center().gap_2();
+        let label = |text: String| div().w(ui_size(110.)).flex_none().child(text);
+        let row = || {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .when(!floats, |row| row.flex_wrap())
+        };
         let field = |id: &'static str, input: &Entity<InputState>, monospace| {
             div()
                 .debug_selector(move || id.to_owned())
                 .when(floats, |field| field.flex_1().min_w_0())
-                .when(!floats, |field| field.w(px(360.)).flex_shrink_0())
+                .when(!floats, |field| {
+                    field.w(ui_size(360.)).max_w_full().flex_shrink_0()
+                })
                 .child(
                     Input::new(input)
                         .id(id)
@@ -857,7 +866,7 @@ impl Render for FindBar {
             let surface = || {
                 div().min_w_0().when(framed, |surface| {
                     surface
-                        .rounded(px(7.))
+                        .rounded(ui_size(7.))
                         .border_1()
                         .border_color(paint(colors.border))
                         .bg(paint(colors.surface))
@@ -920,6 +929,10 @@ impl Render for FindBar {
                 .into_any_element();
         }
         self.frame(cx)
+            // At large UI sizes the actions can wrap to several rows. Keep the editor
+            // visible and let the user scroll to the last option.
+            .max_h(window.viewport_size().height * 0.5)
+            .overflow_y_scroll()
             .border_t_1()
             .child(tabs)
             .child(find_row)
@@ -953,7 +966,7 @@ impl FindBar {
             .bg(birchpad_widgets::theme::paint(
                 birchpad_widgets::theme::ui().surface,
             ))
-            .text_size(px(13.))
+            .text_size(ui_size(13.))
     }
 }
 

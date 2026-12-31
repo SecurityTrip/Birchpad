@@ -1222,6 +1222,7 @@ preferences:
   always-open-a-new-document-at-startup: "Всегда открывать новый документ при запуске"
   ansi-encoding: "Кодировка ANSI"
   workbench-layout: "Компоновка Workbench"
+  ui-zoom: "Масштаб интерфейса (%)"
   workbench-tool-rail: "Панель инструментов Workbench"
   workbench-tool-move-up: "Выше"
   workbench-tool-move-down: "Ниже"

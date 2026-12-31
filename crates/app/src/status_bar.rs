@@ -7,10 +7,11 @@ use std::rc::Rc;
 use birchpad_commands::{Invocation, MenuItem, Placeholder};
 use birchpad_core::motion::{line_count, line_of};
 use birchpad_core::{Encoding, Format, LineEnding};
+use birchpad_ui::ui_size;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
-use gpui_kit::{App, Context, Window, div, prelude::*, px};
+use gpui_kit::{App, Context, Window, div, prelude::*};
 use serde_json::json;
 
 use crate::commands::RunCommand;
@@ -135,9 +136,9 @@ pub fn render<V: 'static>(
 ) -> impl IntoElement {
     let workbench = crate::workbench::enabled(cx);
     let mut bar = widgets::bar(BarColors::surface(), Line::Over)
-        .h(px(if workbench { 26. } else { 24. }))
+        .h(ui_size(if workbench { 26. } else { 24. }))
         .when(workbench, |bar| bar.px_2())
-        .text_size(px(12.));
+        .text_size(ui_size(12.));
     // A download of an update that no window shows.
     let update = crate::updates::Updates::download(cx)
         .filter(|download| download.in_status_bar())

@@ -2,9 +2,9 @@
 
 use gpui_kit::component::dialog::{Dialog, DialogId};
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
-use gpui_kit::{App, Window, prelude::*, px};
+use gpui_kit::{App, Window, prelude::*};
 
-use crate::AppState;
+use crate::{AppState, ui_size};
 
 /// Opens a dialog with the active layout's frame, leaving its behavior to the caller.
 pub fn open_dialog(
@@ -22,11 +22,11 @@ pub fn open_dialog(
         }
         let colors = cx.theme().semantic_tokens().colors;
         dialog
-            .rounded(px(9.))
+            .rounded(ui_size(9.))
             .border_color(colors.border)
             .bg(colors.background)
-            .pt(px(12.))
-            .pb(px(10.))
-            .gap(px(8.))
+            .pt(ui_size(12.))
+            .pb(ui_size(10.))
+            .gap(ui_size(8.))
     })
 }

@@ -2,7 +2,7 @@
 //! clicked and typed into, locked settings, refused values and the language table.
 
 use birchpad_commands::Invocation;
-use gpui_kit::{Entity, MouseButton, TestAppContext, VisualTestContext};
+use gpui_kit::{Entity, MouseButton, TestAppContext, VisualTestContext, px};
 
 use crate::workspace::{click_on, open_workspace, secondary};
 use birchpad::app_state::AppState;
@@ -371,6 +371,65 @@ fn languages_get_a_server_and_lose_it(cx: &mut TestAppContext) {
     click_on("server-remove-0", MouseButton::Left, cx);
     assert!(settings(cx).lsp.servers.is_empty());
     assert!(cx.debug_bounds("server-remove-0").is_none(), "no row left");
+}
+
+#[gpui_kit::test]
+fn ui_zoom_resizes_workbench_live_without_changing_editor_or_display_zoom(cx: &mut TestAppContext) {
+    let (workspace, cx, dir) = open_preferences(cx);
+    workspace
+        .update_in(cx, |workspace, window, cx| {
+            workspace.dispatch(&Invocation::new("view.zoom-in"), window, cx)
+        })
+        .unwrap();
+    show_section("Appearance", cx);
+    let view = workspace.read_with(cx, |workspace, cx| workspace.active_view(cx).unwrap());
+    let editor_metrics = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            let metrics = &view.layout().unwrap().metrics;
+            (metrics.font_size, metrics.line_height, metrics.cell)
+        })
+    };
+    let original = editor_metrics(cx);
+    let display = cx.update(|window, _| window.scale_factor());
+    let field = "preferences-appearance.ui-zoom";
+    for (percent, rail, tab) in [
+        (80, 32., 24.),
+        (90, 36., 27.),
+        (150, 60., 45.),
+        (100, 40., 30.),
+    ] {
+        type_over(field, &percent.to_string(), cx);
+        draw(cx);
+        assert_eq!(settings(cx).appearance.ui_zoom, percent);
+        assert_eq!(
+            cx.debug_bounds("workbench-tool-rail").unwrap().size.width,
+            px(rail)
+        );
+        assert_eq!(
+            cx.debug_bounds("pane-0-tab-0").unwrap().size.height,
+            px(tab)
+        );
+        assert_eq!(editor_metrics(cx), original);
+        assert_eq!(cx.update(|window, _| window.scale_factor()), display);
+    }
+    type_over(field, "90", cx);
+    type_over(field, "79", cx);
+    assert!(opened().read_with(cx, |p, _| p.errors.contains_key("appearance.ui-zoom")));
+    assert_eq!(settings(cx).appearance.ui_zoom, 90);
+    let file = std::fs::read_to_string(dir.path().join("settings.toml")).unwrap();
+    assert_eq!(
+        file.parse::<toml::Table>().unwrap()["appearance"]["ui-zoom"].as_integer(),
+        Some(90)
+    );
+    // Another appearance change reapplies the theme without multiplying the zoom again.
+    click_on("preferences-appearance.workbench", MouseButton::Left, cx);
+    draw(cx);
+    assert!(cx.debug_bounds("workbench-tool-rail").is_none());
+    assert_eq!(
+        cx.debug_bounds("pane-0-tab-0").unwrap().size.height,
+        px(27.)
+    );
+    assert_eq!(editor_metrics(cx), original);
 }
 
 #[gpui_kit::test]

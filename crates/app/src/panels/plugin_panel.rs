@@ -2,6 +2,7 @@
 //! (ADR 0046). A click on a line, or a control used, tells the plugin that filled it.
 
 use birchpad_plugin::Control;
+use birchpad_ui::ui_size;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
@@ -188,7 +189,7 @@ impl Render for PluginPanel {
             div()
                 .id(("plugin-panel-row", index))
                 .debug_selector(move || format!("plugin-panel-{index}"))
-                .h(px(22.))
+                .h(ui_size(22.))
                 .px_2()
                 .flex()
                 .items_center()
@@ -228,7 +229,7 @@ impl Render for PluginPanel {
                 panel.child(
                     div()
                         .flex_none()
-                        .h(px(24.))
+                        .h(ui_size(24.))
                         .px_2()
                         .flex()
                         .items_center()

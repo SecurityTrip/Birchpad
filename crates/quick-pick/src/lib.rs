@@ -14,6 +14,7 @@ use gpui_kit::{
     uniform_list,
 };
 
+use birchpad_ui::ui_size;
 use birchpad_widgets::theme::{paint, ui};
 
 /// The rows a page holds, for Page Up and Page Down.
@@ -85,8 +86,11 @@ pub fn open(
     #[cfg(feature = "test-support")]
     OPENED.with(|opened| *opened.borrow_mut() = Some(pick.downgrade()));
     let shown = pick.clone();
-    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
-        dialog.title(title.clone()).w(px(640.)).child(shown.clone())
+    birchpad_ui::open_dialog(window, cx, move |dialog, window, _| {
+        dialog
+            .title(title.clone())
+            .w(ui_size(640.).to_pixels(window.rem_size()))
+            .child(shown.clone())
     });
     let input = pick.read(cx).input.clone();
     input.update(cx, |input, cx| input.focus(window, cx));
@@ -268,7 +272,7 @@ impl Render for QuickPick {
                             div()
                                 .id(("quick-pick-row", row))
                                 .debug_selector(move || format!("quick-pick-row-{row}"))
-                                .h(px(ROW_HEIGHT))
+                                .h(ui_size(ROW_HEIGHT))
                                 .px_2()
                                 .flex()
                                 .flex_row()
@@ -286,7 +290,7 @@ impl Render for QuickPick {
                                     div_.child(
                                         div()
                                             .flex_none()
-                                            .max_w(px(260.))
+                                            .max_w(ui_size(260.))
                                             .overflow_hidden()
                                             .text_sm()
                                             .text_color(paint(colors.muted))
@@ -307,7 +311,7 @@ impl Render for QuickPick {
                 }),
             )
             .track_scroll(&self.scroll)
-            .h(px(ROW_HEIGHT * PAGE as f32))
+            .h(ui_size(ROW_HEIGHT * PAGE as f32))
             .into_any_element()
         };
         div()

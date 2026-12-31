@@ -1205,6 +1205,7 @@ preferences:
   always-open-a-new-document-at-startup: "시작 시 항상 새 문서 열기"
   ansi-encoding: "ANSI 인코딩"
   workbench-layout: "작업대 레이아웃"
+  ui-zoom: "UI 확대/축소(%)"
   workbench-tool-rail: "작업대 도구 모음"
   workbench-tool-move-up: "위로 이동"
   workbench-tool-move-down: "아래로 이동"

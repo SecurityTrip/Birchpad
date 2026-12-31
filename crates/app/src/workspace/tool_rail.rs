@@ -2,6 +2,7 @@
 //! tool instances, so moving a button neither moves a dock nor restarts a terminal.
 
 use birchpad_commands::Invocation;
+use birchpad_ui::ui_size;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Icon, IconName, Selectable as _, Sizable as _, Size};
 use gpui_kit::{AnyElement, App, Context, Window, div, prelude::*, px};
@@ -154,13 +155,13 @@ impl Workspace {
             .debug_selector(|| "workbench-tool-rail".into())
             .h_full()
             .min_h(px(0.))
-            .w(px(40.))
+            .w(ui_size(40.))
             .flex_none()
             .flex()
             .flex_col()
             .gap_1()
             .py_1()
-            .rounded(px(9.))
+            .rounded(ui_size(9.))
             .border_1()
             .border_color(paint(ui().border))
             .bg(paint(ui().surface))

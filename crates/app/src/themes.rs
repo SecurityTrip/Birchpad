@@ -144,6 +144,7 @@ pub fn apply(theme: Theme, cx: &mut App) {
     let appearance = &AppState::global(cx).settings.appearance;
     let (mode, tone) = (appearance.interface, appearance.dark_tone);
     let workbench = appearance.workbench;
+    let scale = appearance.ui_scale();
     let (dark, interface) = interface(mode, theme.dark, system_dark(cx));
     // Dark Mode's tones: a dark interface of Birchpad's own takes a hint of color, or the
     // colors of the customized tone.
@@ -166,34 +167,38 @@ pub fn apply(theme: Theme, cx: &mut App) {
         gpui_kit::component::ThemeMode::Light
     };
     gpui_kit::component::Theme::change(mode, None, cx);
-    if workbench {
+    gpui_kit::component::Theme::update(cx, |components| {
+        // GPUI sets each window's rem from this size. Start from the same baseline on
+        // every theme change so zoom never compounds. Editor text uses its own pixels.
+        components.font_size = gpui_kit::px(birchpad_ui::BASE_REM * scale);
+        if !workbench {
+            return;
+        }
         // Dialogs, popovers and inputs must take their surfaces from the same theme as the
         // workspace. Keep GPUI's semantic action colors (e.g. destructive buttons) intact.
         use crate::theme::paint;
-        gpui_kit::component::Theme::update(cx, |components| {
-            let colors = &mut components.colors;
-            colors.background = paint(ui.background).into();
-            colors.foreground = paint(ui.text).into();
-            colors.border = paint(ui.border).into();
-            colors.input = paint(ui.border).into();
-            colors.ring = paint(ui.accent).into();
-            colors.accent = paint(ui.hovered).into();
-            colors.accent_foreground = paint(ui.text).into();
-            colors.muted = paint(ui.surface).into();
-            colors.muted_foreground = paint(ui.muted).into();
-            colors.popover = paint(ui.background).into();
-            colors.popover_foreground = paint(ui.text).into();
-            colors.list = paint(ui.background).into();
-            colors.list_head = paint(ui.surface).into();
-            colors.list_active = paint(ui.selected).into();
-            colors.list_hover = paint(ui.hovered).into();
-            colors.sidebar = paint(ui.surface).into();
-            colors.sidebar_border = paint(ui.border).into();
-            colors.sidebar_foreground = paint(ui.text).into();
-            components.radius = gpui_kit::px(5.);
-            components.radius_lg = gpui_kit::px(9.);
-        });
-    }
+        let colors = &mut components.colors;
+        colors.background = paint(ui.background).into();
+        colors.foreground = paint(ui.text).into();
+        colors.border = paint(ui.border).into();
+        colors.input = paint(ui.border).into();
+        colors.ring = paint(ui.accent).into();
+        colors.accent = paint(ui.hovered).into();
+        colors.accent_foreground = paint(ui.text).into();
+        colors.muted = paint(ui.surface).into();
+        colors.muted_foreground = paint(ui.muted).into();
+        colors.popover = paint(ui.background).into();
+        colors.popover_foreground = paint(ui.text).into();
+        colors.list = paint(ui.background).into();
+        colors.list_head = paint(ui.surface).into();
+        colors.list_active = paint(ui.selected).into();
+        colors.list_hover = paint(ui.hovered).into();
+        colors.sidebar = paint(ui.surface).into();
+        colors.sidebar_border = paint(ui.border).into();
+        colors.sidebar_foreground = paint(ui.text).into();
+        components.radius = gpui_kit::px(5. * scale);
+        components.radius_lg = gpui_kit::px(9. * scale);
+    });
     birchpad_menu_bar::set_colors(birchpad_menu_bar::Colors {
         background: ui.background.to_rgb(),
         text: ui.text.to_rgb(),

@@ -391,6 +391,19 @@ fn a_menu_in_a_tall_window_shows_all_its_items(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn menu_rows_follow_the_interface_font_size(cx: &mut TestAppContext) {
+    let (_, cx) = open_window(cx);
+    cx.update(|_, cx| {
+        gpui_kit::component::Theme::update(cx, |theme| theme.font_size = px(24.));
+    });
+    let (_, popup) = open_file_in_window(600., cx);
+    let first = cx.debug_bounds("menu-item-0-0").unwrap();
+    let last = cx.debug_bounds("menu-item-0-4").unwrap();
+    assert_eq!(first.size.height, ITEM_HEIGHT * 1.5);
+    assert!(last.bottom() <= popup.bottom());
+}
+
+#[gpui_kit::test]
 fn a_menu_in_a_low_window_stays_below_the_bar(cx: &mut TestAppContext) {
     let (root, cx) = open_window(cx);
     let (title, popup) = open_file_in_window(110., cx);

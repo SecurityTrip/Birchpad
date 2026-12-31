@@ -351,6 +351,36 @@ fn restoring_old_dock_widths_distinguishes_narrow_from_invalid(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+fn resizing_one_dock_at_low_zoom_keeps_the_other_at_its_default(cx: &mut TestAppContext) {
+    use gpui_kit::px;
+
+    let (workspace, cx) = open_workspace(cx);
+    let zoom = |cx: &mut VisualTestContext, percent| {
+        cx.update(|_, cx| {
+            cx.global_mut::<AppState>().settings.appearance.ui_zoom = percent;
+            birchpad::themes::reapply(cx);
+        });
+        cx.run_until_parked();
+    };
+    zoom(cx, 80);
+    run(&workspace, PanelKind::FolderWorkspace.invocation(), cx);
+    run(&workspace, PanelKind::FunctionList.invocation(), cx);
+    drag_left_dock(cx, px(260.));
+    cx.update(|_, cx| {
+        let panels = &AppState::global(cx).state.panels;
+        assert_eq!(panels.left_width, Some(260));
+        assert_eq!(panels.right_width, None);
+    });
+
+    zoom(cx, 100);
+    let left = cx.debug_bounds("workbench-dock-0").unwrap();
+    let right = cx.debug_bounds("workbench-dock-1").unwrap();
+    let docs = cx.debug_bounds("workbench-documents").unwrap();
+    assert_eq!(docs.left() - left.left(), px(260.));
+    assert_eq!(right.right() - docs.right(), px(236.));
+}
+
+#[gpui_kit::test]
 fn dock_widths_survive_divider_drag_reopening_and_restore(cx: &mut TestAppContext) {
     use gpui_kit::{AppContext as _, px};
 
@@ -371,8 +401,19 @@ fn dock_widths_survive_divider_drag_reopening_and_restore(cx: &mut TestAppContex
         Some(210)
     );
 
+    cx.update(|_, cx| {
+        cx.global_mut::<AppState>().settings.appearance.ui_zoom = 125;
+        birchpad::themes::reapply(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(bounds(cx).size.width, px(210.), "keep the dragged width");
     run(&workspace, PanelKind::FunctionList.invocation(), cx);
     assert_eq!(bounds(cx).size.width, px(210.));
+    assert_eq!(
+        cx.debug_bounds("dock-1").unwrap().size.width,
+        px(375.),
+        "scale the default width"
+    );
     run(&workspace, PanelKind::FolderWorkspace.invocation(), cx);
     assert!(cx.debug_bounds("dock-0").is_none());
     run(&workspace, PanelKind::FolderWorkspace.invocation(), cx);

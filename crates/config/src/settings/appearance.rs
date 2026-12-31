@@ -11,6 +11,9 @@ pub struct AppearanceSettings {
     pub workbench: bool,
     /// The left rail's pinned tools, in display order. An empty list pins nothing.
     pub workbench_tools: Vec<String>,
+    /// Interface zoom in percent, independent of the editor's text zoom.
+    #[serde(deserialize_with = "ui_zoom")]
+    pub ui_zoom: u16,
     /// The color theme as Birchpad starts: a built-in one (`Default`, `Dark`) or the name of a
     /// file in the `themes` folder next to the settings, without its extension. Settings > Theme
     /// chooses another (remembered in `state.toml`).
@@ -37,6 +40,28 @@ pub struct AppearanceSettings {
     pub status_bar: bool,
     /// Preferred width of the inline Document Map, in logical pixels (64–240).
     pub document_map_width: u16,
+}
+
+impl AppearanceSettings {
+    pub const MIN_UI_ZOOM: u16 = 80;
+    pub const MAX_UI_ZOOM: u16 = 150;
+
+    /// The factor applied to interface dimensions in logical pixels.
+    pub fn ui_scale(&self) -> f32 {
+        f32::from(self.ui_zoom.clamp(Self::MIN_UI_ZOOM, Self::MAX_UI_ZOOM)) / 100.
+    }
+}
+
+fn ui_zoom<'de, D: serde::Deserializer<'de>>(value: D) -> Result<u16, D::Error> {
+    let percent = u16::deserialize(value)?;
+    if !(AppearanceSettings::MIN_UI_ZOOM..=AppearanceSettings::MAX_UI_ZOOM).contains(&percent) {
+        return Err(serde::de::Error::custom(format!(
+            "UI zoom must be between {} and {} percent",
+            AppearanceSettings::MIN_UI_ZOOM,
+            AppearanceSettings::MAX_UI_ZOOM
+        )));
+    }
+    Ok(percent)
 }
 
 /// Notepad++'s Dark Mode tones: a hint of color in the dark interface's surfaces.
@@ -160,6 +185,7 @@ impl Default for AppearanceSettings {
                 .into_iter()
                 .map(str::to_owned)
                 .collect(),
+            ui_zoom: 100,
             theme: "Default".to_owned(),
             language: "auto".to_owned(),
             native_lang: String::new(),

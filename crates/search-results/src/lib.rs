@@ -35,15 +35,17 @@ use gpui_kit::{
     SharedString, StyledText, UniformListScrollHandle, WeakEntity, Window, div, list, prelude::*,
     px, uniform_list,
 };
-use gpui_kit::{Bounds, Pixels, Point, Size};
+use gpui_kit::{Bounds, Pixels, Point, Rems, Size};
 use unicode_width::UnicodeWidthStr;
 
 use birchpad_buffer::Buffer;
 use birchpad_config::SearchResultsState;
-use birchpad_ui::AppState;
+use birchpad_ui::{AppState, ui_size};
 use birchpad_widgets::{BarColors, Line, bar};
 
 const ROW_HEIGHT: f32 = 20.;
+const TEXT_SIZE: Rems = ui_size(13.);
+const LINE_INDENT: Rems = ui_size(36.);
 
 /// Where a document with results is.
 #[derive(Clone)]
@@ -319,12 +321,12 @@ struct Stream {
 // The last rows can grow as they are measured. At the track end, anchor
 // to the actual end instead of the pixel estimate from the start of the drag.
 #[derive(Clone)]
-struct WrappedRows(ListState, Rc<Cell<usize>>);
+struct WrappedRows(ListState, Rc<Cell<usize>>, Pixels);
 
 impl WrappedRows {
     fn resolve_pending(&self) {
         if self.1.take() != 0 {
-            self.0.clone().with_uniform_item_height(px(ROW_HEIGHT));
+            self.0.clone().with_uniform_item_height(self.2);
         }
     }
 }
@@ -335,7 +337,7 @@ impl ScrollbarHandle for WrappedRows {
     }
     fn content_size(&self) -> Size<Pixels> {
         let mut size = self.0.content_size();
-        size.height += px(self.1.get() as f32 * ROW_HEIGHT);
+        size.height += self.2 * self.1.get();
         size
     }
     fn offset(&self) -> Point<Pixels> {
@@ -378,6 +380,8 @@ pub struct SearchResults {
     selection: BTreeSet<usize>,
     anchor: Option<usize>,
     scroll: UniformListScrollHandle,
+    /// The rendered row height, also used for insertions between frames.
+    row_height: Pixels,
     /// The rows' heights when long lines wrap.
     list_state: ListState,
     pending_heights: Rc<Cell<usize>>,
@@ -413,6 +417,7 @@ impl SearchResults {
             selection: BTreeSet::new(),
             anchor: None,
             scroll: UniformListScrollHandle::new(),
+            row_height: px(ROW_HEIGHT),
             list_state: ListState::new(0, ListAlignment::Top, px(200.)),
             pending_heights: Rc::default(),
             reveal_wrapped: None,
@@ -500,7 +505,11 @@ impl SearchResults {
     }
 
     fn wrapped_rows(&self) -> WrappedRows {
-        WrappedRows(self.list_state.clone(), self.pending_heights.clone())
+        WrappedRows(
+            self.list_state.clone(),
+            self.pending_heights.clone(),
+            self.row_height,
+        )
     }
 
     pub fn stop(&mut self, cx: &mut Context<Self>) {
@@ -621,8 +630,8 @@ impl SearchResults {
         }
         let mut scroll = self.scroll.0.borrow_mut();
         let mut offset = scroll.base_handle.offset();
-        if -offset.y >= px(at as f32 * ROW_HEIGHT) {
-            offset.y -= px(count as f32 * ROW_HEIGHT);
+        if -offset.y >= self.row_height * at {
+            offset.y -= self.row_height * count;
             scroll.base_handle.set_offset(offset);
         }
         if let Some(target) = &mut scroll.deferred_scroll_to_item
@@ -1085,7 +1094,7 @@ impl SearchResults {
         self.rows.clear();
         self.push_rows();
         self.list_state
-            .reset_with_uniform_height(self.rows.len(), px(ROW_HEIGHT));
+            .reset_with_uniform_height(self.rows.len(), self.row_height);
     }
 
     /// The rows of the searches and documents that are not folded.
@@ -1291,17 +1300,17 @@ impl SearchResults {
         let base = div()
             .id(row_id)
             .debug_selector(move || format!("search-result-{index}"))
-            .text_size(px(13.))
+            .text_size(TEXT_SIZE)
             .w_full()
             .when(!wrap, |row| {
-                row.h(px(ROW_HEIGHT))
+                row.h(self.row_height)
                     .font_family(birchpad_widgets::MONOSPACE)
                     .whitespace_nowrap()
                     .overflow_hidden()
             })
             .flex()
             .when(wrap, |row| {
-                row.min_h(px(ROW_HEIGHT)).flex_col().whitespace_normal()
+                row.min_h(self.row_height).flex_col().whitespace_normal()
             })
             .when(!wrap, |row| row.flex_row().items_center())
             .when(selected, |row| {
@@ -1361,7 +1370,7 @@ impl SearchResults {
                         birchpad_widgets::theme::paint(birchpad_widgets::theme::ui().heading)
                     })
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(div().flex_none().w(px(16.)).child(fold(run.collapsed)))
+                    .child(div().flex_none().w(ui_size(16.)).child(fold(run.collapsed)))
                     .child(
                         Button::new(("remove-search", id))
                             .xsmall()
@@ -1394,7 +1403,7 @@ impl SearchResults {
             }
             Row::File(r, f) => {
                 let file = &self.runs[r].files[f];
-                base.pl(px(16.))
+                base.pl(ui_size(16.))
                     .text_color(birchpad_widgets::theme::paint(
                         birchpad_widgets::theme::ui().line_number,
                     ))
@@ -1439,7 +1448,7 @@ impl SearchResults {
                 let styled = StyledText::new(text).with_highlights(highlights);
                 let layout = styled.layout().clone();
                 let panel = cx.entity().downgrade();
-                base.pl(px(36.))
+                base.pl(LINE_INDENT)
                     .font_family(birchpad_widgets::MONOSPACE)
                     .child(styled)
                     .when(self.reveal_wrapped == Some(index), |row| {
@@ -1460,7 +1469,7 @@ impl SearchResults {
                                             let bounds = p.list_state.viewport_bounds();
                                             if let Some(y) = y
                                                 && (y < bounds.top()
-                                                    || y + px(ROW_HEIGHT) > bounds.bottom())
+                                                    || y + p.row_height > bounds.bottom())
                                             {
                                                 p.list_state.scroll_by(
                                                     y - bounds.top() - bounds.size.height * 0.25,
@@ -1508,27 +1517,56 @@ impl SearchResults {
             len: text.len(),
             ..Default::default()
         };
+        let font_size = TEXT_SIZE.to_pixels(window.rem_size());
+        let indent = LINE_INDENT.to_pixels(window.rem_size());
         let line = window
             .text_system()
-            .shape_line(text.into(), px(13.), &[run], None);
-        let left = px(36.) + line.x_for_index(start);
+            .shape_line(text.into(), font_size, &[run], None);
+        let left = indent + line.x_for_index(start);
         let width = handle.bounds().size.width;
-        if left + offset.x < px(0.) || px(36.) + line.width + offset.x > width {
+        if left + offset.x < px(0.) || indent + line.width + offset.x > width {
             offset.x = (width * 0.25 - left).min(px(0.));
             handle.set_offset(offset);
+        }
+    }
+
+    /// Keep the top result in view after a UI zoom change. Wrapped rows need
+    /// fresh height estimates even if the panel's width did not change.
+    fn update_row_height(&mut self, window: &Window) {
+        let mut height = ui_size(ROW_HEIGHT).to_pixels(window.rem_size());
+        if !self.wrap {
+            // The uniform list repeats the measured height of one row.
+            height = window.pixel_snap(height);
+        }
+        if height == self.row_height {
+            return;
+        }
+        let ratio = height / self.row_height;
+        self.row_height = height;
+        if self.wrap {
+            let mut top = self.list_state.logical_scroll_top();
+            top.offset_in_item *= ratio;
+            self.pending_heights.set(0);
+            self.list_state
+                .reset_with_uniform_height(self.rows.len(), height);
+            self.list_state.scroll_to(top);
+        } else {
+            let handle = &self.scroll.0.borrow().base_handle;
+            handle.set_offset(handle.offset() * ratio);
         }
     }
 }
 
 impl Render for SearchResults {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.update_row_height(window);
         if !self.wrap {
             self.reveal_match(window);
         }
         let header = bar(BarColors::surface(), Line::Under)
             .gap_2()
             .px_2()
-            .h(px(28.))
+            .h(ui_size(28.))
             .child(div().flex_1().child(t!("search-results.search-results")))
             .when(self.running(), |header| {
                 header.child(
@@ -1561,7 +1599,7 @@ impl Render for SearchResults {
                 }),
             )
             .flex_1()
-            .text_size(px(13.))
+            .text_size(TEXT_SIZE)
             .into_any_element()
         } else {
             uniform_list(
@@ -1577,7 +1615,7 @@ impl Render for SearchResults {
             .with_horizontal_sizing_behavior(gpui_kit::ListHorizontalSizingBehavior::Unconstrained)
             .with_width_from_item(Some(self.widest.1))
             .flex_1()
-            .text_size(px(13.))
+            .text_size(TEXT_SIZE)
             .into_any_element()
         };
         let gutter = px(14.);
@@ -1609,6 +1647,7 @@ impl Render for SearchResults {
                         // on width changes. Restore them after list prepaint.
                         let state = self.list_state.clone();
                         let pending = self.pending_heights.clone();
+                        let row_height = self.row_height;
                         let rows = self.wrapped_rows();
                         let width = state.viewport_bounds().size.width;
                         d.child(
@@ -1616,7 +1655,7 @@ impl Render for SearchResults {
                                 move |_, _, _| {
                                     if state.viewport_bounds().size.width != width {
                                         pending.set(0);
-                                        state.clone().with_uniform_item_height(px(ROW_HEIGHT));
+                                        state.clone().with_uniform_item_height(row_height);
                                     }
                                 },
                                 move |bounds, _, window, _| {

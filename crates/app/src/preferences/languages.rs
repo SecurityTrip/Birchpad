@@ -1,11 +1,12 @@
 //! Preferences > Language: each language's own tab size and spaces.
 
 use anyhow::{Result, anyhow};
+use birchpad_ui::ui_size;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::{Disableable as _, Sizable as _};
-use gpui_kit::{AnyElement, Context, div, prelude::*, px};
+use gpui_kit::{AnyElement, Context, div, prelude::*};
 use toml::Value;
 
 use crate::app_state::AppState;
@@ -78,7 +79,7 @@ impl Preferences {
                     .flex_row()
                     .items_center()
                     .gap_2()
-                    .child(div().w(px(260.)).child(describe))
+                    .child(div().w(ui_size(260.)).child(describe))
                     .child(
                         Button::new(("language-remove", index))
                             .debug_selector(move || format!("language-remove-{index}"))
@@ -107,13 +108,13 @@ impl Preferences {
                     .gap_2()
                     .child(
                         div()
-                            .w(px(160.))
+                            .w(ui_size(160.))
                             .debug_selector(|| "language-id".into())
                             .child(Input::new(&self.language_input)),
                     )
                     .child(
                         div()
-                            .w(px(60.))
+                            .w(ui_size(60.))
                             .debug_selector(|| "language-width".into())
                             .child(Input::new(&self.language_width)),
                     )

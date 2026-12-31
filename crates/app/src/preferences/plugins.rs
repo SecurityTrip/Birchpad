@@ -1,8 +1,9 @@
 //! Preferences > Plugins: the settings the installed plugins declare.
 
+use birchpad_ui::ui_size;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::{AnyElement, App, AppContext as _, Context, Window, div, prelude::*, px};
+use gpui_kit::{AnyElement, App, AppContext as _, Context, Window, div, prelude::*};
 
 use crate::theme::{paint, ui};
 
@@ -88,10 +89,10 @@ impl Preferences {
                     .flex_row()
                     .items_center()
                     .gap_3()
-                    .child(div().w(px(200.)).child(spec.title))
+                    .child(div().w(ui_size(200.)).child(spec.title))
                     .child(
                         div()
-                            .w(px(200.))
+                            .w(ui_size(200.))
                             .debug_selector(move || selector.clone())
                             .children(self.plugin_inputs.get(&field).map(Input::new)),
                     )

@@ -53,6 +53,26 @@ fn the_status_bar_and_the_menu_bar_hide(cx: &mut TestAppContext) {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
+#[gpui_kit::test]
+fn zoomed_menu_titles_stay_above_the_toolbar_in_a_narrow_window(cx: &mut TestAppContext) {
+    let (_workspace, cx) = open_workspace(cx);
+    let size = gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(700.));
+    cx.simulate_resize(size);
+    appearance(cx, |appearance| appearance.ui_zoom = 150);
+    cx.update(|_, cx| birchpad::themes::reapply(cx));
+    cx.run_until_parked();
+    let toolbar = cx.debug_bounds("toolbar").unwrap();
+    let last = birchpad_commands::main_menu().len() - 1;
+    let title = cx
+        .debug_bounds(format!("menu-title-{last}").leak())
+        .unwrap();
+    assert!(title.right() <= size.width);
+    assert!(title.bottom() <= toolbar.top());
+    cx.simulate_click(title.center(), gpui_kit::Modifiers::none());
+    assert!(cx.debug_bounds("menu-level-0").is_some());
+}
+
 #[gpui_kit::test]
 fn tab_buttons_follow_the_tab_bar_options(cx: &mut TestAppContext) {
     let (workspace, cx) = open_workspace(cx);

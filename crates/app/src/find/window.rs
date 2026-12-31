@@ -83,7 +83,7 @@ impl Render for FindWindow {
             .bg(crate::theme::paint(crate::theme::ui().surface))
             .text_color(crate::theme::paint(crate::theme::ui().text));
         if crate::workbench::enabled(cx) {
-            frame.p(px(crate::workbench::INSET)).child(
+            frame.p(crate::workbench::INSET).child(
                 crate::workbench::surface()
                     .id("workbench-floating-find")
                     .debug_selector(|| "workbench-floating-find".into())
