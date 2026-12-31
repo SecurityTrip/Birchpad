@@ -9,13 +9,14 @@
 //! returns to the text.
 
 use birchpad_core::search::{Direction, Query, SearchMode, Searcher};
+use birchpad_ui::ui_size;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{IconName, Sizable};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Subscription,
-    WeakEntity, Window, div, prelude::*, px, rgb,
+    WeakEntity, Window, div, prelude::*, rgb,
 };
 
 use crate::buffer::Buffer;
@@ -188,7 +189,7 @@ impl Render for IncrementalBar {
             .gap_2()
             .px_3()
             .py_1()
-            .text_size(px(13.))
+            .text_size(ui_size(13.))
             .child(
                 Button::new("close-incremental")
                     .small()
@@ -200,7 +201,7 @@ impl Render for IncrementalBar {
             .child(
                 Input::new(&self.input)
                     .id("incremental-input")
-                    .w(px(240.))
+                    .w(ui_size(240.))
                     .small()
                     .when(failed, |input| {
                         input.bg(crate::theme::paint(crate::theme::ui().error_background))

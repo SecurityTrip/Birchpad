@@ -653,7 +653,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "birch-feed",
@@ -752,7 +752,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-config"
-version = "0.9.6"
+version = "1.0.1"
 dependencies = [
  "birchpad-core",
  "birchpad-i18n",
@@ -804,7 +804,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-editor"
-version = "0.9.7"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "birchpad-buffer",
@@ -829,7 +829,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-find-bar"
-version = "0.9.7"
+version = "1.0.1"
 dependencies = [
  "birchpad-core",
  "birchpad-editor",
@@ -841,7 +841,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-fuzz"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64 0.23.1",
  "birchpad-cli",
@@ -876,7 +876,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-hex-editor"
-version = "0.9.7"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "birchpad-core",
@@ -891,7 +891,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-i18n"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "sys-locale",
@@ -951,7 +951,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-menu-bar"
-version = "0.9.7"
+version = "1.0.1"
 dependencies = [
  "gpui-kit",
 ]
@@ -971,7 +971,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-panels"
-version = "0.9.7"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "birchpad-core",
@@ -1008,7 +1008,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-preferences"
-version = "0.9.7"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "birchpad-config",
@@ -1028,7 +1028,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-quick-pick"
-version = "0.9.7"
+version = "1.0.1"
 dependencies = [
  "birchpad-core",
  "birchpad-quick-pick",
@@ -1039,7 +1039,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-release-tool"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "birchpad-notifications",
@@ -1057,7 +1057,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-search-results"
-version = "0.9.7"
+version = "1.0.1"
 dependencies = [
  "birchpad-buffer",
  "birchpad-config",
@@ -1235,7 +1235,7 @@ dependencies = [
 
 [[package]]
 name = "birchpad-ui"
-version = "0.9.7"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "birchpad-commands",

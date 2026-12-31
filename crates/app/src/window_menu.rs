@@ -7,6 +7,7 @@ use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::time::SystemTime;
 
+use birchpad_ui::ui_size;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::{Disableable as _, WindowExt as _};
@@ -154,10 +155,10 @@ pub fn open(
     cx: &mut App,
 ) {
     let dialog = cx.new(|_| WindowsDialog::new(workspace, active.as_ref()));
-    birchpad_ui::open_dialog(window, cx, move |modal, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |modal, window, _| {
         modal
             .title(t!("window-menu.windows"))
-            .w(px(720.))
+            .w(ui_size(720.).to_pixels(window.rem_size()))
             .child(dialog.clone())
             .footer(DialogFooter::new().child(crate::workspace::dialog_close("common.close")))
     });
@@ -343,7 +344,7 @@ impl Render for WindowsDialog {
             div()
                 .id(key)
                 .debug_selector(move || format!("windows-heading-{key}"))
-                .w(px(width))
+                .w(ui_size(width))
                 .flex_none()
                 .px_2()
                 .truncate()
@@ -368,14 +369,19 @@ impl Render for WindowsDialog {
                         .debug_selector(move || format!("windows-row-{index}"))
                         .flex()
                         .flex_row()
-                        .h(px(22.))
+                        .h(ui_size(22.))
                         .items_center()
                         .when(selected.contains(&row.view.entity_id()), |row| {
                             row.bg(paint(colors.selected))
                         })
                         .hover(|row| row.bg(paint(colors.hovered)))
                         .children(cells.into_iter().zip(COLUMNS).map(|(text, (_, _, width))| {
-                            div().w(px(width)).flex_none().px_2().truncate().child(text)
+                            div()
+                                .w(ui_size(width))
+                                .flex_none()
+                                .px_2()
+                                .truncate()
+                                .child(text)
                         }))
                         .on_click(move |event: &ClickEvent, window, cx| {
                             let modifiers = event.modifiers();
@@ -390,7 +396,7 @@ impl Render for WindowsDialog {
                 })
                 .collect()
         })
-        .h(px(300.));
+        .h(ui_size(300.));
         let button = |id: &'static str, label: String| Button::new(id).label(label);
         div()
             .flex()
@@ -407,7 +413,7 @@ impl Render for WindowsDialog {
                         div()
                             .flex()
                             .flex_row()
-                            .h(px(24.))
+                            .h(ui_size(24.))
                             .items_center()
                             .border_b_1()
                             .border_color(paint(colors.border))
@@ -421,7 +427,7 @@ impl Render for WindowsDialog {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .w(px(130.))
+                    .w(ui_size(130.))
                     .child(
                         button("windows-activate", t!("window-menu.activate"))
                             .primary()

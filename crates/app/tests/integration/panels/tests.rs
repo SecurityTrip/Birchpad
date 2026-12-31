@@ -317,8 +317,19 @@ fn dock_widths_survive_divider_drag_reopening_and_restore(cx: &mut TestAppContex
         Some(210)
     );
 
+    cx.update(|_, cx| {
+        cx.global_mut::<AppState>().settings.appearance.ui_zoom = 125;
+        birchpad::themes::reapply(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(bounds(cx).size.width, px(210.), "keep the dragged width");
     run(&workspace, PanelKind::FunctionList.invocation(), cx);
     assert_eq!(bounds(cx).size.width, px(210.));
+    assert_eq!(
+        cx.debug_bounds("dock-1").unwrap().size.width,
+        px(375.),
+        "scale the default width"
+    );
     run(&workspace, PanelKind::FolderWorkspace.invocation(), cx);
     assert!(cx.debug_bounds("dock-0").is_none());
     run(&workspace, PanelKind::FolderWorkspace.invocation(), cx);

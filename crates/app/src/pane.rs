@@ -24,6 +24,7 @@ use birchpad_commands::Invocation;
 use std::collections::HashMap;
 
 use birchpad_config::{PreviewMode, SplitOrientation};
+use birchpad_ui::ui_size;
 use gpui_kit::component::{h_resizable, resizable_panel};
 use gpui_kit::{
     AnyElement, App, Bounds, Context, DragMoveEvent, Entity, EntityId, EventEmitter, Pixels, Point,
@@ -335,7 +336,7 @@ impl Pane {
                 .child(
                     div()
                         .debug_selector(|| "workbench-preview-rail".into())
-                        .h(px(29.))
+                        .h(ui_size(29.))
                         .px_2()
                         .flex()
                         .flex_none()

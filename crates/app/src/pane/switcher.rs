@@ -1,7 +1,8 @@
 //! Ctrl+Tab's document switcher: the pane's documents, most recently used first, while Ctrl is
 //! held.
 
-use gpui_kit::{Context, Entity, Window, div, prelude::*, px, relative};
+use birchpad_ui::ui_size;
+use gpui_kit::{Context, Entity, Window, div, prelude::*, relative};
 
 use crate::app_state::AppState;
 use crate::editor::EditorView;
@@ -139,7 +140,7 @@ impl Pane {
                         .id("switcher")
                         .debug_selector(move || format!("pane-{pane}-switcher"))
                         .occlude()
-                        .w(px(320.))
+                        .w(ui_size(320.))
                         .max_h(relative(0.8))
                         .py_1()
                         .rounded_md()

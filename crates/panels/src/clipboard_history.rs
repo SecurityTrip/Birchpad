@@ -14,10 +14,11 @@ use std::time::Duration;
 
 use gpui_kit::{
     App, ClickEvent, Context, FocusHandle, Focusable, KeyDownEvent, ScrollStrategy, Task,
-    UniformListScrollHandle, Window, div, prelude::*, px, uniform_list,
+    UniformListScrollHandle, Window, div, prelude::*, uniform_list,
 };
 
 use crate::Host;
+use birchpad_ui::ui_size;
 use birchpad_widgets::ListRow as _;
 
 /// Texts kept.
@@ -175,7 +176,7 @@ impl Render for ClipboardHistory {
                                 .id(("clipboard-row", index))
                                 .debug_selector(move || format!("clipboard-row-{index}"))
                                 .w_full()
-                                .h(px(ROW_HEIGHT))
+                                .h(ui_size(ROW_HEIGHT))
                                 .px_2()
                                 .flex()
                                 .flex_row()

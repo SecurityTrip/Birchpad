@@ -140,6 +140,47 @@ fn window_and_text_options_default_to_what_birchpad_did() {
 }
 
 #[test]
+fn ui_zoom_defaults_to_full_size_and_round_trips_independently_of_the_editor() {
+    let defaults = Settings::default();
+    assert_eq!(defaults.appearance.ui_zoom, 100);
+    assert_eq!(defaults.appearance.ui_scale(), 1.);
+    for (percent, factor) in [(80, 0.8), (90, 0.9), (125, 1.25), (150, 1.5)] {
+        let settings: Settings =
+            toml::from_str(&format!("[appearance]\nui-zoom = {percent}")).unwrap();
+        assert_eq!(settings.appearance.ui_zoom, percent);
+        assert_eq!(settings.appearance.ui_scale(), factor);
+        assert!(settings.appearance.workbench);
+        assert_eq!(settings.editor, defaults.editor);
+        let round_trip: Settings = toml::from_str(&toml::to_string(&settings).unwrap()).unwrap();
+        assert_eq!(round_trip.appearance, settings.appearance);
+    }
+}
+
+#[test]
+fn invalid_ui_zoom_keeps_the_previous_layer_and_other_settings() {
+    for percent in [-1, 0, 79, 151, i64::MAX] {
+        assert!(check_setting("appearance.ui-zoom", &toml::Value::Integer(percent)).is_err());
+    }
+    assert!(check_setting("appearance.ui-zoom", &toml::Value::Float(90.5)).is_err());
+    let resolved = resolve(Sources {
+        machine: Some(toml::from_str("appearance.ui-zoom = 90").unwrap()),
+        user: Some(toml::from_str("appearance.ui-zoom = 0\nappearance.workbench = false").unwrap()),
+        ..Sources::default()
+    });
+    assert_eq!(resolved.diagnostics.len(), 1);
+    assert_eq!(resolved.settings.appearance.ui_scale(), 0.9);
+    assert!(!resolved.settings.appearance.workbench);
+
+    for (ui_zoom, factor) in [(0, 0.8), (u16::MAX, 1.5)] {
+        let appearance = AppearanceSettings {
+            ui_zoom,
+            ..AppearanceSettings::default()
+        };
+        assert_eq!(appearance.ui_scale(), factor);
+    }
+}
+
+#[test]
 fn window_and_text_options_read_their_names() {
     let settings: Settings = toml::from_str(
         "[editor]\ncaret-width = \"block-after\"\nwrap-indent = \"indent\"\nfold-style = \"circle-tree\"\neol-style = \"plain-text\"\nline-number-width = \"constant\"\n[appearance]\ndark-tone = \"olive\"\n",

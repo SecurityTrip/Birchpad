@@ -158,6 +158,10 @@ bottom tools. Turn off **Workbench layout** in **Preferences > Appearance** to u
 layout. Choose **Birch** or **Forest** in **Settings > Theme** for the website palettes; they are
 optional, and the layout works with existing themes.
 
+In **Preferences > Appearance**, set **UI zoom (%)** to any whole number from 80 to 150.
+For example, enter 90 to make the controls smaller or 100 to restore their original size.
+The change applies immediately in both layouts and leaves editor text and system scaling alone.
+
 Use the left tool rail to open panels and its gear to change their order or pins.
 Folder as Workspace shows Git status. **Commits** stages and unstages selected files
 and makes local commits; rollback uses the index and preserves staged changes.

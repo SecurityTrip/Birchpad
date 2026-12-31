@@ -72,6 +72,47 @@ fn selected(results: &Entity<SearchResults>, cx: &mut VisualTestContext) -> Opti
 }
 
 #[gpui_kit::test]
+fn zoom_keeps_the_top_result_in_place_during_delivery(cx: &mut TestAppContext) {
+    use gpui_kit::{ScrollDelta, ScrollEvent, component::Theme, point, px};
+
+    let (results, cx) = panel_with_results(cx);
+    for wrap in [false, true] {
+        let token = results.update(cx, |p, cx| {
+            p.clear(cx);
+            p.wrap = wrap;
+            let history = (0..200).map(|i| hit(i, "old", 1)).collect();
+            p.add(SearchRun::new("old", vec![file("old.txt", history)], 1), cx);
+            p.begin("new", file("new.txt", vec![]), cx)
+        });
+        cx.run_until_parked();
+        let initial = cx.debug_bounds("search-result-10").unwrap();
+        let top = results.read_with(cx, |p, _| p.viewport().top());
+        cx.simulate_event(ScrollEvent {
+            position: initial.center(),
+            delta: ScrollDelta::Pixels(point(px(0.), top - initial.top())),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        let mut selector = "search-result-10";
+        for scale in [1.5, 0.8, 1.] {
+            cx.update(|_, cx| Theme::update(cx, |theme| theme.font_size = px(16.) * scale));
+            cx.run_until_parked();
+            let row = cx.debug_bounds(selector).unwrap();
+            assert!((row.size.height - initial.size.height * scale).abs() <= px(1.));
+            let top = results.read_with(cx, |p, _| p.viewport().top());
+            assert!((row.top() - top).abs() <= px(1.));
+            if selector == "search-result-10" {
+                results.update(cx, |p, cx| p.append(&token, vec![hit(0, "new", 1)], cx));
+                cx.run_until_parked();
+                // The new file and its first hit entered above the old search.
+                selector = "search-result-12";
+                assert_eq!(cx.debug_bounds(selector), Some(row));
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
 fn inserting_before_history_keeps_the_selected_line_in_place(cx: &mut TestAppContext) {
     let (results, cx) = panel_with_results(cx);
     for wrap in [false, true] {

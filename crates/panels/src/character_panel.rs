@@ -12,11 +12,11 @@ use std::rc::Rc;
 use birchpad_core::Encoding;
 use gpui_kit::{
     App, ClickEvent, Context, FocusHandle, Focusable, FontWeight, SharedString,
-    UniformListScrollHandle, Window, div, prelude::*, px, uniform_list,
+    UniformListScrollHandle, Window, div, prelude::*, uniform_list,
 };
 
 use crate::Host;
-use birchpad_ui::AppState;
+use birchpad_ui::{AppState, ui_size};
 use birchpad_widgets::ListRow as _;
 
 const ROW_HEIGHT: f32 = 22.;
@@ -244,7 +244,7 @@ impl Render for CharacterPanel {
             .flex()
             .flex_row()
             .flex_none()
-            .h(px(24.))
+            .h(ui_size(24.))
             .items_center()
             .border_b_1()
             .border_color(birchpad_widgets::theme::paint(
@@ -253,10 +253,10 @@ impl Render for CharacterPanel {
             .font_weight(FontWeight::SEMIBOLD)
             .children(COLUMNS.iter().map(|(heading, width)| {
                 div()
-                    .w(px(*width))
+                    .w(ui_size(*width))
                     .px_1()
                     .flex_none()
-                    .text_size(px(11.))
+                    .text_size(ui_size(11.))
                     .whitespace_nowrap()
                     .overflow_hidden()
                     .child(*heading)
@@ -271,7 +271,7 @@ impl Render for CharacterPanel {
                         div()
                             .id(("character-row", index))
                             .w_full()
-                            .h(px(ROW_HEIGHT))
+                            .h(ui_size(ROW_HEIGHT))
                             .flex()
                             .flex_row()
                             .items_center()
@@ -281,7 +281,7 @@ impl Render for CharacterPanel {
                                 div()
                                     .id(("character-cell", index * 8 + column))
                                     .debug_selector(move || format!("character-{index}-{column}"))
-                                    .w(px(COLUMNS[column].1))
+                                    .w(ui_size(COLUMNS[column].1))
                                     .h_full()
                                     .px_1()
                                     .flex_none()

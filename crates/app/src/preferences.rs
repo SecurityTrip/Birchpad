@@ -21,12 +21,13 @@ pub use values::{available_here, set};
 use std::collections::HashMap;
 
 use anyhow::Result;
+use birchpad_ui::ui_size;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::radio::RadioGroup;
-use gpui_kit::{App, AppContext as _, Context, Entity, WeakEntity, Window, div, prelude::*, px};
+use gpui_kit::{App, AppContext as _, Context, Entity, WeakEntity, Window, div, prelude::*};
 use toml::Value;
 
 use crate::app_state::AppState;
@@ -84,10 +85,10 @@ pub fn open_at(
     });
     #[cfg(feature = "test-support")]
     OPENED.with(|opened| *opened.borrow_mut() = Some(preferences.downgrade()));
-    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, window, _| {
         dialog
             .title(t!("preferences.preferences"))
-            .w(px(720.))
+            .w(ui_size(720.).to_pixels(window.rem_size()))
             .child(preferences.clone())
             .footer(DialogFooter::new().child(crate::workspace::dialog_close("common.close")))
     });
@@ -304,7 +305,9 @@ impl Render for Preferences {
                         let current = value.as_ref().and_then(Value::as_str).unwrap_or_default();
                         let selected = choices.iter().position(|(value, _)| *value == current);
                         let id = ("preferences-choice", index);
-                        let radio = if window.viewport_size().width < px(660.) {
+                        let radio = if window.viewport_size().width
+                            < ui_size(660.).to_pixels(window.rem_size())
+                        {
                             RadioGroup::vertical(id)
                         } else {
                             RadioGroup::horizontal(id)
@@ -315,7 +318,7 @@ impl Render for Preferences {
                             .flex_wrap()
                             .items_center()
                             .gap_3()
-                            .child(div().w(px(200.)).child(label(entry.label)))
+                            .child(div().w(ui_size(200.)).child(label(entry.label)))
                             .child(
                                 div()
                                     .debug_selector(move || format!("preferences-{key}"))
@@ -367,10 +370,15 @@ impl Render for Preferences {
                         .flex_wrap()
                         .items_center()
                         .gap_3()
-                        .child(div().w(px(200.)).max_w_full().child(label(entry.label)))
                         .child(
                             div()
-                                .w(px(200.))
+                                .w(ui_size(200.))
+                                .max_w_full()
+                                .child(label(entry.label)),
+                        )
+                        .child(
+                            div()
+                                .w(ui_size(200.))
                                 .max_w_full()
                                 .debug_selector(move || format!("preferences-{key}"))
                                 .child(Input::new(&self.inputs[key]).disabled(locked)),
@@ -410,19 +418,20 @@ impl Render for Preferences {
             .flex()
             .flex_row()
             .gap_4()
-            .h(px(380.))
+            .h(ui_size(380.))
             // Both scroll: there are more sections, and some sections have more rows, than
             // the dialog's height shows.
             .child(
                 div()
                     .id("preferences-sections")
                     .flex_none()
-                    .w(px(150.))
+                    .w(ui_size(150.))
+                    .max_w(gpui_kit::relative(0.4))
                     .overflow_y_scroll()
                     .border_1()
                     .border_color(paint(colors.border))
                     .when(workbench, |rail| {
-                        rail.rounded(px(8.)).p_1().bg(paint(colors.surface))
+                        rail.rounded(ui_size(8.)).p_1().bg(paint(colors.surface))
                     })
                     .children(list),
             )
@@ -436,7 +445,7 @@ impl Render for Preferences {
                     .gap_3()
                     .overflow_y_scroll()
                     .when(workbench, |rows| {
-                        rows.rounded(px(8.))
+                        rows.rounded(ui_size(8.))
                             .border_1()
                             .border_color(paint(colors.border))
                             .p_3()

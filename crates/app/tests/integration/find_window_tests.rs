@@ -119,6 +119,52 @@ fn the_workbench_frame_follows_the_layout_setting_in_the_open_find_window(cx: &m
 }
 
 #[gpui_kit::test]
+fn a_zoomed_docked_find_panel_keeps_space_for_the_editor(cx: &mut TestAppContext) {
+    let (_, cx) = open_workspace(cx);
+    let viewport = size(px(800.), px(600.));
+    cx.simulate_resize(viewport);
+    cx.update(|_, cx| {
+        cx.global_mut::<AppState>().settings.appearance.ui_zoom = 150;
+        birchpad::themes::reapply(cx);
+    });
+    cx.simulate_keystrokes(&secondary("f"));
+    cx.run_until_parked();
+    click_on("tab-find-in-files", MouseButton::Left, cx);
+    let panel = cx.debug_bounds("find-bar").unwrap();
+    let editor = cx.debug_bounds("pane-content-0").unwrap();
+    assert!(panel.size.height <= viewport.height * 0.5);
+    assert!(editor.size.height > px(0.) && editor.bottom() <= panel.top());
+    assert!(cx.debug_bounds("find-input").unwrap().right() <= panel.right());
+}
+
+#[gpui_kit::test]
+fn ui_zoom_reflows_the_open_find_window_without_changing_its_size(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    let _settings = floating(cx);
+    let (handle, mut find) = open_find(&workspace, cx);
+    find.simulate_resize(size(px(810.), px(600.)));
+    for zoom in [150, 100] {
+        cx.update(|_, cx| {
+            birchpad::preferences::set("appearance.ui-zoom", Some(toml::Value::Integer(zoom)), cx)
+                .unwrap();
+        });
+        find.run_until_parked();
+        assert_eq!(find_window(&workspace, cx), Some(handle));
+        assert_eq!(
+            find.update(|window, _| window.viewport_size().width),
+            px(810.)
+        );
+        let query = find.debug_bounds("find-input").unwrap();
+        let action = find.debug_bounds("find-next").unwrap();
+        if zoom == 150 {
+            assert!(action.top() > query.bottom());
+        } else {
+            assert!(action.left() > query.right());
+        }
+    }
+}
+
+#[gpui_kit::test]
 fn the_panel_opens_in_a_window_of_its_own_and_searches_from_there(cx: &mut TestAppContext) {
     let (workspace, cx) = open_workspace(cx);
     let _settings = floating(cx);

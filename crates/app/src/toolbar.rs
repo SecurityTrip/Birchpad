@@ -6,6 +6,7 @@
 
 use birchpad_commands::Invocation;
 use birchpad_config::{ToolbarSettings, ToolbarSize};
+use birchpad_ui::ui_size;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _, Size};
 use gpui_kit::{AnyElement, Context, div, prelude::*, px};
@@ -188,7 +189,7 @@ impl Workspace {
                 Item::Separator => div()
                     .mx_1()
                     .w(px(1.))
-                    .h(px(if large { 24. } else { 16. }))
+                    .h(ui_size(if large { 24. } else { 16. }))
                     .bg(paint(ui().border))
                     .into_any_element(),
                 Item::Button(id) => {
