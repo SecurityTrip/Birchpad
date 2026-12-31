@@ -16,7 +16,7 @@ birchpad-buffer = { path = "crates/buffer", version = "0.9.7" }
 birchpad-cli = { path = "crates/cli", version = "0.9.7" }
 birchpad-commands = { path = "crates/commands", version = "1.0.0" }
 birchpad-config = { path = "crates/config", version = "1.0.1" }
-birchpad-core = { path = "crates/core", version = "0.9.6" }
+birchpad-core = { path = "crates/core", version = "1.0.1" }
 birchpad-diagrams = { path = "crates/diagrams", version = "0.9.6" }
 birchpad-editor = { path = "crates/editor", version = "1.0.1" }
 birchpad-find-bar = { path = "crates/find-bar", version = "1.0.1" }
@@ -35,11 +35,11 @@ birchpad-print-dialog = { path = "crates/print-dialog", version = "0.9.4" }
 birchpad-quick-pick = { path = "crates/quick-pick", version = "1.0.1" }
 birchpad-search-results = { path = "crates/search-results", version = "1.0.1" }
 birchpad-spell-check = { path = "crates/spell-check", version = "0.9.7" }
-birchpad-syntax = { path = "crates/syntax", version = "0.9.6" }
+birchpad-syntax = { path = "crates/syntax", version = "1.0.1" }
 birchpad-terminal = { path = "crates/terminal", version = "0.9.0" }
 birchpad-terminal-panel = { path = "crates/terminal-panel", version = "0.9.7" }
 birchpad-theme = { path = "crates/theme", version = "0.9.5" }
-birchpad-tools = { path = "crates/tools", version = "0.9.6" }
+birchpad-tools = { path = "crates/tools", version = "1.0.1" }
 birchpad-tray = { path = "crates/tray", version = "0.9.7" }
 birchpad-tree-sitter-plantuml = { path = "crates/tree-sitter-plantuml", version = "0.7.7" }
 birchpad-ui = { path = "crates/ui", version = "1.0.1" }
