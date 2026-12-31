@@ -137,6 +137,25 @@ fn the_toolbar_is_hidden_resized_or_rearranged(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn separator_height_follows_the_ui_scale(cx: &mut TestAppContext) {
+    use gpui_kit::{component::Theme, px};
+    let (workspace, cx) = open_workspace(cx);
+    for scale in [0.8, 1., 1.5] {
+        cx.update(|_, cx| Theme::update(cx, |theme| theme.font_size = px(16. * scale)));
+        for (size, height) in [(ToolbarSize::Small, 16.), (ToolbarSize::Large, 24.)] {
+            toolbar(&workspace, cx, |toolbar| {
+                toolbar.buttons = vec!["file.new".into(), "|".into(), "file.open".into()];
+                toolbar.size = size;
+            });
+            let separator = bounds("toolbar-separator", cx).unwrap();
+            // The top and bottom edges snap to whole pixels.
+            assert!((separator.size.height - px(height * scale)).abs() < px(1.));
+            assert_eq!(separator.size.width, px(1.));
+        }
+    }
+}
+
+#[gpui_kit::test]
 fn overflow_scrolls_to_the_last_command_without_taking_another_row(cx: &mut TestAppContext) {
     let (workspace, cx) = open_workspace(cx);
     let height = bounds("toolbar", cx).unwrap().size.height;

@@ -9,7 +9,7 @@ use birchpad_config::{ToolbarSettings, ToolbarSize};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarAxis, ScrollbarMode};
 use gpui_kit::component::{Disableable as _, Icon, Selectable as _, Sizable as _, Size};
-use gpui_kit::{AnyElement, Context, Div, ElementId, div, prelude::*, px};
+use gpui_kit::{AnyElement, Context, Div, ElementId, div, prelude::*, px, rems};
 
 use crate::commands::CommandRegistry;
 use crate::editor::widgets::{BarColors, Line, bar};
@@ -176,10 +176,11 @@ pub(crate) fn button(id: ElementId, command: &str, size: ToolbarSize) -> Button 
 
 pub(crate) fn separator(size: ToolbarSize) -> Div {
     div()
+        .debug_selector(|| "toolbar-separator".into())
         .flex_none()
         .mx_1()
         .w(px(1.))
-        .h(px(if size == ToolbarSize::Large { 24. } else { 16. }))
+        .h(rems(if size == ToolbarSize::Large { 1.5 } else { 1. }))
         .bg(paint(ui().border))
 }
 
