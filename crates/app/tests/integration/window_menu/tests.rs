@@ -341,6 +341,38 @@ fn closing_from_the_dialog_asks_about_changes(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn size_heading_stays_aligned_and_clickable_at_high_ui_zoom(cx: &mut TestAppContext) {
+    use crate::workspace::click_on;
+    use birchpad::app_state::AppState;
+    use gpui_kit::{MouseButton, px, size};
+
+    let (workspace, cx, _dir) = three_files(cx);
+    let viewport = size(px(800.), px(600.));
+    cx.simulate_resize(viewport);
+    cx.update(|_, cx| {
+        cx.global_mut::<AppState>().settings.appearance.ui_zoom = 150;
+        birchpad::themes::reapply(cx);
+    });
+    cx.run_until_parked();
+    run(&workspace, Invocation::new("window.windows"), cx).unwrap();
+
+    let heading = cx.debug_bounds("windows-heading-window-menu.size").unwrap();
+    let cell = cx.debug_bounds("windows-cell-0-window-menu.size").unwrap();
+    let action = cx.debug_bounds("windows-sort-tabs").unwrap();
+    assert!(
+        heading.right() <= action.left(),
+        "{heading:?} overlaps {action:?}"
+    );
+    assert!(action.right() <= viewport.width);
+    assert_eq!(heading.left(), cell.left());
+    assert_eq!(heading.right(), cell.right());
+
+    click_on("windows-heading-window-menu.size", MouseButton::Left, cx);
+    click_on("windows-sort-tabs", MouseButton::Left, cx);
+    assert_eq!(tab_names(&workspace, cx), ["A.txt", "c.rs", "b.txt"]);
+}
+
+#[gpui_kit::test]
 fn the_dialog_by_mouse(cx: &mut TestAppContext) {
     use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent};
     let (workspace, cx, _dir) = three_files(cx);
