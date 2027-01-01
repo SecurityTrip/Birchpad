@@ -5,6 +5,7 @@ use birchpad_commands::Invocation;
 use birchpad_config::TabSettings;
 use birchpad_core::Rope;
 use birchpad_core::motion::{line_count, line_range};
+use birchpad_ui::ui_size;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{Icon, IconName, Sizable};
@@ -174,7 +175,7 @@ impl Pane {
         } else {
             div()
                 .flex_none()
-                .size(px(8.))
+                .size(ui_size(8.))
                 .rounded_full()
                 .when(modified, |dot| dot.bg(paint(ui().modified)))
                 .into_any_element()
@@ -251,7 +252,7 @@ impl Pane {
             .gap_1()
             .pl_2()
             .pr_1()
-            .h(px(if options.reduce { 24. } else { 30. }))
+            .h(ui_size(if options.reduce { 24. } else { 30. }))
             .when(options.reduce, |tab| tab.text_xs())
             .when(!options.reduce, |tab| tab.text_sm())
             .bg(background)
@@ -267,13 +268,13 @@ impl Pane {
                 if options.vertical {
                     tab.w_full().border_b_1().border_r_2().border_color(line)
                 } else if workbench {
-                    tab.max_w(px(240.))
-                        .rounded_t(px(5.))
+                    tab.max_w(ui_size(240.))
+                        .rounded_t(ui_size(5.))
                         .when(active && options.active_bar, |tab| {
                             tab.border_b_2().border_color(line)
                         })
                 } else {
-                    tab.max_w(px(240.))
+                    tab.max_w(ui_size(240.))
                         .border_r_1()
                         .border_t_2()
                         .border_color(line)
@@ -355,8 +356,8 @@ impl Pane {
             .id("tab-bar-rest")
             .debug_selector(move || format!("pane-{pane}-tab-bar-rest"))
             .flex_1()
-            .min_w(px(24.))
-            .min_h(px(if options.reduce { 24. } else { 30. }))
+            .min_w(ui_size(24.))
+            .min_h(ui_size(if options.reduce { 24. } else { 30. }))
             .on_click(cx.listener(|_, event: &ClickEvent, _, cx| {
                 if event.click_count() == 2 {
                     cx.emit(PaneEvent::Command {
@@ -383,11 +384,11 @@ impl Pane {
             .bg(paint(ui().surface))
             .border_color(paint(ui().border))
             .when(crate::workbench::enabled(cx) && !options.vertical, |bar| {
-                bar.gap(px(3.)).pt(px(3.)).px(px(4.))
+                bar.gap(ui_size(3.)).pt(ui_size(3.)).px(ui_size(4.))
             });
         if options.vertical {
             bar.flex_col()
-                .w(px(180.))
+                .w(ui_size(180.))
                 .h_full()
                 .border_r_1()
                 .overflow_y_scroll()
@@ -459,7 +460,7 @@ impl Render for Peek {
             .children(
                 self.lines
                     .iter()
-                    .map(|line| div().h(px(16.)).child(line.clone())),
+                    .map(|line| div().h(ui_size(16.)).child(line.clone())),
             )
     }
 }

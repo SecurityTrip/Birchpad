@@ -43,6 +43,8 @@ pub enum Kind {
     PluginSettings,
     /// The ordered list of tools pinned to the Workbench rail.
     WorkbenchTools,
+    /// The toolbar's ordered commands and separators, edited together.
+    ToolbarButtons,
 }
 
 /// A setting the dialog shows.
@@ -149,7 +151,8 @@ pub fn parse_field(kind: Kind, text: &str) -> Result<Option<Value>> {
         | Kind::LanguageServers
         | Kind::ExplorerMenu
         | Kind::PluginSettings
-        | Kind::WorkbenchTools => {
+        | Kind::WorkbenchTools
+        | Kind::ToolbarButtons => {
             bail!("{}", t!("preferences.this-setting-has-no-text-field"))
         }
     }

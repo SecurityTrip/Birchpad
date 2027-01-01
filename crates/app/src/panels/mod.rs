@@ -19,6 +19,7 @@ use std::collections::HashMap;
 
 use anyhow::{Result, bail};
 use birchpad_commands::Invocation;
+use birchpad_ui::ui_size;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::resizable::ResizableState;
 use gpui_kit::component::tab::{Tab, TabBar};
@@ -241,7 +242,8 @@ fn side_index(side: Side) -> usize {
 }
 
 const DOCK_DEFAULT: u16 = 300;
-const DOCK_MIN: u16 = 120;
+// Leave room for the filter, toolbar buttons and translated labels in a side panel.
+const DOCK_MIN: u16 = 200;
 const DOCK_MAX: u16 = 1200;
 
 fn dock_width(width: Pixels) -> u16 {
@@ -355,8 +357,12 @@ impl Workspace {
             return;
         }
         let state = &AppState::global(cx).state.panels;
-        self.docks.widths = [state.left_width, state.right_width]
-            .map(|width| width.filter(|width| (DOCK_MIN..=DOCK_MAX).contains(width)));
+        self.docks.widths = [state.left_width, state.right_width].map(|width| {
+            // Older releases allowed 120 px. Keep the closest usable width on restore.
+            width
+                .filter(|width| (120..=DOCK_MAX).contains(width))
+                .map(|width| width.max(DOCK_MIN))
+        });
         let ids = state.open.clone();
         for kind in ids.iter().filter_map(|id| PanelKind::from_id(id)) {
             self.open_panel(kind, window, cx);
@@ -416,10 +422,16 @@ impl Workspace {
         let wide = [Side::Left, Side::Right]
             .map(|side| workbench && self.docks.shown(side) == Some(PanelKind::CharacterPanel));
         let preferred = [0, 1].map(|i| {
-            self.docks.widths[i].unwrap_or(match (workbench, wide[i]) {
-                (true, true) => 312,
-                (true, false) => 236,
-                (false, _) => DOCK_DEFAULT,
+            // Scale the defaults. A width the user chose stays in logical pixels.
+            let width = match (workbench, wide[i]) {
+                (true, true) => 312.,
+                (true, false) => 236.,
+                (false, _) => f32::from(DOCK_DEFAULT),
+            };
+            // Compare drags against the same minimum the splitter uses. At 80% zoom
+            // a 236 px default would otherwise look like a manual resize to 200 px.
+            self.docks.widths[i].unwrap_or_else(|| {
+                dock_width(ui_size(width).to_pixels(window.rem_size())).max(DOCK_MIN)
             })
         });
         let fitted = preferred.map(|width| width.min(maximum));
@@ -427,7 +439,10 @@ impl Workspace {
         // there is room again, so the owner's preferred width is used as the basis.
         let constrained =
             [0, 1].map(|i| (shown[i] && fitted[i] != preferred[i]).then_some(fitted[i]));
-        let id = format!("docks-{shown:?}-{constrained:?}-{workbench}-{wide:?}");
+        let id = format!(
+            "docks-{shown:?}-{constrained:?}-{workbench}-{wide:?}-{}",
+            window.rem_size()
+        );
         let dock = |element: AnyElement, i: usize| {
             resizable_panel()
                 .size(px(f32::from(fitted[i])))
@@ -524,10 +539,10 @@ impl Workspace {
             .flex()
             .flex_col()
             .bg(crate::theme::paint(crate::theme::ui().background))
-            .text_size(px(13.))
+            .text_size(ui_size(13.))
             .child(
                 bar(BarColors::surface(), Line::Under)
-                    .h(px(30.))
+                    .h(ui_size(30.))
                     .child(
                         div()
                             .flex_1()
@@ -542,8 +557,8 @@ impl Workspace {
         Some(if workbench {
             let margin = div().size_full();
             let margin = match side {
-                Side::Left => margin.pr(px(crate::workbench::GAP)),
-                Side::Right => margin.pl(px(crate::workbench::GAP)),
+                Side::Left => margin.pr(crate::workbench::GAP),
+                Side::Right => margin.pl(crate::workbench::GAP),
             };
             margin.child(dock).into_any_element()
         } else {

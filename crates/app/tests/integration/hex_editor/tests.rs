@@ -60,6 +60,30 @@ fn digits(editor: &Entity<HexEditor>, typed: &str, cx: &mut VisualTestContext) -
 }
 
 #[gpui_kit::test]
+fn ui_zoom_leaves_the_byte_grid_unchanged(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    type_text(&workspace, "Hello", cx);
+    hex(&workspace, cx);
+    let grid = |cx: &mut VisualTestContext| {
+        let byte = cx.debug_bounds("hex-byte-0").unwrap();
+        let text = cx.debug_bounds("hex-text-0").unwrap();
+        (byte.size, text.size, text.left() - byte.left())
+    };
+    let before = grid(cx);
+    let field = cx.debug_bounds("hex-find").unwrap();
+    cx.update(|_, cx| {
+        cx.global_mut::<birchpad::app_state::AppState>()
+            .settings
+            .appearance
+            .ui_zoom = 80;
+        birchpad::themes::reapply(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(grid(cx), before);
+    assert!(cx.debug_bounds("hex-find").unwrap().size.width < field.size.width);
+}
+
+#[gpui_kit::test]
 fn shows_the_bytes_in_place_and_shares_the_caret(cx: &mut TestAppContext) {
     let (workspace, cx) = open_workspace(cx);
     type_text(&workspace, "Hi мир", cx);

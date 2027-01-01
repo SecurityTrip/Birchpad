@@ -20,7 +20,7 @@ use gpui_kit::{
 };
 
 use birchpad_editor::EditorView;
-use birchpad_ui::report_error;
+use birchpad_ui::{report_error, ui_size};
 use birchpad_widgets::ListRow as _;
 
 use crate::Host;
@@ -323,7 +323,7 @@ impl JsonViewer {
             div()
                 .id(("json-viewer-fold", index))
                 .debug_selector(move || format!("json-viewer-fold-{index}"))
-                .w(px(INDENT))
+                .w(ui_size(INDENT))
                 .flex_none()
                 .cursor_pointer()
                 .child(if row.collapsed { "▸" } else { "▾" })
@@ -336,19 +336,19 @@ impl JsonViewer {
             .id(("json-viewer-row", index))
             .w_full()
             .debug_selector(move || format!("json-viewer-{index}"))
-            .h(px(ROW_HEIGHT))
+            .h(ui_size(ROW_HEIGHT))
             .flex()
             .flex_row()
             .items_center()
             .gap_1()
-            .pl(px(4. + row.depth as f32 * INDENT))
+            .pl(ui_size(4. + row.depth as f32 * INDENT))
             .whitespace_nowrap()
             .overflow_hidden()
             .cursor_pointer()
             .list_row(chosen)
             .child(match fold {
                 Some(fold) => fold.into_any_element(),
-                None => div().w(px(INDENT)).flex_none().into_any_element(),
+                None => div().w(ui_size(INDENT)).flex_none().into_any_element(),
             })
             .child(label(tree, target, text))
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -383,6 +383,7 @@ impl Render for JsonViewer {
         let copy = |id: &'static str, label: String, what: Copy| {
             Button::new(id)
                 .debug_selector(move || id.into())
+                .max_w_full()
                 .small()
                 .ghost()
                 .label(label)
@@ -404,8 +405,8 @@ impl Render for JsonViewer {
             .child(
                 div()
                     .flex()
-                    .flex_row()
-                    .flex_wrap()
+                    .flex_col()
+                    .items_start()
                     .gap_1()
                     .child(copy(
                         "json-viewer-copy-value",

@@ -18,8 +18,8 @@ use anyhow::Result;
 use birchpad_commands::Invocation;
 use birchpad_menu_bar::MenuBar;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, EntityId, FocusHandle, Focusable, Subscription, Window,
-    px,
+    App, AppContext as _, Context, Entity, EntityId, FocusHandle, Focusable, ScrollHandle,
+    Subscription, Window, px,
 };
 
 use crate::app_state::AppState;
@@ -88,6 +88,7 @@ pub struct Workspace {
     pub modes: crate::window_modes::WindowModes,
     /// The toolbar's commands whose switch is on, shown pressed.
     pub toolbar_checked: Vec<String>,
+    pub(crate) toolbar_scroll: ScrollHandle,
     /// Its window, where what happens later (a language server's failure) is told.
     pub(crate) window: Option<gpui_kit::AnyWindowHandle>,
     pub(crate) window_placement: Option<birchpad_config::WindowPlacement>,
@@ -152,6 +153,7 @@ impl Workspace {
             docks: Docks::default(),
             modes: Default::default(),
             toolbar_checked: Vec::new(),
+            toolbar_scroll: ScrollHandle::new(),
             window: Some(window.window_handle()),
             window_placement: None,
             _subscriptions: subscriptions,

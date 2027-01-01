@@ -1,10 +1,11 @@
 //! Linux provides no native `Window::prompt`. Only its in-window fallback uses this chrome.
 
+use birchpad_ui::ui_size;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::{
     App, AppContext as _, Context, EventEmitter, FocusHandle, Focusable, PromptButton, PromptLevel,
-    PromptResponse, Window, black, div, fallback_prompt_renderer, prelude::*, px,
+    PromptResponse, Window, black, div, fallback_prompt_renderer, prelude::*,
 };
 
 use crate::theme::{paint, ui};
@@ -73,7 +74,7 @@ impl Render for Prompt {
                     .debug_selector(|| "workbench-prompt".into())
                     .track_focus(&self.focus)
                     .w_full()
-                    .max_w(px(480.))
+                    .max_w(ui_size(480.))
                     .p_3()
                     .flex()
                     .flex_col()

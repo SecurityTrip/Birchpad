@@ -4,7 +4,7 @@ use std::rc::Rc;
 use birchpad_quick_pick::{OPENED, PAGE, PickItem, QuickPick, highlight_ranges, open};
 use gpui_kit::{
     AppContext as _, Context, Entity, IntoElement, Render, TestAppContext, VisualTestContext,
-    Window, WindowOptions, div,
+    Window, WindowOptions, div, px,
 };
 
 /// The window's root: nothing but room for the dialog.
@@ -101,6 +101,21 @@ fn every_item_is_shown_until_something_is_typed(cx: &mut TestAppContext) {
     type_query(&pick, "os", cx);
     assert_eq!(shown(&pick, cx), ["Close"]);
     assert_eq!(selected(&pick, cx).as_deref(), Some("Close"));
+}
+
+#[gpui_kit::test]
+fn rows_follow_ui_zoom_while_the_list_is_open(cx: &mut TestAppContext) {
+    let (_, _, cx) = open_list(&["Save", "Open", "Close"], 0, cx);
+    for (rem, height) in [(16., 24.), (24., 36.), (16., 24.)] {
+        cx.update(|_, cx| {
+            gpui_kit::component::Theme::update(cx, |theme| theme.font_size = px(rem));
+        });
+        cx.run_until_parked();
+        let first = cx.debug_bounds("quick-pick-row-0").unwrap();
+        let second = cx.debug_bounds("quick-pick-row-1").unwrap();
+        assert_eq!(first.size.height, px(height));
+        assert_eq!(first.bottom(), second.top());
+    }
 }
 
 #[gpui_kit::test]

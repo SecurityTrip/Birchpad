@@ -17,6 +17,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use birchpad_config::{ProjectFolder, ProjectItem, ProjectWorkspace};
+use birchpad_ui::ui_size;
 use gpui_kit::component::Sizable;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
@@ -784,17 +785,17 @@ impl ProjectPanel {
             .id(("project-row", index))
             .w_full()
             .debug_selector(move || format!("project-row-{index}"))
-            .h(px(ROW_HEIGHT))
+            .h(ui_size(ROW_HEIGHT))
             .flex()
             .flex_row()
             .items_center()
             .gap_1()
-            .pl(px(4. + row.depth as f32 * INDENT))
+            .pl(ui_size(4. + row.depth as f32 * INDENT))
             .whitespace_nowrap()
             .overflow_hidden()
             .cursor_pointer()
             .list_row(selected)
-            .child(div().w(px(INDENT)).flex_none().child(arrow))
+            .child(div().w(ui_size(INDENT)).flex_none().child(arrow))
             .child(
                 div()
                     .text_color(rgb(color))
@@ -836,11 +837,13 @@ impl Render for ProjectPanel {
                 .child(
                     div()
                         .flex()
-                        .flex_row()
+                        .flex_col()
+                        .items_start()
                         .gap_1()
                         .child(
                             Button::new("project-new")
                                 .small()
+                                .max_w_full()
                                 .label(t!("panels.project.new-workspace"))
                                 .debug_selector(|| "project-new".into())
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -852,6 +855,7 @@ impl Render for ProjectPanel {
                         .child(
                             Button::new("project-open")
                                 .small()
+                                .max_w_full()
                                 .ghost()
                                 .label(t!("panels.project.open-workspace"))
                                 .debug_selector(|| "project-open".into())

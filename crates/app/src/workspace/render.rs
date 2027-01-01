@@ -1,6 +1,7 @@
 //! Drawing the window: the menu bar, the panes, the panels, the bars and the status bar.
 
 use birchpad_config::SplitOrientation;
+use birchpad_ui::ui_size;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{IconName, Sizable as _, h_resizable, resizable_panel, v_resizable};
 use gpui_kit::{
@@ -89,7 +90,7 @@ impl Render for Workspace {
                     this.child(
                         div()
                             .flex_none()
-                            .h(px(30.))
+                            .min_h(ui_size(30.))
                             .px_1()
                             .when(workbench, |bar| bar.px_2())
                             .when(!workbench, |bar| bar.border_b_1())
@@ -129,8 +130,8 @@ impl Render for Workspace {
                     .min_h(px(0.))
                     .when(workbench, |area| {
                         area.flex()
-                            .gap(px(crate::workbench::GAP))
-                            .p(px(crate::workbench::INSET))
+                            .gap(crate::workbench::GAP)
+                            .p(crate::workbench::INSET)
                             .child(self.render_tool_rail(cx))
                     })
                     .child(if workbench {
@@ -169,11 +170,11 @@ impl Workspace {
         let colors = crate::theme::ui();
         div()
             .flex_none()
-            .px(px(crate::workbench::INSET))
-            .pb(px(crate::workbench::GAP))
+            .px(crate::workbench::INSET)
+            .pb(crate::workbench::GAP)
             .child(
                 div()
-                    .rounded(px(9.))
+                    .rounded(ui_size(9.))
                     .border_1()
                     .border_color(crate::theme::paint(colors.border))
                     .overflow_hidden()
@@ -223,7 +224,7 @@ impl Workspace {
             let frame = div().id(id).size_full();
             let frame = if workbench {
                 frame
-                    .pt(px(crate::workbench::GAP))
+                    .pt(crate::workbench::GAP)
                     .child(crate::workbench::surface().child(child))
             } else {
                 frame

@@ -9,6 +9,7 @@ use std::time::Duration;
 use birchpad_git::commits::{CommitSummary, IndexChange};
 use birchpad_git::status::{FileStatus, RepositoryStatus, StatusEntry};
 use birchpad_git::{Git, GitError};
+use birchpad_ui::ui_size;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::menu::ContextMenuExt as _;
@@ -506,7 +507,7 @@ impl CommitPanel {
                     .text_sm()
                     .child(
                         div()
-                            .w(px(23.))
+                            .w(ui_size(23.))
                             .flex_none()
                             .text_color(paint(ui().muted))
                             .child(xy),

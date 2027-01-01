@@ -6,12 +6,13 @@
 
 use anyhow::{Context as _, Result, anyhow};
 use birchpad_commands::{Invocation, Keymap, Keystroke, MenuItem, Platform, Scope};
+use birchpad_ui::ui_size;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Subscription, WeakEntity, Window, div, prelude::*, px,
+    App, AppContext as _, Context, Entity, Subscription, WeakEntity, Window, div, prelude::*,
     relative, uniform_list,
 };
 
@@ -305,10 +306,10 @@ pub fn open(workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut App)
     #[cfg(feature = "test-support")]
     OPENED.with(|opened| *opened.borrow_mut() = Some(mapper.downgrade()));
     let focus = mapper.read(cx).filter.clone();
-    birchpad_ui::open_dialog(window, cx, move |dialog, _, _| {
+    birchpad_ui::open_dialog(window, cx, move |dialog, window, _| {
         dialog
             .title(t!("shortcut-mapper.shortcut-mapper"))
-            .w(px(760.))
+            .w(ui_size(760.).to_pixels(window.rem_size()))
             .child(mapper.clone())
             .footer(DialogFooter::new().child(crate::workspace::dialog_close("common.close")))
     });
@@ -545,7 +546,7 @@ impl Render for ShortcutMapper {
                         .flex()
                         .flex_row()
                         .px_2()
-                        .h(px(22.))
+                        .h(ui_size(22.))
                         .items_center()
                         .when(selected == Some(index), |row| {
                             row.bg(paint(colors.selected))
@@ -570,7 +571,7 @@ impl Render for ShortcutMapper {
                 })
                 .collect()
         })
-        .h(px(320.));
+        .h(ui_size(320.));
         let keymap = self.keymap(cx);
         let detail = self.selected_row().map(|row| {
             let current = shortcuts(keymap, &row.invocation);
@@ -585,7 +586,7 @@ impl Render for ShortcutMapper {
                     .flex_row()
                     .items_center()
                     .gap_2()
-                    .child(div().w(px(160.)).child(label))
+                    .child(div().w(ui_size(160.)).child(label))
                     .child(
                         Button::new(("shortcut-remove", index))
                             .debug_selector(move || format!("shortcut-remove-{index}"))
@@ -736,7 +737,7 @@ impl Render for ShortcutMapper {
                     .border_color(paint(colors.border))
                     .text_sm()
                     .when(workbench, |list| {
-                        list.rounded(px(7.))
+                        list.rounded(ui_size(7.))
                             .overflow_hidden()
                             .bg(paint(colors.surface))
                     })

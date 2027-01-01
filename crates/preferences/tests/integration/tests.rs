@@ -23,6 +23,28 @@ fn interface_language_choices_match_the_built_in_languages() {
 }
 
 #[test]
+fn ui_zoom_accepts_whole_percentages_and_rejects_partial_or_invalid_edits() {
+    let entry = ENTRIES
+        .iter()
+        .find(|entry| entry.key == "appearance.ui-zoom")
+        .unwrap();
+    assert_eq!(entry.section, "Appearance");
+    assert_eq!(
+        current_value(&Settings::default(), entry.key),
+        Some(Value::Integer(100))
+    );
+    for percent in [80, 90, 100, 125, 150] {
+        assert_eq!(
+            parse_field(entry.kind, &percent.to_string()).unwrap(),
+            Some(Value::Integer(percent))
+        );
+    }
+    for text in ["", "1", "10", "79", "151", "90.5", "large"] {
+        assert!(parse_field(entry.kind, text).is_err(), "{text:?}");
+    }
+}
+
+#[test]
 fn every_entry_is_a_setting_with_valid_choices() {
     let settings = Settings::default();
     let mut keys = std::collections::HashSet::new();

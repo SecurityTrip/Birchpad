@@ -6,6 +6,35 @@ version's release notes from its section here.
 
 ## [Unreleased]
 
+## [1.0.1] - 2027-01-02
+
+### Added
+
+- Change the interface scale from 80% to 150% under Preferences > Appearance > UI zoom
+  without changing editor text zoom or system display scaling
+  ([#136](https://github.com/SecurityTrip/Birchpad/issues/136)).
+- In Preferences > Toolbar > Customize Toolbar, choose, reorder and preview buttons
+  and separators before applying; extra buttons remain reachable by scrolling
+  ([#138](https://github.com/SecurityTrip/Birchpad/issues/138)).
+
+### Changed
+
+- Upgrade GPUI Kit to 1.2, smallvec to 2.0, tree-sitter PHP to 0.26,
+  fancy-regex to 0.22 and other dependencies.
+
+### Security
+
+- Update zbus to 6.12.0 for [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740.html)
+  and [RUSTSEC-2026-0752](https://rustsec.org/advisories/RUSTSEC-2026-0752.html), and
+  zgvariant to 2.1.0 for [RUSTSEC-2026-0751](https://rustsec.org/advisories/RUSTSEC-2026-0751.html).
+
+### Fixed
+
+- Keep the floating Find and Replace buttons beside the fields until the window is too
+  narrow for both columns. Project, JSON Viewer and CSV Viewer keep their controls in the
+  same order at different dock widths. In short docks the CSV controls scroll independently
+  of the table ([#137](https://github.com/SecurityTrip/Birchpad/issues/137)).
+
 ## [1.0.0] - 2026-12-29
 
 ### Optional Birch Hub
@@ -1358,7 +1387,8 @@ The first release: a Notepad++-like editor for Windows, Linux and macOS.
   entirely (`updates.mode = "off"`).
 - Nightly builds of `main` on the nightly channel.
 
-[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/SecurityTrip/Birchpad/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/SecurityTrip/Birchpad/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.7...v1.0.0
 [0.9.7]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/SecurityTrip/Birchpad/compare/v0.9.5...v0.9.6

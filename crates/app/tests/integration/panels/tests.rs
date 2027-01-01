@@ -281,9 +281,108 @@ fn the_document_list_sorts_by_a_column_and_back(cx: &mut TestAppContext) {
     );
 }
 
+fn drag_left_dock(cx: &mut VisualTestContext, width: gpui_kit::Pixels) {
+    use gpui_kit::{point, px};
+
+    let (dock, divider) = if let Some(dock) = cx.debug_bounds("dock-0") {
+        (dock, dock.right())
+    } else {
+        // In Workbench the gap between the two frames belongs to the dock.
+        let dock = cx.debug_bounds("workbench-dock-0").unwrap();
+        (dock, cx.debug_bounds("workbench-documents").unwrap().left())
+    };
+    let start = point(divider, dock.center().y);
+    let end = point(dock.left() + width, start.y);
+    cx.simulate_mouse_move(start, None, Modifiers::none());
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        start + point(px(7.), px(0.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn project_buttons_stay_stacked_inside_the_resized_dock(cx: &mut TestAppContext) {
+    use gpui_kit::px;
+
+    let (workspace, cx) = open_workspace(cx);
+    run(&workspace, PanelKind::Project(1).invocation(), cx);
+    let check_layout = |cx: &mut VisualTestContext, width| {
+        let dock = cx.debug_bounds("workbench-dock-0").unwrap();
+        let documents = cx.debug_bounds("workbench-documents").unwrap();
+        assert_eq!(documents.left() - dock.left(), width);
+        let new = cx.debug_bounds("project-new").unwrap();
+        let open = cx.debug_bounds("project-open").unwrap();
+        assert!(new.bottom() <= open.top(), "New above Open");
+        for button in [new, open] {
+            assert!(!button.is_empty() && button.is_contained_within(&dock));
+        }
+    };
+    check_layout(cx, px(236.));
+    drag_left_dock(cx, px(360.));
+    check_layout(cx, px(360.));
+    drag_left_dock(cx, px(120.));
+    check_layout(cx, px(200.));
+}
+
+#[gpui_kit::test]
+fn restoring_old_dock_widths_distinguishes_narrow_from_invalid(cx: &mut TestAppContext) {
+    use gpui_kit::px;
+
+    let (workspace, cx) = open_workspace(cx);
+    cx.update(|_, cx| {
+        cx.global_mut::<AppState>().settings.appearance.workbench = false;
+        AppState::update_state(cx, |state, _| {
+            state.panels.open = vec!["document-list".into(), "function-list".into()];
+            state.panels.left_width = Some(120);
+            state.panels.right_width = Some(1);
+        });
+    });
+    workspace.update_in(cx, |workspace, window, cx| {
+        workspace.restore_panels(window, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.debug_bounds("dock-0").unwrap().size.width, px(200.));
+    assert_eq!(cx.debug_bounds("dock-1").unwrap().size.width, px(300.));
+}
+
+#[gpui_kit::test]
+fn resizing_one_dock_at_low_zoom_keeps_the_other_at_its_default(cx: &mut TestAppContext) {
+    use gpui_kit::px;
+
+    let (workspace, cx) = open_workspace(cx);
+    let zoom = |cx: &mut VisualTestContext, percent| {
+        cx.update(|_, cx| {
+            cx.global_mut::<AppState>().settings.appearance.ui_zoom = percent;
+            birchpad::themes::reapply(cx);
+        });
+        cx.run_until_parked();
+    };
+    zoom(cx, 80);
+    run(&workspace, PanelKind::FolderWorkspace.invocation(), cx);
+    run(&workspace, PanelKind::FunctionList.invocation(), cx);
+    drag_left_dock(cx, px(260.));
+    cx.update(|_, cx| {
+        let panels = &AppState::global(cx).state.panels;
+        assert_eq!(panels.left_width, Some(260));
+        assert_eq!(panels.right_width, None);
+    });
+
+    zoom(cx, 100);
+    let left = cx.debug_bounds("workbench-dock-0").unwrap();
+    let right = cx.debug_bounds("workbench-dock-1").unwrap();
+    let docs = cx.debug_bounds("workbench-documents").unwrap();
+    assert_eq!(docs.left() - left.left(), px(260.));
+    assert_eq!(right.right() - docs.right(), px(236.));
+}
+
 #[gpui_kit::test]
 fn dock_widths_survive_divider_drag_reopening_and_restore(cx: &mut TestAppContext) {
-    use gpui_kit::{AppContext as _, point, px};
+    use gpui_kit::{AppContext as _, px};
 
     let (workspace, cx) = open_workspace(cx);
     cx.update(|_, cx| {
@@ -291,34 +390,30 @@ fn dock_widths_survive_divider_drag_reopening_and_restore(cx: &mut TestAppContex
         cx.refresh_windows();
     });
     let bounds = |cx: &mut VisualTestContext| cx.debug_bounds("dock-0").unwrap();
-    let drag = |cx: &mut VisualTestContext, x: gpui_kit::Pixels| {
-        let dock = bounds(cx);
-        let start = point(dock.right(), dock.center().y);
-        let end = point(dock.left() + x, start.y);
-        cx.simulate_mouse_move(start, None, Modifiers::none());
-        cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
-        cx.simulate_mouse_move(
-            start + point(px(7.), px(0.)),
-            MouseButton::Left,
-            Modifiers::none(),
-        );
-        cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
-        cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
-        cx.run_until_parked();
-    };
 
     run(&workspace, PanelKind::FolderWorkspace.invocation(), cx);
     let initial = bounds(cx).size.width;
     assert_eq!(initial, px(300.));
-    drag(cx, px(210.));
+    drag_left_dock(cx, px(210.));
     assert_ne!(bounds(cx).size.width, initial);
     assert_eq!(
         cx.update(|_, cx| AppState::global(cx).state.panels.left_width),
         Some(210)
     );
 
+    cx.update(|_, cx| {
+        cx.global_mut::<AppState>().settings.appearance.ui_zoom = 125;
+        birchpad::themes::reapply(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(bounds(cx).size.width, px(210.), "keep the dragged width");
     run(&workspace, PanelKind::FunctionList.invocation(), cx);
     assert_eq!(bounds(cx).size.width, px(210.));
+    assert_eq!(
+        cx.debug_bounds("dock-1").unwrap().size.width,
+        px(375.),
+        "scale the default width"
+    );
     run(&workspace, PanelKind::FolderWorkspace.invocation(), cx);
     assert!(cx.debug_bounds("dock-0").is_none());
     run(&workspace, PanelKind::FolderWorkspace.invocation(), cx);

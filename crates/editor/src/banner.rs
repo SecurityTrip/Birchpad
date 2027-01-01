@@ -5,7 +5,7 @@ use birchpad_io::{CHARACTER_SETS, DecodeProblem};
 use gpui_kit::component::Sizable;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu};
-use gpui_kit::{AnyElement, Context, FocusHandle, Window, div, prelude::*, px};
+use gpui_kit::{AnyElement, Context, FocusHandle, Window, div, prelude::*};
 use serde_json::json;
 
 use birchpad_ui::RunCommand;
@@ -48,7 +48,7 @@ fn bar(kind: Kind) -> gpui_kit::Div {
         .px_3()
         .py_1()
         .text_color(paint(colors.text))
-        .text_size(px(13.))
+        .text_size(birchpad_ui::ui_size(13.))
 }
 
 /// The text does not represent the file: read-only, with a way to pick another encoding or to

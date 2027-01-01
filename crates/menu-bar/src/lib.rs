@@ -27,7 +27,7 @@ use gpui_kit::{
     ElementId, Entity, FocusHandle, HighlightStyle, KeyBinding, KeyDownEvent, Modifiers,
     MouseButton, OwnedMenu, OwnedMenuItem, Pixels, ScrollHandle, SharedString, StyledText,
     Subscription, UnderlineStyle, Window, actions, anchored, canvas, deferred, div, point,
-    prelude::*, px, rgb,
+    prelude::*, px, rems, rgb,
 };
 
 actions!(
@@ -51,6 +51,7 @@ actions!(
 );
 
 const CONTEXT: &str = "MenuBar";
+/// Height of a menu item at the default 16px rem.
 pub const ITEM_HEIGHT: Pixels = px(26.);
 /// The room menus keep from the window's edges.
 pub const WINDOW_MARGIN: Pixels = px(8.);
@@ -742,7 +743,8 @@ impl MenuBar {
         } else {
             WINDOW_MARGIN
         };
-        let max_height = (window.viewport_size().height - top - WINDOW_MARGIN).max(ITEM_HEIGHT);
+        let item_height = ITEM_HEIGHT * (window.rem_size() / px(16.));
+        let max_height = (window.viewport_size().height - top - WINDOW_MARGIN).max(item_height);
         let rows: Vec<_> = items
             .iter()
             .enumerate()
@@ -789,7 +791,7 @@ impl MenuBar {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .h(ITEM_HEIGHT)
+                    .h(item_height)
                     .mx_1()
                     .pl_1()
                     .pr_2()
@@ -799,7 +801,7 @@ impl MenuBar {
                     .when(disabled, |row| row.text_color(rgb(colors().muted)))
                     .child(
                         div()
-                            .w(px(16.))
+                            .w_4()
                             .flex_none()
                             .flex()
                             .justify_center()
@@ -853,7 +855,7 @@ impl MenuBar {
             .occlude()
             .flex()
             .flex_col()
-            .min_w(px(220.))
+            .min_w(rems(13.75))
             .max_h(max_height)
             .overflow_y_scroll()
             .track_scroll(&scroll)
@@ -1034,14 +1036,16 @@ impl Render for MenuBar {
                 div()
                     .id(ElementId::Name(format!("menu-{index}").into()))
                     .relative()
+                    .flex_none()
                     .child(
                         div()
                             .id(ElementId::Name(format!("menu-title-{index}").into()))
                             .debug_selector(move || format!("menu-title-{index}"))
                             .px_2()
-                            .py(px(3.))
+                            .py(rems(3. / 16.))
                             .rounded(px(4.))
                             .text_sm()
+                            .whitespace_nowrap()
                             .when(current == Some(index), |title| {
                                 title.bg(rgb(colors().selected))
                             })
@@ -1121,6 +1125,7 @@ impl Render for MenuBar {
             .size_full()
             .flex()
             .flex_row()
+            .flex_wrap()
             .items_center()
             .gap_x_1()
             .child(

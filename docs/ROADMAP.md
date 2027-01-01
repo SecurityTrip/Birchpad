@@ -333,8 +333,11 @@ The issues users opened after 0.2.0 and the dependency updates, one commit each.
       Recent Files; Copy full path / file name / folder
 - [x] 6.4 Instances and the window: Move/Clone to a new instance, Open in a new instance;
       multi-instance in Preferences; Always on Top, Full Screen, Post-It, Distraction Free mode
-- [x] 6.5 The toolbar: small and large icons (Lucide's line icons stand for Notepad++'s
-      Fluent ones, which are Microsoft's); customizable in `toolbar.buttons`
+- [x] 6.5 The toolbar has small or large icons (Lucide's line icons stand for Microsoft's
+      Fluent icons in Notepad++) and scrolls horizontally when the buttons don't fit.
+      Preferences > Toolbar > Customize Toolbar lets you search for commands, add or remove
+      buttons and separators, drag them into order and restore the defaults. Preview the
+      layout before saving it to `toolbar.buttons` with Apply.
 
 ### Editing, search and view
 
@@ -1339,6 +1342,19 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
 - [ ] 7.13 Verified on real systems: input methods (Windows TSF, macOS, IBus/Fcitx), screen
       readers *(from Phase 1)*
 - [ ] Complete the [release checklist](release-checklist.md) with the draft artifacts.
+
+### Release 1.0.1
+
+- [x] Independent interface scale from 80% to 150% in Preferences > Appearance,
+      without changing editor text zoom or system scaling ([#136](https://github.com/SecurityTrip/Birchpad/issues/136)).
+- [x] Keep Find/Replace and tool panel controls predictable when resizing
+      ([#137](https://github.com/SecurityTrip/Birchpad/issues/137), [ADR 0070](adr/0070-the-floating-find-panel.md)).
+- [x] Customize, preview, reorder and reset toolbar buttons and separators; scroll the
+      toolbar when needed ([#138](https://github.com/SecurityTrip/Birchpad/issues/138)).
+- [x] Update dependencies, including GPUI Kit 1.2 and zbus 6.12.0 and zgvariant 2.1.0 for RUSTSEC-2026-0740, -0751 and -0752.
+- [x] Release 1.0.1: update the changelog, documentation and crate versions.
+- [ ] Check the draft artifacts against the [release checklist](release-checklist.md)
+      before publishing.
 
 ## After 1.0.0
 

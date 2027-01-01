@@ -675,19 +675,21 @@ impl HexEditor {
         }
         div()
             .id(("hex-row", row))
+            // The byte grid is document text. Only the controls above it follow UI zoom.
+            .text_size(px(birchpad_ui::BASE_REM))
             .h(px(ROW_HEIGHT))
             .flex()
             .flex_row()
             .items_center()
-            .gap_3()
-            .px_2()
+            .gap(px(12.))
+            .px(px(8.))
             .whitespace_nowrap()
             .child(
                 div()
                     .text_color(birchpad_widgets::theme::paint(colors.muted))
                     .child(format!("{start:08X}")),
             )
-            .child(div().flex().flex_row().gap_1().children(hex_cells))
+            .child(div().flex().flex_row().gap(px(4.)).children(hex_cells))
             .child(div().flex().flex_row().children(text_cells))
     }
 }
@@ -729,7 +731,7 @@ impl Render for HexEditor {
             .border_color(birchpad_widgets::theme::paint(colors.border))
             .child(
                 div()
-                    .w(px(240.))
+                    .w(birchpad_ui::ui_size(240.))
                     .debug_selector(|| "hex-find".into())
                     .child(Input::new(&self.find).id("hex-find")),
             )
