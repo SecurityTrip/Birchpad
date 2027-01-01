@@ -24,8 +24,9 @@ version's release notes from its section here.
 
 ### Security
 
-- Update zbus to 6.10.0 for
-  [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740.html).
+- Update zbus to 6.12.0 for [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740.html)
+  and [RUSTSEC-2026-0752](https://rustsec.org/advisories/RUSTSEC-2026-0752.html), and
+  zgvariant to 2.1.0 for [RUSTSEC-2026-0751](https://rustsec.org/advisories/RUSTSEC-2026-0751.html).
 
 ### Fixed
 
