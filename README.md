@@ -6,7 +6,7 @@ English · [Русский](README.ru.md)
 
 A fast, extensible, cross-platform text editor in the spirit of Notepad++, written in Rust.
 
-> **Version 1.0.0.** A Notepad++-like editor: tabs and split views, encodings, syntax
+> **Version 1.0.1.** A Notepad++-like editor: tabs and split views, encodings, syntax
 > highlighting for 50 languages with folding, multi-cursor and column editing, bookmarks,
 > sessions that keep unsaved work, Find in Files, macros, themes, an interface in English,
 > German, Spanish, French, Russian and Korean, plugins as WebAssembly components and scripts in Rhai, with Compare, JSON and XML
@@ -15,13 +15,19 @@ A fast, extensible, cross-platform text editor in the spirit of Notepad++, writt
 > with Notepad++ comes next. Expect rough edges. See the [roadmap](docs/ROADMAP.md) and the
 > [changelog](CHANGELOG.md).
 
-## What is new in 1.0.0
+## What is new in 1.0.1
 
-- Open an installed [Birch Hub](https://github.com/SecurityTrip/birch-hub/releases/tag/v0.1.0)
-  from **Help → Birch Hub**.
-- On Windows x64, Birchpad can offer to install Hub once per profile.
-  Keep editing or choose **Keep only Birchpad**. The editor still updates independently.
-- You can turn off reporting for the Hub offer in
+- **Preferences → Appearance → UI zoom (%)** scales the interface from 80% to 150%
+  independently of editor text zoom and system display scaling.
+- **Preferences → Toolbar → Customize Toolbar** adds, removes, reorders and previews
+  buttons and separators; the toolbar scrolls horizontally when space is limited.
+- Find/Replace and tool panels keep controls in a more predictable order when resized.
+
+## Birch Hub (1.0.0)
+
+- Open an installed [Birch Hub](https://github.com/SecurityTrip/birch-hub/releases/latest)
+  from **Help → Birch Hub**. The automatic installation offer was limited to stable 1.0.0.
+- The editor still updates independently. You can turn off reporting for the Hub offer in
   [installation statistics settings](PRIVACY.md).
 
 ## Everyday file tools (0.9.4)
@@ -104,10 +110,10 @@ pre-releases; set `updates.channel = "nightly"` to get them as updates.
 
 ### Optional Birch Hub installation
 
-The Windows x64 per-user edition offers Hub when the editor is visible.
-Portable, MSI and elevated sessions skip the automatic offer.
+Only stable Birchpad 1.0.0 automatically offered Hub on eligible Windows x64 per-user
+installations. Starting with 1.0.1, open Hub manually from Help.
 
-Choose **Install Birch Hub** to download Setup. Birchpad checks the signed
+When Setup is offered, choose **Install Birch Hub** to download it. Birchpad checks the signed
 catalog, file size and SHA-256. Choose **Run installer** to start Setup.
 On macOS and Linux, [download Hub separately](https://github.com/SecurityTrip/birch-hub/releases/latest).
 See [ADR 0091](docs/adr/0091-optional-birch-hub.md).

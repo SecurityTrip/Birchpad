@@ -1343,6 +1343,19 @@ as revision 1 did (105 drawn). With ELK it draws 67. What it showed:
       readers *(from Phase 1)*
 - [ ] Complete the [release checklist](release-checklist.md) with the draft artifacts.
 
+### Release 1.0.1
+
+- [x] Independent interface scale from 80% to 150% in Preferences > Appearance,
+      without changing editor text zoom or system scaling ([#136](https://github.com/SecurityTrip/Birchpad/issues/136)).
+- [x] Keep Find/Replace and tool panel controls predictable when resizing
+      ([#137](https://github.com/SecurityTrip/Birchpad/issues/137), [ADR 0070](adr/0070-the-floating-find-panel.md)).
+- [x] Customize, preview, reorder and reset toolbar buttons and separators; scroll the
+      toolbar when needed ([#138](https://github.com/SecurityTrip/Birchpad/issues/138)).
+- [x] Update dependencies, including GPUI Kit 1.2 and zbus 6.10.0 for RUSTSEC-2026-0740.
+- [x] Release 1.0.1: update the changelog, documentation and crate versions.
+- [ ] Check the draft artifacts against the [release checklist](release-checklist.md)
+      before publishing.
+
 ## After 1.0.0
 
 Not planned into a release yet.
